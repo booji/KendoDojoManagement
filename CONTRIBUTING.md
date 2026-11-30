@@ -3,6 +3,12 @@
 Thanks for helping. The [contributing docs](docs/contributing/) cover the dev stack, the tests and the TDD workflow; this page is the branch
 and pull request rules.
 
+For now, only the repository's collaborators can open pull requests (the
+repository's pull request permission is set to collaborators only). Anyone can
+open an [issue](https://github.com/booji/KendoDojoManagement/issues): report a
+bug, propose a change or ask a question there. The rest of this page is for
+collaborators.
+
 ## Branches
 
 - Branch from `develop` and open your pull request against `develop`. It is
@@ -12,6 +18,22 @@ and pull request rules.
   ([Releasing](docs/contributing/releasing.md)).
 - Feature pull requests are squash-merged, so the pull request title becomes
   the commit on `develop`.
+
+### What GitHub enforces
+
+Repository rulesets (#553) back these rules. A push the rules refuse fails
+with `GH013: Repository rule violations`.
+
+| Ref | Rules | Who can bypass |
+|---|---|---|
+| `develop` | Changes land only through a pull request, merged by squash or merge commit. `Backend suite (pytest, no e2e)` and `Frontend checks (eslint, tsc, vitest)` must pass. No force push, no deletion. | nobody |
+| `main` | Changes land only through a pull request, merged with a merge commit. The two checks above, plus `Full suite (pytest + Playwright)`, must pass. No force push, no deletion. | nobody |
+| `release/*`, `hotfix/*` | Changes land through a pull request. No force push, no deletion. | the maintainer |
+| `v*` tags | Only the maintainer creates, moves or deletes one. | the maintainer |
+
+Every change, the maintainer's included, reaches `develop` or `main` as a
+green pull request. No approval count is required: only collaborators can
+open or merge a pull request.
 
 ## Pull request titles
 
