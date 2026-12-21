@@ -27,10 +27,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl age && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 
 FROM backend-dev-deps AS backend-e2e-deps
-# Install Node.js 22 (for Vite dev server) and Playwright system deps
+# Install Node.js 22 (for Vite dev server) and Playwright system deps.
+# libatomic1: the Node bundled with Playwright 1.65+ links against it, and the
+# slim base image does not ship it.
 RUN apt-get update && apt-get install -y gnupg && \
     curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
-    apt-get install -y nodejs && \
+    apt-get install -y nodejs libatomic1 && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 RUN playwright install --with-deps chromium
 
