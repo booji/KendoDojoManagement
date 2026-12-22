@@ -129,7 +129,7 @@ def passkey_repo() -> StubPasskeyRepo:
 
 @pytest.mark.asyncio
 async def test_invite_redemption_returns_show_nudge_true_for_first_passkey(
-    passkey_repo, db_client
+    db_client,
 ) -> None:
     """Redeeming an invite includes show_nudge=True: the new Member had zero
     passkeys before this one.
@@ -216,7 +216,7 @@ async def test_invite_redemption_returns_show_nudge_true_for_first_passkey(
 
 @pytest.mark.asyncio
 async def test_register_passkey_complete_returns_show_nudge_false_for_subsequent_passkey(
-    passkey_repo, db_client
+    db_client,
 ) -> None:
     """Adding a passkey returns show_nudge=False when the user already had
     one or more passkeys before this registration.

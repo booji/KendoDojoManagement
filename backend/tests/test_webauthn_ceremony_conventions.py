@@ -90,6 +90,19 @@ def test_only_the_ceremony_module_builds_webauthn_options() -> None:
     )
 
 
+def test_only_the_verifier_checks_webauthn_responses() -> None:
+    """`require_user_verification=True` is an argument to these two calls, and
+    py_webauthn skips the check without it. A second call site is a flow that
+    can leave it out (#647)."""
+    verifiers = {"verify_registration_response", "verify_authentication_response"}
+    callers = {
+        path.relative_to(APP).as_posix()
+        for path in _python_sources()
+        if _called_names(ast.parse(path.read_text())) & verifiers
+    }
+    assert callers == {"auth/webauthn_verifier.py"}
+
+
 def test_no_auth_module_imports_private_names_from_another() -> None:
     """No module in `app/auth` reaches into another's private helpers.
 
