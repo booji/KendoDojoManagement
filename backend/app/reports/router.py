@@ -12,8 +12,10 @@ from app.auth.guards import REQUIRE_ADMIN
 from app.auth.schemas import AccountClaims
 from app.core.security_logger import log_admin_event
 from app.members.schemas import MembershipStatus
+from app.reports import figures
 from app.reports.dependencies import get_report_repo
 from app.reports.repository import AbstractReportRepository
+from app.reports.streaks import year_start
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
@@ -54,11 +56,13 @@ async def attendance_report(
     repo: _ReportRepo,
 ) -> dict[str, Any]:
     _validate_date_range(date_from, date_to)
-    sessions = await repo.attendance_report(date_from.isoformat(), date_to.isoformat())
-    member_rates = await repo.member_attendance_rates(
-        date_from.isoformat(), date_to.isoformat()
-    )
-    return {"sessions": sessions, "member_rates": member_rates}
+    held = await repo.held_sessions(date_from, date_to)
+    attended = await repo.attendance_dates(date_from, date_to)
+    members = await repo.members()
+    return {
+        "sessions": figures.attendance_report(held),
+        "member_rates": figures.member_rates(held, attended, members),
+    }
 
 
 @router.get("/grades")
@@ -69,7 +73,7 @@ async def grade_distribution(
     # Membership Status.
     status: Annotated[list[MembershipStatus], Query()] = ["active"],
 ) -> list[dict[str, Any]]:
-    return await repo.grade_distribution(status)
+    return figures.grade_distribution(await repo.members(), status)
 
 
 @router.get("/headcount")
@@ -80,7 +84,7 @@ async def headcount(
     repo: _ReportRepo,
 ) -> list[dict[str, Any]]:
     _validate_date_range(date_from, date_to)
-    return await repo.headcount(date_from.isoformat(), date_to.isoformat())
+    return figures.headcount(await repo.held_sessions(date_from, date_to))
 
 
 @router.get("/attendance-rates")
@@ -94,9 +98,10 @@ async def top_attendance_rates(
     """Top 10 Attendance Rates over the range, among Members with at least 4
     eligible held Sessions in it."""
     _validate_date_range(date_from, date_to)
-    return await repo.top_attendance_rates(
-        date_from.isoformat(), date_to.isoformat(), status
-    )
+    held = await repo.held_sessions(date_from, date_to)
+    attended = await repo.attendance_dates(date_from, date_to)
+    members = await repo.members()
+    return figures.top_attendance_rates(held, attended, members, status)
 
 
 @router.get("/streaks")
@@ -107,7 +112,11 @@ async def attendance_streaks(
 ) -> list[dict[str, Any]]:
     """Top 10 Attendance Streaks this year. Takes no date range: a streak
     always covers 1 January to today."""
-    return await repo.attendance_streaks(status, date.today())
+    today = date.today()
+    held = await repo.held_sessions(year_start(today), today)
+    attended = await repo.attendance_dates(year_start(today), today)
+    members = await repo.members()
+    return figures.attendance_streaks(held, attended, members, status, today)
 
 
 @router.get("/absent-members")
@@ -116,7 +125,9 @@ async def absent_members(
     repo: _ReportRepo,
     status: Annotated[list[MembershipStatus], Query()] = ["active"],
 ) -> list[dict[str, Any]]:
-    return await repo.absent_members(status, date.today())
+    today = date.today()
+    attended = await repo.attendance_dates(None, today)
+    return figures.absent_members(attended, await repo.members(), status, today)
 
 
 @router.get("/attendance/csv")
@@ -127,7 +138,7 @@ async def attendance_csv(
     repo: _ReportRepo,
 ) -> StreamingResponse:
     _validate_date_range(date_from, date_to)
-    sessions = await repo.attendance_report(date_from.isoformat(), date_to.isoformat())
+    sessions = figures.attendance_report(await repo.held_sessions(date_from, date_to))
     log_admin_event(
         "report_exported",
         claims.sub,
@@ -152,7 +163,7 @@ async def members_csv(
     claims: _Admin,
     repo: _ReportRepo,
 ) -> StreamingResponse:
-    members = await repo.members_report()
+    members = figures.members_report(await repo.members())
     log_admin_event("report_exported", claims.sub, report="members")
     output = io.StringIO()
     writer = csv.DictWriter(
