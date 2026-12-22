@@ -221,6 +221,30 @@ async def test_list_sessions_member_response_has_no_coach_notes_key(
     assert "coach_notes" not in sessions[0]
 
 
+@pytest.mark.parametrize("caller", [_ADMIN, _MEMBER], ids=["admin", "member"])
+async def test_session_responses_do_not_carry_the_end_time(
+    instance_repo, caller
+) -> None:
+    """The record has it for the check-in window; it is not published (#646)."""
+    app.dependency_overrides[REQUIRE_MEMBER] = lambda: caller
+    app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
+    inst = await _seed_instance(instance_repo)
+    assert "end_time" in inst
+    path = f"/sessions/{inst['id']}"
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test/api"
+    ) as c:
+        listed = (await c.get("/sessions")).json()
+        bodies = [
+            *listed,
+            (await c.get(path)).json(),
+            (await c.put(path, json={"title": "Moved"})).json(),
+            (await c.post(f"{path}/cancel")).json(),
+        ]
+    assert [b["id"] for b in bodies] == [inst["id"]] * 4
+    assert all("end_time" not in b for b in bodies)
+
+
 @pytest.mark.parametrize("path", ["/api/sessions", "/api/sessions/{instance_id}"])
 def test_session_reads_document_both_audiences_models(path: str) -> None:
     """The routes serialize per audience themselves, so OpenAPI is all that

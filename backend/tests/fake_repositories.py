@@ -265,11 +265,7 @@ def _template_record(row: dict[str, Any]) -> dict[str, Any]:
 
 
 class InMemorySessionInstanceRepository:
-    """In-memory implementation of ``AbstractSessionInstanceRepository``.
-
-    Satisfies both the interface in ``app/sessions/repository.py`` and the
-    narrower one of the same name declared in ``app/attendance/repository.py``.
-    """
+    """In-memory implementation of ``AbstractSessionInstanceRepository``."""
 
     _DEFAULTS: dict[str, Any] = {
         "id": None,
@@ -386,16 +382,7 @@ class InMemorySessionInstanceRepository:
 
 
 def _instance_record(row: dict[str, Any]) -> dict[str, Any]:
-    """Mirror of ``_instance_to_dict`` in app/sessions/repository.py.
-
-    ``end_time`` is the one addition. Attendance declares its own narrower
-    ``AbstractSessionInstanceRepository`` served by a *different*
-    ``SqlSessionInstanceRepository`` (app/attendance/repository.py), whose
-    projection carries ``end_time`` because the check-in window needs it. One
-    fake serves both interfaces, so it carries the union. The extra field never
-    reaches a sessions response: the router normalises through
-    ``SessionInstanceRead``, which drops anything it does not declare.
-    """
+    """Mirror of ``_instance_to_dict`` in app/sessions/repository.py."""
     segments = [dict(s) for s in row["segments"]]
     start_time, end_time = _segments_envelope(segments)
     return {
