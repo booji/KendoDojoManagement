@@ -1,7 +1,9 @@
 """Every figure the reports show, computed from plain facts (#648).
 
-The rules live here and only here, free of the database and of HTTP, so a test
-can state one as a table. Each function returns the rows its report serves.
+Rates, rankings, absences and distributions are worked out here, free of the
+database and of HTTP, so a test can state a rule as a table. Which Sessions are
+held is the repository's rule, and the week walk is ``streaks``'. Each function
+returns the rows its report serves.
 """
 
 from __future__ import annotations
@@ -99,9 +101,9 @@ def attendance_streaks(
 ) -> list[dict[str, Any]]:
     """The longest Attendance Streaks (GLOSSARY.md) from 1 January to today,
     one per Member with one of these Membership Statuses, longest first.
-    ``running`` marks a streak still unbroken as of today.
+    ``running`` marks an Attendance Streak still unbroken as of today.
 
-    Unlike a rate, a streak counts Attendance from before the join date.
+    Unlike an Attendance Rate, it counts Attendance from before the join date.
     """
     held_dates = [s.date for s in held]
     streaks: list[dict[str, Any]] = [

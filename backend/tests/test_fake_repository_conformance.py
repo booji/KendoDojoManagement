@@ -37,6 +37,7 @@ from app.attendance.repository import (
     SqlAttendanceRepository,
 )
 from app.members.repository import AbstractMemberRepository, SqlMemberRepository
+from app.reports.repository import AbstractReportRepository, SqlReportRepository
 from app.sessions.repository import (
     AbstractSessionInstanceRepository,
     AbstractSessionTemplateRepository,
@@ -48,6 +49,7 @@ from app.sessions.repository import (
 from tests.fake_repositories import (
     InMemoryAttendanceRepository,
     InMemoryMemberRepository,
+    InMemoryReportRepository,
     InMemorySessionInstanceRepository,
     InMemorySessionTemplateRepository,
     InMemorySessionTypeRepository,
@@ -66,6 +68,8 @@ _PAIRS = [
     (AbstractAttendanceRepository, SqlAttendanceRepository),
     (AbstractMemberRepository, InMemoryMemberRepository),
     (AbstractMemberRepository, SqlMemberRepository),
+    (AbstractReportRepository, InMemoryReportRepository),
+    (AbstractReportRepository, SqlReportRepository),
 ]
 
 

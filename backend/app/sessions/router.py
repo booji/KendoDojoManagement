@@ -53,8 +53,9 @@ from app.settings.repository import AbstractDojoSettingsRepository
 router = APIRouter(tags=["sessions"])
 
 
-def _normalize_instance(raw: dict[str, Any]) -> dict[str, Any]:
-    """The Admin read of a Session a write just returned."""
+def _admin_read(raw: dict[str, Any]) -> dict[str, Any]:
+    """What an Admin write returns. The Attendance figures stay at their
+    defaults: only ``SessionReader`` fills them in (#646)."""
     return read_as(SessionInstanceRead, raw).model_dump()
 
 
@@ -290,7 +291,7 @@ async def generate_session_instances(
             status_code=status.HTTP_404_NOT_FOUND, detail="Template not found"
         )
     await uow.commit()
-    return [_normalize_instance(record) for record in created]
+    return [_admin_read(record) for record in created]
 
 
 # ---------------------------------------------------------------------------
@@ -320,7 +321,7 @@ async def create_adhoc_session(
         )
     result = await repo.add(payload.model_dump())
     await uow.commit()
-    return _normalize_instance(result)
+    return _admin_read(result)
 
 
 @router.post("/sessions/{instance_id}/cancel")
@@ -337,7 +338,7 @@ async def cancel_session_instance(
             detail="Session instance not found",
         )
     await uow.commit()
-    return _normalize_instance(record)
+    return _admin_read(record)
 
 
 @router.post("/sessions/{instance_id}/reinstate")
@@ -356,7 +357,7 @@ async def reinstate_session_instance(
             detail="Session instance not found",
         )
     await uow.commit()
-    return _normalize_instance(record)
+    return _admin_read(record)
 
 
 # response_model here is for OpenAPI only: a union does not choose by role. It
@@ -412,7 +413,7 @@ async def update_session_instance(
             detail="Session instance not found",
         )
     await uow.commit()
-    return _normalize_instance(record)
+    return _admin_read(record)
 
 
 @router.patch("/sessions/templates/{template_id}")

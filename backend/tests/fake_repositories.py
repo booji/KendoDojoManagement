@@ -1,5 +1,5 @@
-"""In-memory fakes for the session, attendance, member, Auth Session and grade
-repository interfaces.
+"""In-memory fakes for the session, attendance, member, Auth Session, grade
+and report repository interfaces.
 
 These are *fakes*, not stubs: a working implementation of the whole interface,
 not canned answers for the two methods one test happens to call. That

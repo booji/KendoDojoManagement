@@ -44,7 +44,7 @@ async def _session(db, day: str, *members: str, visitors: int = 0) -> str:
     for member in members:
         await attendance.admin_mark_attended(session["id"], member, _ADMIN_ID)
     for i in range(visitors):
-        await attendance.add_visitor(session["id"], f"Guest {i}", _ADMIN_ID)
+        await attendance.add_visitor(session["id"], f"Visitor {i}", _ADMIN_ID)
     return session["id"]
 
 
