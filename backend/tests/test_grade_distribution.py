@@ -22,6 +22,7 @@ from app.grades.repository import SqlGradeRepository
 from app.grades.schemas import Grade
 from app.main import app
 from app.members.repository import SqlMemberRepository
+from app.reports import figures
 from app.reports.repository import SqlReportRepository
 
 _ADMIN = AccountClaims(sub=str(uuid.uuid4()), email="a@dojo.test", role="admin")
@@ -141,7 +142,9 @@ async def test_an_unknown_status_is_rejected(db_client, as_admin):
 
 
 async def test_no_counted_members_means_no_bars(db_client):
-    assert await SqlReportRepository(db_client).grade_distribution([]) == []
+    members = await SqlReportRepository(db_client).members()
+
+    assert figures.grade_distribution(members, []) == []
 
 
 async def test_members_may_not_see_the_distribution(cookies_for):

@@ -13,6 +13,7 @@ GET /reports/attendance-rates' wiring and guards.
 from __future__ import annotations
 
 import uuid
+from datetime import date
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -23,6 +24,7 @@ from app.auth.guards import REQUIRE_ADMIN
 from app.auth.schemas import AccountClaims
 from app.main import app
 from app.members.repository import SqlMemberRepository
+from app.reports import figures
 from app.reports.repository import SqlReportRepository
 from app.sessions.repository import SqlSessionInstanceRepository
 
@@ -78,8 +80,13 @@ async def _attend(
 
 async def _top(db, statuses=("active",)) -> list[dict]:
     db.expire_all()
-    return await SqlReportRepository(db).top_attendance_rates(
-        _FROM, _TO, list(statuses)
+    repo = SqlReportRepository(db)
+    in_range = date.fromisoformat(_FROM), date.fromisoformat(_TO)
+    return figures.top_attendance_rates(
+        await repo.held_sessions(*in_range),
+        await repo.attendance_dates(*in_range),
+        await repo.members(),
+        statuses,
     )
 
 

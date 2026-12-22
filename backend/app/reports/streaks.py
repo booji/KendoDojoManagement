@@ -17,6 +17,11 @@ def _monday(d: date) -> date:
     return d - timedelta(days=d.weekday())
 
 
+def year_start(today: date) -> date:
+    """Where the year to date begins: no Attendance Streak reaches further."""
+    return date(today.year, 1, 1)
+
+
 def longest_streak(
     held: Iterable[date], attended: Iterable[date], today: date
 ) -> Streak:
@@ -28,7 +33,7 @@ def longest_streak(
     """
 
     def in_year(dates: Iterable[date]) -> set[date]:
-        return {d for d in dates if date(today.year, 1, 1) <= d <= today}
+        return {d for d in dates if year_start(today) <= d <= today}
 
     held_weeks = sorted({_monday(d) for d in in_year(held)})
     attended_weeks = {_monday(d) for d in in_year(attended)}
