@@ -1,5 +1,5 @@
-"""In-memory fakes for the session, attendance, member, Auth Session and grade
-repository interfaces.
+"""In-memory fakes for the session, attendance, member, Auth Session, grade
+and report repository interfaces.
 
 These are *fakes*, not stubs: a working implementation of the whole interface,
 not canned answers for the two methods one test happens to call. That
@@ -46,6 +46,8 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 
 from app.grades.repository import AbstractGradeRepository
+from app.grades.schemas import Grade
+from app.reports.facts import HeldSession, ReportMember
 from app.sessions.repository import _minutes_between, _segments_envelope
 
 # ---------------------------------------------------------------------------
@@ -263,11 +265,7 @@ def _template_record(row: dict[str, Any]) -> dict[str, Any]:
 
 
 class InMemorySessionInstanceRepository:
-    """In-memory implementation of ``AbstractSessionInstanceRepository``.
-
-    Satisfies both the interface in ``app/sessions/repository.py`` and the
-    narrower one of the same name declared in ``app/attendance/repository.py``.
-    """
+    """In-memory implementation of ``AbstractSessionInstanceRepository``."""
 
     _DEFAULTS: dict[str, Any] = {
         "id": None,
@@ -384,16 +382,7 @@ class InMemorySessionInstanceRepository:
 
 
 def _instance_record(row: dict[str, Any]) -> dict[str, Any]:
-    """Mirror of ``_instance_to_dict`` in app/sessions/repository.py.
-
-    ``end_time`` is the one addition. Attendance declares its own narrower
-    ``AbstractSessionInstanceRepository`` served by a *different*
-    ``SqlSessionInstanceRepository`` (app/attendance/repository.py), whose
-    projection carries ``end_time`` because the check-in window needs it. One
-    fake serves both interfaces, so it carries the union. The extra field never
-    reaches a sessions response: the router normalises through
-    ``SessionInstanceRead``, which drops anything it does not declare.
-    """
+    """Mirror of ``_instance_to_dict`` in app/sessions/repository.py."""
     segments = [dict(s) for s in row["segments"]]
     start_time, end_time = _segments_envelope(segments)
     return {
@@ -875,6 +864,71 @@ class InMemoryGradeRepository(AbstractGradeRepository):
             for r in self._by_date()
             if r["status"] == "pending"
         ]
+
+
+# ---------------------------------------------------------------------------
+# Reports
+# ---------------------------------------------------------------------------
+
+
+class InMemoryReportRepository:
+    """Facts only (#648): no rule of any report is repeated here, so a router
+    test runs the real ones in ``app.reports.figures``."""
+
+    def __init__(self) -> None:
+        self._sessions: list[HeldSession] = []
+        self._attended: dict[str, list[date]] = {}
+        self._members: list[ReportMember] = []
+
+    def seed_session(
+        self, day: str, *members: str | ReportMember, visitors: int = 0
+    ) -> HeldSession:
+        """A held Session on ``day``, with these Members (or Member ids) there."""
+        held = HeldSession(
+            str(uuid.uuid4()), date.fromisoformat(day), len(members), visitors
+        )
+        self._sessions.append(held)
+        for member in members:
+            member_id = member if isinstance(member, str) else member.id
+            self._attended.setdefault(member_id, []).append(held.date)
+        return held
+
+    def seed_member(
+        self,
+        display_name: str = "Test Member",
+        join_date: str = "2024-01-01",
+        grade: Grade | None = None,
+    ) -> ReportMember:
+        member = ReportMember(
+            id=str(uuid.uuid4()),
+            first_name="Test",
+            surname="Member",
+            display_name=display_name,
+            email=None,
+            join_date=date.fromisoformat(join_date),
+            status="active",
+            grade=grade,
+        )
+        self._members.append(member)
+        return member
+
+    async def held_sessions(self, date_from: date, date_to: date) -> list[HeldSession]:
+        return sorted(
+            (s for s in self._sessions if date_from <= s.date <= date_to),
+            key=lambda s: s.date,
+        )
+
+    async def attendance_dates(
+        self, date_from: date | None, date_to: date
+    ) -> dict[str, list[date]]:
+        in_range = {
+            member_id: [d for d in days if (date_from or d) <= d <= date_to]
+            for member_id, days in self._attended.items()
+        }
+        return {member_id: days for member_id, days in in_range.items() if days}
+
+    async def members(self) -> list[ReportMember]:
+        return list(self._members)
 
 
 # ---------------------------------------------------------------------------

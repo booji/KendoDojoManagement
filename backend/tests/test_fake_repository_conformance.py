@@ -36,13 +36,8 @@ from app.attendance.repository import (
     AbstractAttendanceRepository,
     SqlAttendanceRepository,
 )
-from app.attendance.repository import (
-    AbstractSessionInstanceRepository as AbstractAttendanceSessionInstanceRepository,
-)
-from app.attendance.repository import (
-    SqlSessionInstanceRepository as SqlAttendanceSessionInstanceRepository,
-)
 from app.members.repository import AbstractMemberRepository, SqlMemberRepository
+from app.reports.repository import AbstractReportRepository, SqlReportRepository
 from app.sessions.repository import (
     AbstractSessionInstanceRepository,
     AbstractSessionTemplateRepository,
@@ -54,6 +49,7 @@ from app.sessions.repository import (
 from tests.fake_repositories import (
     InMemoryAttendanceRepository,
     InMemoryMemberRepository,
+    InMemoryReportRepository,
     InMemorySessionInstanceRepository,
     InMemorySessionTemplateRepository,
     InMemorySessionTypeRepository,
@@ -68,20 +64,12 @@ _PAIRS = [
     (AbstractSessionTemplateRepository, SqlSessionTemplateRepository),
     (AbstractSessionInstanceRepository, InMemorySessionInstanceRepository),
     (AbstractSessionInstanceRepository, SqlSessionInstanceRepository),
-    # The narrower same-named interface Attendance declares. One fake serves
-    # both; the SQL side has a separate implementation.
-    (
-        AbstractAttendanceSessionInstanceRepository,
-        InMemorySessionInstanceRepository,
-    ),
-    (
-        AbstractAttendanceSessionInstanceRepository,
-        SqlAttendanceSessionInstanceRepository,
-    ),
     (AbstractAttendanceRepository, InMemoryAttendanceRepository),
     (AbstractAttendanceRepository, SqlAttendanceRepository),
     (AbstractMemberRepository, InMemoryMemberRepository),
     (AbstractMemberRepository, SqlMemberRepository),
+    (AbstractReportRepository, InMemoryReportRepository),
+    (AbstractReportRepository, SqlReportRepository),
 ]
 
 

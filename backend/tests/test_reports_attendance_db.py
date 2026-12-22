@@ -1,7 +1,7 @@
 """The attendance report, served from PostgreSQL (#559).
 
-test_reports.py covers the router against a stub; the bugs in #559 lived in
-the SQL repository, so these drive GET /reports/attendance (and its CSV) over
+test_reports.py covers the router over fake facts; the bugs in #559 lived in
+the SQL, so these drive GET /reports/attendance (and its CSV) over
 real rows. Attendance Rate is as GLOSSARY.md defines it: attended ÷ held
 Sessions, counted from the later of the range start and the Member's join
 date. A cancelled Session is not held, and is left out of the Sessions table.

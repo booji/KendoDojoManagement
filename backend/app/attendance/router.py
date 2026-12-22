@@ -6,14 +6,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 
-from app.attendance.dependencies import (
-    get_attendance_repo,
-    get_session_instance_repo,
-)
-from app.attendance.repository import (
-    AbstractAttendanceRepository,
-    AbstractSessionInstanceRepository,
-)
+from app.attendance.dependencies import get_attendance_repo
+from app.attendance.repository import AbstractAttendanceRepository
 from app.attendance.schemas import (
     AddVisitorRequest,
     AttendanceRead,
@@ -26,7 +20,9 @@ from app.db.unit_of_work import AbstractUnitOfWork
 from app.dependencies import get_uow
 from app.members.dependencies import get_current_member_id
 from app.sessions.checkin_window import CheckinWindowStatus, classify_checkin_window
+from app.sessions.dependencies import get_session_instance_repo
 from app.sessions.envelope import envelope_bounds
+from app.sessions.repository import AbstractSessionInstanceRepository
 from app.settings.dependencies import get_dojo_settings_repo
 from app.settings.repository import AbstractDojoSettingsRepository
 

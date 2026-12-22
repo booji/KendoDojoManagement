@@ -1,11 +1,8 @@
 """
-Failing tests for issue #83 — attendance_count and is_checked_in inline on GET /sessions.
+attendance_count and is_checked_in on the Session read routes (#83).
 
-Backend acceptance criteria:
-  - SessionInstanceRead gains `attendance_count: int = 0`
-  - SessionInstanceRead gains `is_checked_in: bool = False`
-  - GET /sessions populates attendance_count from the attendance table
-  - GET /sessions populates is_checked_in for the authenticated member
+The figures themselves are tested in test_session_reader.py. This file proves
+the routes hand the reader the attendance and the caller's Member id.
 
 NO real DB: the shared in-memory fakes stand in for the repositories.
 """
@@ -13,7 +10,6 @@ NO real DB: the shared in-memory fakes stand in for the repositories.
 from __future__ import annotations
 
 import uuid
-from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -43,16 +39,11 @@ from tests.fake_repositories import (
 # Helpers
 # ---------------------------------------------------------------------------
 
-_ADMIN = AccountClaims(sub="admin-uuid", email="admin@dojo.test", role="admin")
 _MEMBER = AccountClaims(sub="member-uuid", email="member@dojo.test", role="member")
 # The Member record id behind _MEMBER's user. Attendance is keyed by Member id
 # (#340), so it must differ from the Account id in the token for these tests to
 # tell the two apart.
 _MEMBER_ID = "member-record-uuid"
-
-
-def _admin_override():
-    return _ADMIN
 
 
 def _member_override():
@@ -154,47 +145,6 @@ def test_session_instance_read_has_is_checked_in_field() -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_list_sessions_includes_attendance_count(
-    type_repo, template_repo, instance_repo, attendance_repo
-) -> None:
-    """GET /sessions returns attendance_count reflecting the number of attendance records."""
-    app.dependency_overrides[REQUIRE_MEMBER] = (
-        _admin_override  # use admin for full view
-    )
-
-    type_id = (await type_repo.list())[0]["id"]
-
-    # Seed one future session
-    session = await instance_repo.add(
-        {
-            "title": "Keiko",
-            "date": "2099-03-01",
-            "segments": [
-                {
-                    "start_time": "19:00",
-                    "duration_minutes": 90,
-                    "type_ids": [type_id],
-                }
-            ],
-        }
-    )
-    session_id = session["id"]
-
-    # Seed two attendance records for that session
-    await attendance_repo.check_in(session_id, "member-1", "admin-uuid")
-    await attendance_repo.check_in(session_id, "member-2", "admin-uuid")
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.get("/sessions")
-
-    assert response.status_code == 200
-    sessions = response.json()
-    target = next(s for s in sessions if s["id"] == session_id)
-    assert target["attendance_count"] == 2
-
-
 async def test_list_sessions_includes_is_checked_in_for_member(
     type_repo, template_repo, instance_repo, attendance_repo
 ) -> None:
@@ -239,6 +189,9 @@ async def test_list_sessions_includes_is_checked_in_for_member(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.get("/sessions", cookies={"access_token": token})
+        detail = await c.get(
+            f"/sessions/{checked_in_session['id']}", cookies={"access_token": token}
+        )
 
     assert response.status_code == 200
     sessions = response.json()
@@ -246,101 +199,6 @@ async def test_list_sessions_includes_is_checked_in_for_member(
 
     assert by_id[checked_in_session["id"]]["is_checked_in"] is True
     assert by_id[not_checked_in_session["id"]]["is_checked_in"] is False
-
-
-# ---------------------------------------------------------------------------
-# GET /sessions must not query attendance once per session (#339)
-# ---------------------------------------------------------------------------
-
-
-class _CountingAttendanceRepo(InMemoryAttendanceRepository):
-    """The attendance fake, counting per-session reads."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.per_session_calls = 0
-
-    async def list_for_session(self, session_id: str) -> list[dict[str, Any]]:
-        self.per_session_calls += 1
-        return await super().list_for_session(session_id)
-
-
-async def test_list_sessions_reads_attendance_in_one_call(
-    type_repo, template_repo, instance_repo
-) -> None:
-    """GET /sessions must summarise attendance for every session at once.
-
-    The per-session loop it replaces cost one query per session, each one an
-    outer join against Member, to produce a count and a boolean.
-    """
-    app.dependency_overrides[REQUIRE_MEMBER] = _member_override
-    attendance_repo = _CountingAttendanceRepo()
-    app.dependency_overrides[get_attendance_repo] = lambda: attendance_repo
-
-    type_id = (await type_repo.list())[0]["id"]
-    sessions = [
-        await instance_repo.add(
-            {
-                "title": "Keiko",
-                "date": f"2099-03-0{day}",
-                "segments": [
-                    {
-                        "start_time": "19:00",
-                        "duration_minutes": 90,
-                        "type_ids": [type_id],
-                    }
-                ],
-            }
-        )
-        for day in (1, 2, 3)
-    ]
-    await attendance_repo.check_in(sessions[0]["id"], _MEMBER_ID, _MEMBER.sub)
-    await attendance_repo.check_in(sessions[0]["id"], "someone-else", "admin-uuid")
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.get("/sessions")
-
-    assert response.status_code == 200
-    by_id = {s["id"]: s for s in response.json()}
-    assert by_id[sessions[0]["id"]]["attendance_count"] == 2
-    assert by_id[sessions[0]["id"]]["is_checked_in"] is True
-    assert by_id[sessions[1]["id"]]["attendance_count"] == 0
-    assert by_id[sessions[1]["id"]]["is_checked_in"] is False
-    assert attendance_repo.per_session_calls == 0, (
-        "GET /sessions must not read attendance one session at a time"
-    )
-
-
-async def test_admin_marked_member_sees_themselves_as_checked_in(
-    type_repo, template_repo, instance_repo, attendance_repo
-) -> None:
-    """Being marked present by an admin counts as checked in for that member.
-
-    Issue #340: the roster said the member was attending while their own
-    session list said they were not, because self check-in wrote an Account id and
-    admin marking wrote a Member id into the same column.
-    """
-    app.dependency_overrides[REQUIRE_MEMBER] = _member_override
-
-    type_id = (await type_repo.list())[0]["id"]
-    session = await instance_repo.add(
-        {
-            "title": "Keiko",
-            "date": "2099-05-01",
-            "segments": [
-                {"start_time": "19:00", "duration_minutes": 90, "type_ids": [type_id]}
-            ],
-        }
-    )
-    await attendance_repo.admin_mark_attended(session["id"], _MEMBER_ID, "admin-uuid")
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.get("/sessions", cookies={"access_token": sign_in(_MEMBER)})
-
-    assert response.status_code == 200, response.text
-    target = next(s for s in response.json() if s["id"] == session["id"])
-    assert target["is_checked_in"] is True
+    assert by_id[checked_in_session["id"]]["attendance_count"] == 1
+    # The detail once always said 0 and false (#646).
+    assert detail.json() == by_id[checked_in_session["id"]]

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import uuid
 from datetime import date
 from typing import Annotated, Any
@@ -9,20 +8,26 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import JSONResponse
 
 from app import config
-from app.attendance.dependencies import get_attendance_repo
-from app.attendance.repository import AbstractAttendanceRepository
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.db.unit_of_work import AbstractUnitOfWork
 from app.dependencies import get_uow
-from app.members.dependencies import get_current_member_id
 from app.sessions import templates
 from app.sessions.dependencies import (
+    get_session_caller,
     get_session_instance_repo,
+    get_session_reader,
     get_session_template_repo,
     get_session_type_repo,
 )
 from app.sessions.ical import build_ical, feed_url_name
+from app.sessions.reader import (
+    SessionCaller,
+    SessionRead,
+    SessionReader,
+    checkin_link,
+    read_as,
+)
 from app.sessions.repository import (
     AbstractSessionInstanceRepository,
     AbstractSessionTemplateRepository,
@@ -30,7 +35,6 @@ from app.sessions.repository import (
 )
 from app.sessions.schemas import (
     GenerateRequest,
-    MemberSessionInstanceRead,
     SegmentCreate,
     SessionInstanceCreate,
     SessionInstanceRead,
@@ -49,37 +53,10 @@ from app.settings.repository import AbstractDojoSettingsRepository
 router = APIRouter(tags=["sessions"])
 
 
-def checkin_link(session_id: str) -> str:
-    """The one check-in link a session has (#191).
-
-    Tokenless, stable and public: it drives POST /sessions/{id}/checkin, which
-    authenticates the member and enforces the check-in window, so the link
-    itself grants nothing on its own.
-    """
-    origin = os.getenv("PUBLIC_ORIGIN") or os.getenv(
-        "WEBAUTHN_ORIGIN", "http://localhost:5173"
-    )
-    return f"{origin.rstrip('/')}/checkin/session/{session_id}"
-
-
-def _normalize_instance(raw: dict[str, Any]) -> dict[str, Any]:
-    """Apply SessionInstanceRead defaults and attach the session's check-in link."""
-    record = SessionInstanceRead.model_validate(raw).model_dump()
-    record["checkin_link"] = checkin_link(record["id"])
-    return record
-
-
-# For OpenAPI only: a response_model union does not choose by role. It accepts
-# any dict as the admin model, so a returned dict would carry the coach_notes
-# it holds to a member, and gain "coach_notes": null when it holds none.
-_AudienceSessionRead = SessionInstanceRead | MemberSessionInstanceRead
-
-
-def _read_as(is_admin: bool, record: dict[str, Any]) -> _AudienceSessionRead:
-    """Only the caller's audience model decides what leaves: the route serializes
-    the result itself rather than through its role-blind response_model (#619)."""
-    model = SessionInstanceRead if is_admin else MemberSessionInstanceRead
-    return model.model_validate(_normalize_instance(record))
+def _admin_read(raw: dict[str, Any]) -> dict[str, Any]:
+    """What an Admin write returns. The Attendance figures stay at their
+    defaults: only ``SessionReader`` fills them in (#646)."""
+    return read_as(SessionInstanceRead, raw).model_dump()
 
 
 def _normalize_template(raw: dict[str, Any]) -> dict[str, Any]:
@@ -97,8 +74,8 @@ _InstRepo = Annotated[
 _UoW = Annotated[AbstractUnitOfWork, Depends(get_uow)]
 _Admin = Annotated[AccountClaims, Depends(REQUIRE_ADMIN)]
 _Member = Annotated[AccountClaims, Depends(REQUIRE_MEMBER)]
-_AttendanceRepo = Annotated[AbstractAttendanceRepository, Depends(get_attendance_repo)]
-_CurrentMemberId = Annotated[str | None, Depends(get_current_member_id)]
+_Caller = Annotated[SessionCaller, Depends(get_session_caller)]
+_Reader = Annotated[SessionReader, Depends(get_session_reader)]
 
 
 async def _require_known_types(
@@ -314,7 +291,7 @@ async def generate_session_instances(
             status_code=status.HTTP_404_NOT_FOUND, detail="Template not found"
         )
     await uow.commit()
-    return [_normalize_instance(record) for record in created]
+    return [_admin_read(record) for record in created]
 
 
 # ---------------------------------------------------------------------------
@@ -344,7 +321,7 @@ async def create_adhoc_session(
         )
     result = await repo.add(payload.model_dump())
     await uow.commit()
-    return _normalize_instance(result)
+    return _admin_read(result)
 
 
 @router.post("/sessions/{instance_id}/cancel")
@@ -361,7 +338,7 @@ async def cancel_session_instance(
             detail="Session instance not found",
         )
     await uow.commit()
-    return _normalize_instance(record)
+    return _admin_read(record)
 
 
 @router.post("/sessions/{instance_id}/reinstate")
@@ -380,72 +357,43 @@ async def reinstate_session_instance(
             detail="Session instance not found",
         )
     await uow.commit()
-    return _normalize_instance(record)
+    return _admin_read(record)
 
 
-def _strip_cancelled(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [r for r in records if not r.get("cancelled")]
-
-
-async def _enrich_with_attendance(
-    rows: list[dict[str, Any]],
-    attendance_repo: AbstractAttendanceRepository,
-    member_id: str | None,
-) -> list[dict[str, Any]]:
-    """Enrich session rows with attendance_count and is_checked_in."""
-    session_ids = [r["id"] for r in rows]
-    if not session_ids:
-        return rows
-
-    summary = await attendance_repo.summary_for_sessions(session_ids, member_id)
-    return [{**r, **summary[r["id"]]} for r in rows]
-
-
-@router.get("/sessions", response_model=list[_AudienceSessionRead])
+# response_model here is for OpenAPI only: a union does not choose by role. It
+# accepts any dict as the admin model, so a returned dict would carry the
+# coach_notes it holds to a member, and gain "coach_notes": null when it holds
+# none. The reader picked the caller's model, so these routes serialize that
+# model themselves (#619).
+@router.get("/sessions", response_model=list[SessionRead])
 async def list_upcoming_sessions(
-    claims: _Member,
-    repo: _InstRepo,
-    attendance_repo: _AttendanceRepo,
-    current_member_id: _CurrentMemberId,
+    _claims: _Member,
+    caller: _Caller,
+    reader: _Reader,
     from_date: date | None = Query(None, alias="from"),
     to_date: date | None = Query(None, alias="to"),
 ) -> JSONResponse:
-    is_admin = claims.role == "admin"
-
-    async def _finalize(rows: list[dict[str, Any]]) -> JSONResponse:
-        # The caller's Member id, not their Account id: attendance is keyed by
-        # member however it was recorded (#340).
-        enriched = await _enrich_with_attendance(
-            rows, attendance_repo, current_member_id
-        )
-        visible = enriched if is_admin else _strip_cancelled(enriched)
-        reads = [_read_as(is_admin, r).model_dump(mode="json") for r in visible]
-        # Earliest first. The repositories return storage order, and the
-        # calendar and Sessions page group in arrival order (#644).
-        reads.sort(key=lambda s: (s["date"], s["start_time"]))
-        return JSONResponse(reads)
-
     if from_date is not None and to_date is not None:
-        return await _finalize(await repo.list_in_range(from_date, to_date))
+        sessions = await reader.in_window(caller, from_date, to_date)
+    else:
+        sessions = await reader.upcoming(caller)
+    return JSONResponse([s.model_dump(mode="json") for s in sessions])
 
-    return await _finalize(await repo.list_upcoming())
 
-
-@router.get("/sessions/{instance_id}", response_model=_AudienceSessionRead)
+@router.get("/sessions/{instance_id}", response_model=SessionRead)
 async def get_session_instance(
     instance_id: uuid.UUID,
-    claims: _Member,
-    repo: _InstRepo,
+    _claims: _Member,
+    caller: _Caller,
+    reader: _Reader,
 ) -> JSONResponse:
-    record = await repo.get(str(instance_id))
-    if record is None:
+    session = await reader.get(caller, str(instance_id))
+    if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Session instance not found",
         )
-    return JSONResponse(
-        _read_as(claims.role == "admin", record).model_dump(mode="json")
-    )
+    return JSONResponse(session.model_dump(mode="json"))
 
 
 @router.put("/sessions/{instance_id}")
@@ -465,7 +413,7 @@ async def update_session_instance(
             detail="Session instance not found",
         )
     await uow.commit()
-    return _normalize_instance(record)
+    return _admin_read(record)
 
 
 @router.patch("/sessions/templates/{template_id}")

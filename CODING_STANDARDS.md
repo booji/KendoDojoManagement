@@ -84,8 +84,8 @@ declares the model (`response_model` or a typed return), so a field the model
 does not list cannot be sent. The iCal feed's `_PUBLIC_FIELDS` allowlist
 (`app/sessions/ical.py`) and `MemberSessionInstanceRead` are the references. A
 `response_model` union does not choose by audience, so a route serving two
-audiences serializes with the model it chose and returns that response
-(`app/sessions/router.py`).
+audiences serializes with the model it chose and returns that response:
+`SessionReader` chooses, `app/sessions/router.py` serializes.
 
 ### Admin Audit Events
 An Admin's write to member personal data or Dojo settings, and every export,
