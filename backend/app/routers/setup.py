@@ -164,9 +164,11 @@ async def setup_passkey_begin(
     if await _is_claimed(uow):
         raise _ALREADY_DONE
     _require_setup_token(x_setup_token)
-    return await register_passkey_begin(
+    options = await register_passkey_begin(
         payload.email, payload.first_name, payload.surname, accounts, ceremony, uow
     )
+    await uow.commit()
+    return options
 
 
 @router.post("/passkey/complete", status_code=201)
@@ -186,28 +188,26 @@ async def setup_passkey_complete(
         raise _ALREADY_DONE
     _require_setup_token(x_setup_token)
 
-    account, enrolled = await register_passkey_complete(
-        payload, accounts, ceremony, uow
-    )
+    account, enrolled = await register_passkey_complete(payload, accounts, ceremony)
 
     # The one place admin is granted: the claim has completed. Begin creates
     # the Account as a member, so an abandoned claim leaves no admin account
     # behind for a later claim to finish (#432).
     user = await uow.session.get(Account, account.id)
     assert user is not None  # register_passkey_complete just enrolled it
-    if user.role != "admin":
-        user.role = "admin"
-        await uow.commit()
+    user.role = "admin"
     claims = AccountClaims(sub=account.id, email=payload.email, role="admin")
-
-    # Signed in before the tidy-up below, which may roll back: the claim has
-    # succeeded, so its Auth Session must not depend on the clean-up.
     token = await start_auth_session(auth_sessions, claims.sub, enrolled.passkey_id)
-    await uow.commit()
 
-    # After the admin grant has committed, and best-effort: the claim has
-    # succeeded, and a failure tidying up must not turn it into an error the
-    # claimant cannot retry (setup now answers 404).
+    # The passkey, the role and the Auth Session in one commit (#647): a claim
+    # that fails partway leaves nothing, so the claimant can try again. Before
+    # the tidy-up below, which may roll back.
+    await uow.commit()
+    log_security_event("passkey_registered", "success", user_id=claims.sub)
+
+    # After the claim has committed, and best-effort: a failure tidying up must
+    # not turn a claim that succeeded into an error the claimant cannot retry
+    # (setup now answers 404).
     try:
         await _discard_abandoned_claims(uow, user)
     except SQLAlchemyError:

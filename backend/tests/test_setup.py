@@ -556,9 +556,8 @@ async def test_setup_stays_claimed_after_the_only_admin_deletes_their_only_passk
 @pytest.mark.parametrize("holds", ["passkey", "recovery codes"])
 @pytest.mark.asyncio
 async def test_a_claim_cannot_take_an_account_somebody_holds(db_client, holds) -> None:
-    """A claim stores its passkey, then grants admin in a second commit. If
-    that grant never lands, the instance is unclaimed but the claimant holds
-    a member Account; a later claim under their address must not enrol on it."""
+    """The setup token must never open an Account somebody already holds, even
+    while the instance is unclaimed."""
     from app.auth.db_models import RecoveryCode
 
     session = db_client
@@ -835,3 +834,51 @@ async def test_a_failed_cleanup_does_not_fail_a_completed_claim(
     assert completed.status_code == 201, completed.text
     assert completed.json()["role"] == "admin"
     assert "access_token" in completed.cookies
+
+
+@pytest.mark.asyncio
+async def test_a_claim_that_fails_partway_leaves_nothing_and_can_be_retried(
+    committing_db_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The passkey, the admin role and the Auth Session land together (#647).
+    Committed one by one, a crash between them left an enrolled Account that
+    was not an Admin, or an Admin nobody had signed in, and refused the retry."""
+    import app.routers.setup as setup_router
+
+    session = committing_db_client
+    begun = await _post(
+        "/setup/passkey/begin",
+        {"email": "sensei@dojo.test", "first_name": "Ai", "surname": "Sato"},
+        SETUP_HEADERS,
+    )
+    assert begun.status_code == 200
+    mock_verified = MagicMock(
+        credential_id=b"claim-cred",
+        credential_public_key=b"claim-key",
+        sign_count=0,
+        aaguid=None,
+    )
+
+    async def complete():
+        with patch("webauthn.verify_registration_response", return_value=mock_verified):
+            return await _post(
+                "/setup/passkey/complete",
+                {**_CREDENTIAL_PAYLOAD, "email": "sensei@dojo.test"},
+                SETUP_HEADERS,
+            )
+
+    async def crash(*_args, **_kwargs) -> str:
+        raise RuntimeError("crash before the claim finished")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(setup_router, "start_auth_session", crash)
+        with pytest.raises(RuntimeError):
+            await complete()
+
+    assert (await session.execute(select(PasskeyCredential.id))).all() == []
+    roles = await session.execute(select(Account.role))
+    assert roles.scalars().all() == ["member"]
+
+    retried = await complete()
+    assert retried.status_code == 201, retried.text
+    assert retried.json()["role"] == "admin"
