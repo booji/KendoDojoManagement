@@ -1684,3 +1684,21 @@ async def test_a_leftover_invite_cannot_enrol_on_an_account_with_recovery_codes(
         select(PasskeyCredential.id).where(PasskeyCredential.user_id == account_id)
     )
     assert stored.first() is None
+
+
+@pytest.mark.asyncio
+async def test_an_invite_revoked_after_it_was_read_cannot_be_redeemed(
+    db_client,
+) -> None:
+    """The Admin's revoke may land between a redemption's read and its write."""
+    from app.auth.invite_repository import SqlInviteRepository
+
+    admin_id = await _seed_admin_user(db_client)
+    invite_id = await _seed_invite(
+        db_client, "revoked-late@dojo.test", "revoked-late", issued_by=admin_id
+    )
+    repo = SqlInviteRepository(db_client)
+    await repo.mark_revoked(invite_id)
+
+    assert await repo.mark_redeemed(invite_id) is None
+    assert (await repo.get(invite_id))["redeemed_at"] is None

@@ -85,16 +85,21 @@ class SqlInviteRepository:
         return await self.get(invite_id)
 
     async def mark_redeemed(self, invite_id: str) -> dict[str, Any] | None:
-        """Claim an invite for redemption, or report that someone else already did.
+        """Claim an invite for redemption, or report that it is no longer there
+        to claim: someone else redeemed it, or an Admin revoked it.
 
-        The `redeemed_at IS NULL` guard is what actually enforces single use: a
-        caller that checked usability by reading the row first is racing anyone
-        else who read it in the same window, and only the write can settle that.
+        The guards in the WHERE are what actually enforce this: a caller that
+        checked usability by reading the row first is racing anyone else acting
+        on it in the same window, and only the write can settle that.
         Returning None means this caller lost and must be refused.
         """
         result = await self._session.execute(
             update(Invite)
-            .where(Invite.id == invite_id, Invite.redeemed_at.is_(None))
+            .where(
+                Invite.id == invite_id,
+                Invite.redeemed_at.is_(None),
+                Invite.revoked_at.is_(None),
+            )
             .values(redeemed_at=datetime.now(UTC))
         )
         await self._session.flush()
