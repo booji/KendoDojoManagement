@@ -352,3 +352,43 @@ async def test_reinstating_a_barred_member_does_not_revive_their_auth_sessions(
         .where(AuthSession.account_id == user_id)
     )
     assert left.scalar_one() == 0
+
+
+async def test_two_connections_racing_for_one_challenge_have_one_winner(
+    database_url,
+) -> None:
+    """The second waits on the first's row lock, then finds the challenge used.
+    Needs two real transactions, so it commits its rows and removes them."""
+    import asyncio
+
+    from sqlalchemy import delete
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from app.auth.account_repository import SqlAccountRepository
+
+    engine = create_async_engine(database_url, poolclass=NullPool)
+    email = "raced-challenge@dojo.test"
+    try:
+        async with AsyncSession(engine) as seeding:
+            account_id = await seed_account(seeding, email, pending_challenge="raced")
+            await seeding.commit()
+        try:
+            async with AsyncSession(engine) as one, AsyncSession(engine) as two:
+                assert await SqlAccountRepository(one).use_challenge(
+                    account_id, "raced"
+                )
+                second = asyncio.create_task(
+                    SqlAccountRepository(two).use_challenge(account_id, "raced")
+                )
+                await asyncio.sleep(0.2)
+                assert not second.done(), "should be waiting for the first"
+                await one.commit()
+                assert await asyncio.wait_for(second, 5) is False
+        finally:
+            async with AsyncSession(engine) as cleanup:
+                await cleanup.execute(delete(Account).where(Account.id == account_id))
+                await cleanup.execute(delete(Member).where(Member.email == email))
+                await cleanup.commit()
+    finally:
+        await engine.dispose()

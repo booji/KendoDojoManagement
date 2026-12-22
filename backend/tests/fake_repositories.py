@@ -834,10 +834,12 @@ class InMemoryAccountRepository:
             challenge_issued_at=issued_at,
         )
 
-    async def clear_challenge(self, account_id: str) -> None:
-        self._store[account_id] = replace(
-            self._store[account_id], pending_challenge=None
-        )
+    async def use_challenge(self, account_id: str, challenge: str) -> bool:
+        account = self._store[account_id]
+        if account.pending_challenge != challenge:
+            return False
+        self._store[account_id] = replace(account, pending_challenge=None)
+        return True
 
 
 class InMemoryPasskeyRepository:

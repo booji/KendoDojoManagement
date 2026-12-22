@@ -1637,3 +1637,50 @@ async def test_redeem_begin_for_a_barred_member_is_the_decoy(
         select(Account.id).where(Account.member_id == member_id)
     )
     assert account.first() is None
+
+
+@pytest.mark.asyncio
+async def test_a_leftover_invite_cannot_enrol_on_an_account_with_recovery_codes(
+    db_client,
+) -> None:
+    """A Member who holds recovery codes may delete their last passkey. Their
+    Account is still theirs, so a second invite for the same email must not
+    open it."""
+    from unittest.mock import MagicMock, patch
+
+    from app.auth.db_models import PasskeyCredential, RecoveryCode
+
+    admin_id = await _seed_admin_user(db_client)
+    account_id = await seed_account(db_client, "holder@dojo.test")
+    db_client.add(
+        RecoveryCode(user_id=account_id, code_hash="hash", set_id=str(uuid.uuid4()))
+    )
+    await _seed_invite(
+        db_client, "holder@dojo.test", "leftover-token", issued_by=admin_id
+    )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test/api"
+    ) as c:
+        await c.post("/auth/login/passkey/begin", json={"email": "holder@dojo.test"})
+        verified = MagicMock(
+            credential_id=b"stranger-cred",
+            credential_public_key=b"stranger-key",
+            sign_count=0,
+            aaguid=None,
+        )
+        with patch("webauthn.verify_registration_response", return_value=verified):
+            complete = await c.post(
+                "/auth/invites/redeem/complete",
+                json={
+                    "token": "leftover-token",
+                    "credential": _FAKE_REGISTER_CREDENTIAL,
+                },
+            )
+
+    assert complete.status_code == 401
+    assert complete.json() == {"detail": "Authentication failed"}
+    stored = await db_client.execute(
+        select(PasskeyCredential.id).where(PasskeyCredential.user_id == account_id)
+    )
+    assert stored.first() is None

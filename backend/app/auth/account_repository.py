@@ -63,7 +63,10 @@ class AbstractAccountRepository(Protocol):
         """Make this the Account's one pending challenge, replacing any other."""
         ...
 
-    async def clear_challenge(self, account_id: str) -> None: ...
+    async def use_challenge(self, account_id: str, challenge: str) -> bool:
+        """Use up the Account's pending challenge. False if ``challenge`` is no
+        longer it: another request used it first, or a newer one replaced it."""
+        ...
 
 
 class SqlAccountRepository:
@@ -105,9 +108,12 @@ class SqlAccountRepository:
             .values(pending_challenge=challenge, challenge_issued_at=issued_at)
         )
 
-    async def clear_challenge(self, account_id: str) -> None:
-        await self._session.execute(
+    async def use_challenge(self, account_id: str, challenge: str) -> bool:
+        # One conditional UPDATE, so of two requests at once only one matches.
+        result = await self._session.execute(
             update(Account)
-            .where(Account.id == account_id)
+            .where(Account.id == account_id, Account.pending_challenge == challenge)
             .values(pending_challenge=None)
+            .returning(Account.id)
         )
+        return result.scalar_one_or_none() is not None

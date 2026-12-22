@@ -603,13 +603,10 @@ async def invite_redeem_complete_route(
     payload: InviteRedeemCompleteRequest,
     invites: Annotated[AbstractInviteRepository, Depends(get_invite_repo)],
     accounts: _Accounts,
-    passkeys: Annotated[AbstractPasskeyRepository, Depends(get_passkey_repo)],
     ceremony: _Ceremony,
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
 ) -> PasskeyRegisterCompleteResponse:
-    redeemed = await invite_redeem_complete(
-        payload, invites, accounts, passkeys, ceremony
-    )
+    redeemed = await invite_redeem_complete(payload, invites, accounts, ceremony)
     await uow.commit()
     log_security_event("invite_redeemed", "success", user_id=redeemed.sub)
     return redeemed
