@@ -180,10 +180,7 @@ async def invite_redeem_begin(
     if record is not None and _is_usable(record):
         account = await _create_invited_account(record, accounts, uow)
     name = record["email"] if record is not None else ""
-    options = await ceremony.begin_invite(token, account, name)
-    if account is not None:
-        await uow.commit()
-    return options
+    return await ceremony.begin_invite(token, account, name)
 
 
 def _refuse(account_id: str | None = None) -> NoReturn:
@@ -197,7 +194,6 @@ async def invite_redeem_complete(
     accounts: AbstractAccountRepository,
     passkeys: AbstractPasskeyRepository,
     ceremony: PasskeyCeremony,
-    uow: AbstractUnitOfWork,
 ) -> PasskeyRegisterCompleteResponse:
     record = await invites.get_by_token_hash(hash_invite_token(payload.token))
     if record is None or not _is_usable(record):
@@ -228,9 +224,6 @@ async def invite_redeem_complete(
         # update is the only point at which that is knowable, so refuse here
         # and let the uncommitted passkey roll back with the transaction.
         _refuse(account.id)
-    await uow.commit()
-
-    log_security_event("invite_redeemed", "success", user_id=account.id)
     return PasskeyRegisterCompleteResponse(
         sub=account.id,
         email=record["email"],

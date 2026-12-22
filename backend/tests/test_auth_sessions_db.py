@@ -7,6 +7,7 @@ removal, and only real foreign keys can show them working.
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
@@ -266,27 +267,61 @@ async def _put_status(member_id: str, status: str) -> int:
 
 
 async def test_a_barred_members_sign_in_uses_up_its_challenge_and_is_recorded(
-    db_client,
+    committing_db_client,
 ) -> None:
     """Refused only after the passkey proved itself (#484), so the attempt is a
     real use of it: the same response cannot be sent again once the Member is
     reinstated (#647)."""
-    email, user_id, (phone_id, phone), _ = await _member_with_two_passkeys(db_client)
-    await _set_membership_status(db_client, user_id, "suspended")
+    email, user_id, (phone_id, phone), _ = await _member_with_two_passkeys(
+        committing_db_client
+    )
+    await _set_membership_status(committing_db_client, user_id, "suspended")
+    await committing_db_client.commit()
 
     assert (await _attempt_sign_in(email, phone)).status_code == 403
 
-    challenge = await db_client.execute(
+    challenge = await committing_db_client.execute(
         select(Account.pending_challenge).where(Account.id == user_id)
     )
     assert challenge.scalar_one() is None
-    used = await db_client.execute(
+    used = await committing_db_client.execute(
         select(PasskeyCredential.sign_count, PasskeyCredential.last_used_at).where(
             PasskeyCredential.id == phone_id
         )
     )
     sign_count, last_used_at = used.one()
     assert sign_count == 1 and last_used_at is not None
+
+
+async def test_a_sign_in_that_does_not_commit_is_not_logged_as_a_success(
+    db_client, monkeypatch, caplog, security_events_to_caplog
+) -> None:
+    from tests.conftest import DbSessionUnitOfWork
+
+    email, _, (_, phone), _ = await _member_with_two_passkeys(db_client)
+    commit = DbSessionUnitOfWork.commit
+    commits = 0
+
+    async def second_commit_fails(self) -> None:
+        nonlocal commits
+        commits += 1
+        if commits == 2:  # begin's is the first
+            raise RuntimeError("connection lost")
+        await commit(self)
+
+    monkeypatch.setattr(DbSessionUnitOfWork, "commit", second_commit_fails)
+    with caplog.at_level("INFO", logger="security_events"):
+        with pytest.raises(RuntimeError):
+            await _attempt_sign_in(email, phone)
+
+    events = [
+        json.loads(r.getMessage())
+        for r in caplog.records
+        if r.name == "security_events"
+    ]
+    assert [(e["event_type"], e["result"]) for e in events] == [
+        ("login_passkey", "failure")
+    ]
 
 
 @pytest.mark.parametrize("barred", ["archived", "suspended"])

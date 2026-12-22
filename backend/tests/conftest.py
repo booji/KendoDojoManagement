@@ -312,6 +312,37 @@ async def db_client(db_session: AsyncSession) -> AsyncSession:
     yield db_session
 
 
+class CommittingUnitOfWork(DbSessionUnitOfWork):
+    """Commits and rolls back as production's does, within the test's savepoint."""
+
+    async def commit(self) -> None:
+        await self._session.commit()
+
+    async def __aexit__(self, *exc: object) -> None:
+        if exc[0] is not None:
+            await self.rollback()
+
+
+@pytest_asyncio.fixture
+async def committing_db_client(db_session: AsyncSession) -> AsyncSession:
+    """``db_client`` for a test about what one request commits (#647).
+
+    ``db_client`` only flushes on commit and never rolls back, so a write the
+    app forgot to commit, or left behind when a request failed, looks the same
+    there as one it handled properly. Commit what the test seeds: a failed
+    request rolls back to the last commit.
+    """
+    from app.dependencies import get_uow
+    from app.main import app
+
+    async def _override():
+        async with CommittingUnitOfWork(db_session) as uow:
+            yield uow
+
+    app.dependency_overrides[get_uow] = _override
+    yield db_session
+
+
 @pytest_asyncio.fixture
 async def db_session() -> AsyncSession:
     """Function-scoped async session with savepoint rollback for test isolation.

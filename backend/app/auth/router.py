@@ -53,6 +53,7 @@ from app.auth.member_directory import member_directory_for
 from app.auth.passkey_ceremony import PasskeyCeremony
 from app.auth.passkey_repository import AbstractPasskeyRepository
 from app.auth.passkey_service import (
+    MembershipBarred,
     add_passkey_begin,
     add_passkey_complete,
     login_passkey_begin,
@@ -192,7 +193,9 @@ async def passkey_add_begin(
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
 ) -> dict:
     email = await _enrolment_email(account, uow)
-    return await add_passkey_begin(AccountRecord.of(account), email, ceremony, uow)
+    options = await add_passkey_begin(AccountRecord.of(account), email, ceremony)
+    await uow.commit()
+    return options
 
 
 @router.post("/passkeys/register/complete", status_code=201)
@@ -219,9 +222,12 @@ async def passkey_add_complete(
         ):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
     email = await _enrolment_email(account, uow)
-    return await add_passkey_complete(
-        AccountRecord.of(account), email, payload.credential, ceremony, uow
+    enrolled = await add_passkey_complete(
+        AccountRecord.of(account), email, payload.credential, ceremony
     )
+    await uow.commit()
+    log_security_event("passkey_registered", "success", user_id=enrolled.sub)
+    return enrolled
 
 
 @router.get("/security-status")
@@ -242,7 +248,11 @@ async def passkey_login_begin(
     ceremony: _Ceremony,
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
 ) -> dict:
-    return await login_passkey_begin(payload.email, accounts, ceremony, uow)
+    options = await login_passkey_begin(payload.email, accounts, ceremony)
+    # For an unknown email too, with nothing written: the route cannot tell,
+    # and one more shared step leaves less for timing to show.
+    await uow.commit()
+    return options
 
 
 @router.post("/login/passkey/complete")
@@ -259,17 +269,28 @@ async def passkey_login_complete(
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
 ) -> dict:
     try:
-        token_response = await login_passkey_complete(
-            payload, accounts, ceremony, auth_sessions, uow
+        signed_in = await login_passkey_complete(
+            payload, accounts, ceremony, auth_sessions
         )
+        await uow.commit()
+    except MembershipBarred as exc:
+        # Raising rolls back, which would leave the challenge live to be sent
+        # again once the Member is reinstated.
+        await uow.commit()
+        log_security_event("login_passkey", "failure")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Membership is archived or suspended",
+        ) from exc
     except Exception:
         log_security_event("login_passkey", "failure")
         raise
-    set_session_cookie(response, token_response.access_token)
+    log_security_event("login_passkey", "success", user_id=signed_in.account.id)
+    set_session_cookie(response, signed_in.token)
     # Seed the readable theme cookie at login, not just on the preferences
     # endpoints: on a client that has never seen this user it is the only thing
     # that stops the shell painting the wrong theme and flipping (#324).
-    set_theme_cookie(response, token_response.theme)
+    set_theme_cookie(response, signed_in.account.theme)
     return {"detail": "logged in"}
 
 
@@ -569,7 +590,10 @@ async def invite_redeem_begin_route(
     ceremony: _Ceremony,
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
 ) -> dict:
-    return await invite_redeem_begin(payload.token, invites, accounts, ceremony, uow)
+    options = await invite_redeem_begin(payload.token, invites, accounts, ceremony, uow)
+    # For an unusable token too, as for an unknown email in sign-in.
+    await uow.commit()
+    return options
 
 
 @router.post("/invites/redeem/complete", status_code=201)
@@ -583,9 +607,12 @@ async def invite_redeem_complete_route(
     ceremony: _Ceremony,
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
 ) -> PasskeyRegisterCompleteResponse:
-    return await invite_redeem_complete(
-        payload, invites, accounts, passkeys, ceremony, uow
+    redeemed = await invite_redeem_complete(
+        payload, invites, accounts, passkeys, ceremony
     )
+    await uow.commit()
+    log_security_event("invite_redeemed", "success", user_id=redeemed.sub)
+    return redeemed
 
 
 # ---------------------------------------------------------------------------
