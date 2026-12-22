@@ -20,41 +20,27 @@ from __future__ import annotations
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, NoReturn
 
-import webauthn
 from fastapi import HTTPException, status
-from sqlalchemy import select
 
 from app import config
-from app.auth.aaguid import label_from_aaguid
-from app.auth.accounts import account_for_email, may_sign_in
-from app.auth.db_models import Account, PasskeyCredential
-from app.auth.invite_repository import AbstractInviteRepository, SqlInviteRepository
+from app.auth.account_repository import AbstractAccountRepository, AccountRecord
+from app.auth.invite_repository import AbstractInviteRepository
 from app.auth.member_directory import member_directory_for
+from app.auth.passkey_ceremony import CeremonyFailed, PasskeyCeremony
+from app.auth.passkey_repository import AbstractPasskeyRepository
+from app.auth.passkey_service import AUTH_FAILED
 from app.auth.schemas import (
     InviteCreateRequest,
     InviteRedeemCompleteRequest,
     PasskeyRegisterCompleteResponse,
-)
-from app.auth.webauthn_ceremony import (
-    Subject,
-    decode_challenge,
-    invite_begin,
-    to_registration_credential,
 )
 from app.core.security_logger import log_security_event
 from app.db.unit_of_work import AbstractUnitOfWork
 
 # How long a minted invite stays redeemable.
 INVITE_EXPIRY_HOURS = 72
-
-# Generic, indistinguishable failure -- must never leak *why* redemption
-# failed (unknown token vs expired vs revoked vs already-redeemed vs bad
-# credential), matching the #239/#255 convention in passkey_service.
-_AUTH_FAILED = HTTPException(
-    status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication failed"
-)
 
 
 def generate_invite_token() -> str:
@@ -94,17 +80,14 @@ def _is_usable(record: dict[str, Any]) -> bool:
     return invite_status(record) == "pending"
 
 
-async def _email_has_user(email: str, uow: AbstractUnitOfWork) -> bool:
-    return await account_for_email(uow.session, email) is not None
-
-
 async def mint_invite(
     payload: InviteCreateRequest,
     issued_by: str,
     repo: AbstractInviteRepository,
+    accounts: AbstractAccountRepository,
     uow: AbstractUnitOfWork,
 ) -> dict[str, Any]:
-    if await _email_has_user(payload.email, uow):
+    if await accounts.find_by_email(payload.email) is not None:
         # An invite must never be a way to attach a credential to a live
         # account: the link-holder would gain access and the account's owner
         # would never be told. Admin recovery tokens cover the legitimate
@@ -144,9 +127,11 @@ async def mint_invite(
     return {**record, "token": plaintext, "link": invite_link(plaintext)}
 
 
-async def _create_invited_user(
-    record: dict[str, Any], uow: AbstractUnitOfWork
-) -> Account | None:
+async def _create_invited_account(
+    record: dict[str, Any],
+    accounts: AbstractAccountRepository,
+    uow: AbstractUnitOfWork,
+) -> AccountRecord | None:
     """Create the invited Member's Account, or None if the email has one or
     its Member may not sign in.
 
@@ -158,26 +143,29 @@ async def _create_invited_user(
     one (#432).
     """
     directory = member_directory_for(uow)
-    if await _email_has_user(record["email"], uow):
+    if await accounts.find_by_email(record["email"]) is not None:
         return None
     if await directory.barred_status(record["email"]) is not None:
         return None
     member_id = await directory.ensure_member(
         record["email"], record["first_name"], record["surname"]
     )
-    user = Account(member_id=member_id, role="member")
-    uow.session.add(user)
-    await uow.session.flush()
-    return user
+    return await accounts.create(member_id)
 
 
-async def invite_redeem_begin(token: str, uow: AbstractUnitOfWork) -> dict:
+async def invite_redeem_begin(
+    token: str,
+    invites: AbstractInviteRepository,
+    accounts: AbstractAccountRepository,
+    ceremony: PasskeyCeremony,
+    uow: AbstractUnitOfWork,
+) -> dict:
     """Begin redemption for `token`, usable or not.
 
     Every unusable case -- unknown, expired, revoked, already-redeemed, an
     account that appeared for the invited email since minting, or a Member
     archived or suspended since then -- converges on
-    `subject=None`, and app.auth.webauthn_ceremony builds the response for
+    no Account, and app.auth.webauthn_ceremony builds the response for
     both outcomes. The real and decoy bodies therefore cannot drift apart;
     see that module for the four shape rules and the three enumeration bugs
     that parity-by-convention produced (#239, #267, #300).
@@ -187,101 +175,65 @@ async def invite_redeem_begin(token: str, uow: AbstractUnitOfWork) -> dict:
     the real path's extra writes and the unit-of-work commit that follows
     this function are both observable.
     """
-    repo = SqlInviteRepository(uow.session)
-    record = await repo.get_by_token_hash(hash_invite_token(token))
+    record = await invites.get_by_token_hash(hash_invite_token(token))
+    account = None
     if record is not None and _is_usable(record):
-        user = await _create_invited_user(record, uow)
-        if user is not None:
-            ceremony = invite_begin(
-                token, Subject(user_id=user.id, user_name=record["email"])
-            )
-            user.pending_challenge = ceremony.challenge
-            user.challenge_issued_at = datetime.now(UTC)
-            await uow.commit()
-            return ceremony.response
+        account = await _create_invited_account(record, accounts, uow)
+    name = record["email"] if record is not None else ""
+    options = await ceremony.begin_invite(token, account, name)
+    if account is not None:
+        await uow.commit()
+    return options
 
-    return invite_begin(token, subject=None).response
+
+def _refuse(account_id: str | None = None) -> NoReturn:
+    log_security_event("invite_redeemed", "failure", user_id=account_id)
+    raise AUTH_FAILED
 
 
 async def invite_redeem_complete(
-    payload: InviteRedeemCompleteRequest, uow: AbstractUnitOfWork
+    payload: InviteRedeemCompleteRequest,
+    invites: AbstractInviteRepository,
+    accounts: AbstractAccountRepository,
+    passkeys: AbstractPasskeyRepository,
+    ceremony: PasskeyCeremony,
+    uow: AbstractUnitOfWork,
 ) -> PasskeyRegisterCompleteResponse:
-    repo = SqlInviteRepository(uow.session)
-    record = await repo.get_by_token_hash(hash_invite_token(payload.token))
+    record = await invites.get_by_token_hash(hash_invite_token(payload.token))
     if record is None or not _is_usable(record):
-        log_security_event("invite_redeemed", "failure")
-        raise _AUTH_FAILED
+        _refuse()
 
-    user = await account_for_email(uow.session, record["email"])
-    if user is None:
-        log_security_event("invite_redeemed", "failure")
-        raise _AUTH_FAILED
+    account = await accounts.find_by_email(record["email"])
+    if account is None:
+        _refuse()
 
     # An invite may only ever establish the FIRST credential on the account it
     # created. If the account already has a passkey it is somebody's live
     # account, and adding another silently would hand the link-holder access
     # its owner never agreed to.
-    existing = await uow.session.execute(
-        select(PasskeyCredential).where(PasskeyCredential.user_id == user.id)
-    )
-    if existing.scalars().first() is not None:
-        log_security_event("invite_redeemed", "failure", user_id=user.id)
-        raise _AUTH_FAILED
+    if await passkeys.count_for_user(account.id) > 0:
+        _refuse(account.id)
 
     # The Member may have been archived or suspended since minting (#484).
-    if not await may_sign_in(uow.session, user.id):
-        log_security_event("invite_redeemed", "failure", user_id=user.id)
-        raise _AUTH_FAILED
-
-    if not user.pending_challenge or not user.challenge_issued_at:
-        log_security_event("invite_redeemed", "failure", user_id=user.id)
-        raise _AUTH_FAILED
-    age = datetime.now(UTC) - user.challenge_issued_at.replace(tzinfo=UTC)
-    if age > timedelta(seconds=config.WEBAUTHN_CHALLENGE_TTL_SECONDS):
-        log_security_event("invite_redeemed", "failure", user_id=user.id)
-        raise _AUTH_FAILED
-    expected_challenge = decode_challenge(user.pending_challenge)
+    if not await accounts.may_sign_in(account.id):
+        _refuse(account.id)
 
     try:
-        verified = webauthn.verify_registration_response(
-            credential=to_registration_credential(payload.credential),
-            expected_challenge=expected_challenge,
-            expected_rp_id=config.WEBAUTHN_RP_ID,
-            expected_origin=config.WEBAUTHN_ORIGIN,
-            # Enforce the userVerification="required" that
-            # _DISCOVERABLE_CREDENTIAL asks for; py_webauthn skips the uv
-            # check entirely without this. See
-            # app.auth.passkey_service.register_passkey_complete.
-            require_user_verification=True,
-        )
-    except Exception as exc:
-        log_security_event("invite_redeemed", "failure", user_id=user.id)
-        raise _AUTH_FAILED from exc
+        await ceremony.complete_registration(account, payload.credential)
+    except CeremonyFailed:
+        _refuse(account.id)
 
-    aaguid_raw = verified.aaguid
-    aaguid_str = str(aaguid_raw) if aaguid_raw is not None else None
-    passkey = PasskeyCredential(
-        user_id=user.id,
-        credential_id=verified.credential_id,
-        public_key=verified.credential_public_key,
-        sign_count=verified.sign_count,
-        aaguid=aaguid_str,
-        label=label_from_aaguid(aaguid_str),
-    )
-    uow.session.add(passkey)
-    user.pending_challenge = None
-    if await repo.mark_redeemed(record["id"]) is None:
+    if await invites.mark_redeemed(record["id"]) is None:
         # A concurrent redemption claimed the invite first. The conditional
         # update is the only point at which that is knowable, so refuse here
         # and let the uncommitted passkey roll back with the transaction.
-        log_security_event("invite_redeemed", "failure", user_id=user.id)
-        raise _AUTH_FAILED
+        _refuse(account.id)
     await uow.commit()
 
-    log_security_event("invite_redeemed", "success", user_id=user.id)
+    log_security_event("invite_redeemed", "success", user_id=account.id)
     return PasskeyRegisterCompleteResponse(
-        sub=user.id,
+        sub=account.id,
         email=record["email"],
-        role=user.role,
+        role=account.role,
         show_nudge=True,
     )

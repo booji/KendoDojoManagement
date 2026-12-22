@@ -170,7 +170,7 @@ def _strip_origin_whitespace_and_trailing_slash(origin: str) -> str:
     `config.WEBAUTHN_ORIGIN`/`config.CORS_ORIGINS` from inside
     validate_startup_config() would be too late to reach that already-built
     middleware stack — unlike WEBAUTHN_RP_ID/WEBAUTHN_ORIGIN reads elsewhere
-    (`config.WEBAUTHN_RP_ID` in passkey_service.py/invite_service.py), which
+    (`config.WEBAUTHN_RP_ID` in webauthn_verifier.py), which
     are live attribute lookups at call time and do see a later writeback.
     So the derived-origin normalization that matters for CORS has to happen
     here, before CORS_ORIGINS is computed, not later in
@@ -444,7 +444,7 @@ def validate_startup_config() -> None:
             )
 
         # Stripped/lowercased here BECAUSE these values are read raw
-        # elsewhere (passkey_service.py, invite_service.py) and passed
+        # elsewhere (webauthn_ceremony.py, webauthn_verifier.py) and passed
         # straight to py_webauthn — validating a cleaned-up copy while
         # leaving whitespace or mixed case in the exported global would
         # leave the underlying ceremony broken even though startup passed.

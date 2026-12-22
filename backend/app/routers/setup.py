@@ -30,11 +30,17 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from app import config
+from app.auth.account_repository import AbstractAccountRepository
 from app.auth.accounts import account_for_member, delete_account
 from app.auth.auth_session_repository import AbstractAuthSessionRepository
 from app.auth.auth_sessions import start_auth_session
-from app.auth.db_models import Account, PasskeyCredential
-from app.auth.dependencies import get_auth_session_repo
+from app.auth.db_models import Account
+from app.auth.dependencies import (
+    get_account_repo,
+    get_auth_session_repo,
+    get_passkey_ceremony,
+)
+from app.auth.passkey_ceremony import PasskeyCeremony
 from app.auth.passkey_service import register_passkey_begin, register_passkey_complete
 from app.auth.schemas import (
     AccountClaims,
@@ -64,6 +70,8 @@ _BAD_SETUP_TOKEN = HTTPException(
     detail="Invalid setup token",
 )
 
+_Accounts = Annotated[AbstractAccountRepository, Depends(get_account_repo)]
+_Ceremony = Annotated[PasskeyCeremony, Depends(get_passkey_ceremony)]
 SetupTokenHeader = Annotated[str | None, Header(alias="X-Setup-Token")]
 
 
@@ -146,6 +154,8 @@ async def get_setup(
 @router.post("/passkey/begin")
 async def setup_passkey_begin(
     payload: SetupBeginRequest,
+    accounts: _Accounts,
+    ceremony: _Ceremony,
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
     x_setup_token: SetupTokenHeader = None,
 ) -> dict:
@@ -155,7 +165,7 @@ async def setup_passkey_begin(
         raise _ALREADY_DONE
     _require_setup_token(x_setup_token)
     return await register_passkey_begin(
-        payload.email, payload.first_name, payload.surname, uow
+        payload.email, payload.first_name, payload.surname, accounts, ceremony, uow
     )
 
 
@@ -163,6 +173,8 @@ async def setup_passkey_begin(
 async def setup_passkey_complete(
     payload: PasskeyRegisterCompleteRequest,
     response: Response,
+    accounts: _Accounts,
+    ceremony: _Ceremony,
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
     auth_sessions: Annotated[
         AbstractAuthSessionRepository, Depends(get_auth_session_repo)
@@ -174,34 +186,23 @@ async def setup_passkey_complete(
         raise _ALREADY_DONE
     _require_setup_token(x_setup_token)
 
-    claims = await register_passkey_complete(payload, uow)
+    account, enrolled = await register_passkey_complete(
+        payload, accounts, ceremony, uow
+    )
 
     # The one place admin is granted: the claim has completed. Begin creates
     # the Account as a member, so an abandoned claim leaves no admin account
     # behind for a later claim to finish (#432).
-    user = await uow.session.get(Account, claims.sub)
+    user = await uow.session.get(Account, account.id)
     assert user is not None  # register_passkey_complete just enrolled it
-    if claims.role != "admin":
+    if user.role != "admin":
         user.role = "admin"
         await uow.commit()
-        claims = AccountClaims(
-            sub=claims.sub,
-            email=claims.email,
-            role="admin",
-        )
+    claims = AccountClaims(sub=account.id, email=payload.email, role="admin")
 
     # Signed in before the tidy-up below, which may roll back: the claim has
-    # succeeded, so its Auth Session must not depend on the clean-up. The
-    # passkey is the one just enrolled; a fresh claim's Account has no other.
-    passkey_id = (
-        await uow.session.execute(
-            select(PasskeyCredential.id)
-            .where(PasskeyCredential.user_id == claims.sub)
-            .order_by(PasskeyCredential.created_at.desc())
-            .limit(1)
-        )
-    ).scalar_one()
-    token = await start_auth_session(auth_sessions, claims.sub, passkey_id)
+    # succeeded, so its Auth Session must not depend on the clean-up.
+    token = await start_auth_session(auth_sessions, claims.sub, enrolled.passkey_id)
     await uow.commit()
 
     # After the admin grant has committed, and best-effort: the claim has

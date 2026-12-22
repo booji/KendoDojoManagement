@@ -14,6 +14,7 @@ from fastapi import (
 from pydantic import BaseModel, Field, field_validator
 
 from app import config
+from app.auth.account_repository import AbstractAccountRepository, AccountRecord
 from app.auth.accounts import (
     account_for_email,
     account_for_member,
@@ -31,10 +32,12 @@ from app.auth.auth_sessions import (
 )
 from app.auth.db_models import Account
 from app.auth.dependencies import (
+    get_account_repo,
     get_admin_token_repo,
     get_attempt_repo,
     get_auth_session_repo,
     get_invite_repo,
+    get_passkey_ceremony,
     get_passkey_repo,
     get_recovery_repo,
 )
@@ -47,6 +50,7 @@ from app.auth.invite_service import (
     mint_invite,
 )
 from app.auth.member_directory import member_directory_for
+from app.auth.passkey_ceremony import PasskeyCeremony
 from app.auth.passkey_repository import AbstractPasskeyRepository
 from app.auth.passkey_service import (
     add_passkey_begin,
@@ -98,6 +102,9 @@ from app.db.unit_of_work import AbstractUnitOfWork
 from app.dependencies import get_uow
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+_Accounts = Annotated[AbstractAccountRepository, Depends(get_account_repo)]
+_Ceremony = Annotated[PasskeyCeremony, Depends(get_passkey_ceremony)]
 
 
 @router.post("/logout", status_code=200)
@@ -181,9 +188,11 @@ async def _enrolment_email(account: Account, uow: AbstractUnitOfWork) -> str:
 async def passkey_add_begin(
     request: Request,
     account: Annotated[Account, Depends(require_passkey_enrolment)],
+    ceremony: _Ceremony,
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
 ) -> dict:
-    return await add_passkey_begin(account, await _enrolment_email(account, uow), uow)
+    email = await _enrolment_email(account, uow)
+    return await add_passkey_begin(AccountRecord.of(account), email, ceremony, uow)
 
 
 @router.post("/passkeys/register/complete", status_code=201)
@@ -192,6 +201,7 @@ async def passkey_add_complete(
     request: Request,
     payload: PasskeyAddCompleteRequest,
     account: Annotated[Account, Depends(require_passkey_enrolment)],
+    ceremony: _Ceremony,
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
     auth_sessions: Annotated[
         AbstractAuthSessionRepository, Depends(get_auth_session_repo)
@@ -209,7 +219,9 @@ async def passkey_add_complete(
         ):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
     email = await _enrolment_email(account, uow)
-    return await add_passkey_complete(account, email, payload.credential, uow)
+    return await add_passkey_complete(
+        AccountRecord.of(account), email, payload.credential, ceremony, uow
+    )
 
 
 @router.get("/security-status")
@@ -226,9 +238,11 @@ async def security_status(
 async def passkey_login_begin(
     request: Request,
     payload: PasskeyBeginRequest,
+    accounts: _Accounts,
+    ceremony: _Ceremony,
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
 ) -> dict:
-    return await login_passkey_begin(payload.email, uow)
+    return await login_passkey_begin(payload.email, accounts, ceremony, uow)
 
 
 @router.post("/login/passkey/complete")
@@ -237,10 +251,17 @@ async def passkey_login_complete(
     request: Request,
     payload: PasskeyLoginCompleteRequest,
     response: Response,
+    accounts: _Accounts,
+    ceremony: _Ceremony,
+    auth_sessions: Annotated[
+        AbstractAuthSessionRepository, Depends(get_auth_session_repo)
+    ],
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
 ) -> dict:
     try:
-        token_response = await login_passkey_complete(payload, uow)
+        token_response = await login_passkey_complete(
+            payload, accounts, ceremony, auth_sessions, uow
+        )
     except Exception:
         log_security_event("login_passkey", "failure")
         raise
@@ -499,9 +520,10 @@ async def mint_invite_route(
     payload: InviteCreateRequest,
     claims: Annotated[AccountClaims, Depends(REQUIRE_ADMIN)],
     repo: Annotated[AbstractInviteRepository, Depends(get_invite_repo)],
+    accounts: _Accounts,
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
 ) -> InviteMintResponse:
-    result = await mint_invite(payload, claims.sub, repo, uow)
+    result = await mint_invite(payload, claims.sub, repo, accounts, uow)
     await uow.commit()
     log_security_event("invite_minted", "success", user_id=claims.sub)
     return InviteMintResponse(**result)
@@ -542,9 +564,12 @@ async def revoke_invite_route(
 async def invite_redeem_begin_route(
     request: Request,
     payload: InviteRedeemBeginRequest,
+    invites: Annotated[AbstractInviteRepository, Depends(get_invite_repo)],
+    accounts: _Accounts,
+    ceremony: _Ceremony,
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
 ) -> dict:
-    return await invite_redeem_begin(payload.token, uow)
+    return await invite_redeem_begin(payload.token, invites, accounts, ceremony, uow)
 
 
 @router.post("/invites/redeem/complete", status_code=201)
@@ -552,9 +577,15 @@ async def invite_redeem_begin_route(
 async def invite_redeem_complete_route(
     request: Request,
     payload: InviteRedeemCompleteRequest,
+    invites: Annotated[AbstractInviteRepository, Depends(get_invite_repo)],
+    accounts: _Accounts,
+    passkeys: Annotated[AbstractPasskeyRepository, Depends(get_passkey_repo)],
+    ceremony: _Ceremony,
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
 ) -> PasskeyRegisterCompleteResponse:
-    return await invite_redeem_complete(payload, uow)
+    return await invite_redeem_complete(
+        payload, invites, accounts, passkeys, ceremony, uow
+    )
 
 
 # ---------------------------------------------------------------------------

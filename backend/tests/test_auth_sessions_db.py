@@ -265,6 +265,30 @@ async def _put_status(member_id: str, status: str) -> int:
     return r.status_code
 
 
+async def test_a_barred_members_sign_in_uses_up_its_challenge_and_is_recorded(
+    db_client,
+) -> None:
+    """Refused only after the passkey proved itself (#484), so the attempt is a
+    real use of it: the same response cannot be sent again once the Member is
+    reinstated (#647)."""
+    email, user_id, (phone_id, phone), _ = await _member_with_two_passkeys(db_client)
+    await _set_membership_status(db_client, user_id, "suspended")
+
+    assert (await _attempt_sign_in(email, phone)).status_code == 403
+
+    challenge = await db_client.execute(
+        select(Account.pending_challenge).where(Account.id == user_id)
+    )
+    assert challenge.scalar_one() is None
+    used = await db_client.execute(
+        select(PasskeyCredential.sign_count, PasskeyCredential.last_used_at).where(
+            PasskeyCredential.id == phone_id
+        )
+    )
+    sign_count, last_used_at = used.one()
+    assert sign_count == 1 and last_used_at is not None
+
+
 @pytest.mark.parametrize("barred", ["archived", "suspended"])
 async def test_reinstating_a_barred_member_does_not_revive_their_auth_sessions(
     db_client, barred: str

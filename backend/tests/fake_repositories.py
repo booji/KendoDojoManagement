@@ -1,5 +1,5 @@
-"""In-memory fakes for the session, attendance, member, Auth Session, grade
-and report repository interfaces.
+"""In-memory fakes for the session, attendance, member, Account, passkey, Auth
+Session, grade and report repository interfaces.
 
 These are *fakes*, not stubs: a working implementation of the whole interface,
 not canned answers for the two methods one test happens to call. That
@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -45,6 +46,7 @@ from typing import Any
 # guarantee that without a second copy of it drifting.
 from sqlalchemy.exc import IntegrityError
 
+from app.auth.account_repository import AccountRecord
 from app.grades.repository import AbstractGradeRepository
 from app.grades.schemas import Grade
 from app.reports.facts import HeldSession, ReportMember
@@ -758,6 +760,162 @@ class InMemoryAuthSessionRepository:
         self._store = {
             h: row for h, row in self._store.items() if row["expires_at"] > now
         }
+
+
+class InMemoryAccountRepository:
+    """In-memory implementation of ``AbstractAccountRepository``.
+
+    ``seed`` takes the email and whether the Member may sign in, which the SQL
+    implementation reads from the Member the Account belongs to.
+    """
+
+    def __init__(self) -> None:
+        self._store: dict[str, AccountRecord] = {}
+        self._emails: dict[str, str] = {}
+        self._barred: set[str] = set()
+        self._enrolled: set[str] = set()
+
+    # -- seeding ------------------------------------------------------------
+
+    def seed(
+        self,
+        email: str = "musashi@dojo.test",
+        *,
+        may_sign_in: bool = True,
+        enrolled: bool = False,
+    ) -> AccountRecord:
+        account = self._insert(str(uuid.uuid4()))
+        self._emails[email] = account.id
+        if not may_sign_in:
+            self._barred.add(account.id)
+        if enrolled:
+            self._enrolled.add(account.id)
+        return account
+
+    def _insert(self, member_id: str) -> AccountRecord:
+        account = AccountRecord(
+            id=str(uuid.uuid4()),
+            member_id=member_id,
+            role="member",
+            theme="system",
+            pending_challenge=None,
+            challenge_issued_at=None,
+        )
+        self._store[account.id] = account
+        return account
+
+    def get(self, account_id: str) -> AccountRecord:
+        """The stored Account as of now, for a test to read back."""
+        return self._store[account_id]
+
+    # -- interface ----------------------------------------------------------
+
+    async def find_by_email(self, email: str) -> AccountRecord | None:
+        return self._store.get(self._emails.get(email, ""))
+
+    async def find_by_member(self, member_id: str) -> AccountRecord | None:
+        return next((a for a in self._store.values() if a.member_id == member_id), None)
+
+    async def create(self, member_id: str) -> AccountRecord:
+        return self._insert(member_id)
+
+    async def may_sign_in(self, account_id: str) -> bool:
+        return account_id in self._store and account_id not in self._barred
+
+    async def is_enrolled(self, account_id: str) -> bool:
+        return account_id in self._enrolled
+
+    async def set_challenge(
+        self, account_id: str, challenge: str, issued_at: datetime
+    ) -> None:
+        self._store[account_id] = replace(
+            self._store[account_id],
+            pending_challenge=challenge,
+            challenge_issued_at=issued_at,
+        )
+
+    async def clear_challenge(self, account_id: str) -> None:
+        self._store[account_id] = replace(
+            self._store[account_id], pending_challenge=None
+        )
+
+
+class InMemoryPasskeyRepository:
+    """In-memory implementation of ``AbstractPasskeyRepository``."""
+
+    _DEFAULTS: dict[str, Any] = {
+        "id": None,
+        "user_id": None,
+        "credential_id": b"credential-id",
+        "public_key": b"public-key",
+        "sign_count": 0,
+        "label": "Passkey",
+        "aaguid": None,
+        "created_at": None,
+        "last_used_at": None,
+    }
+
+    def __init__(self) -> None:
+        self._store: dict[str, dict[str, Any]] = {}
+
+    def seed(self, **overrides: Any) -> dict[str, Any]:
+        return self._insert(overrides)
+
+    def _insert(self, data: dict[str, Any]) -> dict[str, Any]:
+        row = _row(self._DEFAULTS, data)
+        row["id"] = row["id"] or str(uuid.uuid4())
+        row["created_at"] = row["created_at"] or datetime.now(UTC)
+        self._store[row["id"]] = row
+        return dict(row)
+
+    def _owned(self, passkey_id: str, user_id: str) -> dict[str, Any] | None:
+        row = self._store.get(passkey_id)
+        return row if row and row["user_id"] == user_id else None
+
+    async def list_for_user(self, user_id: str) -> list[dict[str, Any]]:
+        return [dict(r) for r in self._store.values() if r["user_id"] == user_id]
+
+    async def get(self, passkey_id: str) -> dict[str, Any] | None:
+        row = self._store.get(passkey_id)
+        return dict(row) if row else None
+
+    async def find_credential(
+        self, user_id: str, credential_id: bytes
+    ) -> dict[str, Any] | None:
+        return next(
+            (
+                dict(r)
+                for r in self._store.values()
+                if r["user_id"] == user_id and r["credential_id"] == credential_id
+            ),
+            None,
+        )
+
+    async def add(self, data: dict[str, Any]) -> dict[str, Any]:
+        return self._insert(data)
+
+    async def record_use(
+        self, passkey_id: str, sign_count: int, used_at: datetime
+    ) -> None:
+        self._store[passkey_id].update(sign_count=sign_count, last_used_at=used_at)
+
+    async def update_label(
+        self, passkey_id: str, user_id: str, label: str
+    ) -> dict[str, Any] | None:
+        row = self._owned(passkey_id, user_id)
+        if row is None:
+            return None
+        row["label"] = label
+        return dict(row)
+
+    async def delete(self, passkey_id: str, user_id: str) -> bool:
+        if self._owned(passkey_id, user_id) is None:
+            return False
+        del self._store[passkey_id]
+        return True
+
+    async def count_for_user(self, user_id: str) -> int:
+        return len(await self.list_for_user(user_id))
 
 
 # ---------------------------------------------------------------------------
