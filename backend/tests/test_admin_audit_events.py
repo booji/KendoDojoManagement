@@ -21,7 +21,7 @@ from app.members.dependencies import get_member_repo
 from app.reports.dependencies import get_report_repo
 from app.settings.dependencies import get_dojo_settings_repo
 from tests.dojo_settings_support import StubDojoSettingsRepo, default_dojo_settings
-from tests.fake_repositories import InMemoryMemberRepository
+from tests.fake_repositories import InMemoryMemberRepository, InMemoryReportRepository
 
 _ADMIN = AccountClaims(sub="admin-uuid", email="admin@dojo.test", role="admin")
 _IP = "203.0.113.9"
@@ -209,14 +209,6 @@ async def test_branding_upload_is_logged(
     ]
 
 
-class _EmptyReportRepo:
-    async def attendance_report(self, date_from: str, date_to: str) -> list:
-        return []
-
-    async def members_report(self) -> list:
-        return []
-
-
 @pytest.mark.parametrize(
     ("url", "detail"),
     [
@@ -232,7 +224,7 @@ class _EmptyReportRepo:
     ],
 )
 async def test_report_export_is_logged(caplog, url: str, detail: dict) -> None:
-    app.dependency_overrides[get_report_repo] = _EmptyReportRepo
+    app.dependency_overrides[get_report_repo] = InMemoryReportRepository
     with caplog.at_level(logging.INFO, logger="security_events"):
         async with _client() as c:
             response = await c.get(url)

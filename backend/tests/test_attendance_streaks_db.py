@@ -24,7 +24,9 @@ from app.auth.guards import REQUIRE_ADMIN
 from app.auth.schemas import AccountClaims
 from app.main import app
 from app.members.repository import SqlMemberRepository
+from app.reports import figures
 from app.reports.repository import SqlReportRepository
+from app.reports.streaks import year_start
 from app.sessions.repository import SqlSessionInstanceRepository
 
 _ADMIN = AccountClaims(sub=str(uuid.uuid4()), email="a@dojo.test", role="admin")
@@ -78,7 +80,14 @@ async def _attend(
 
 async def _streaks(db, statuses=("active",), today: date = _TODAY) -> list[dict]:
     db.expire_all()
-    return await SqlReportRepository(db).attendance_streaks(list(statuses), today)
+    repo = SqlReportRepository(db)
+    return figures.attendance_streaks(
+        await repo.held_sessions(year_start(today), today),
+        await repo.attendance_dates(year_start(today), today),
+        await repo.members(),
+        statuses,
+        today,
+    )
 
 
 async def test_a_member_s_streak_carries_their_name_and_weeks(db_client) -> None:
