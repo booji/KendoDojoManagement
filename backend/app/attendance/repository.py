@@ -5,13 +5,11 @@ from typing import Any, Protocol, runtime_checkable
 
 from sqlalchemy import false, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.attendance.db_models import Attendance
 from app.members.db_models import Member
 from app.members.schemas import member_name
 from app.sessions.db_models import SessionInstance
-from app.sessions.envelope import session_time_envelope
 
 
 @runtime_checkable
@@ -43,11 +41,6 @@ class AbstractAttendanceRepository(Protocol):
     ) -> dict[str, dict[str, Any]]: ...
 
 
-@runtime_checkable
-class AbstractSessionInstanceRepository(Protocol):
-    async def get(self, instance_id: str) -> dict[str, Any] | None: ...
-
-
 def _attendance_to_dict(obj: Attendance) -> dict[str, Any]:
     return {
         "id": obj.id,
@@ -56,25 +49,6 @@ def _attendance_to_dict(obj: Attendance) -> dict[str, Any]:
         "visitor_name": obj.visitor_name,
         "checked_in_at": obj.checked_in_at,
         "recorded_by": obj.recorded_by,
-    }
-
-
-def _instance_to_dict(obj: SessionInstance) -> dict[str, Any]:
-    segments = [
-        {"start_time": s.start_time, "duration_minutes": s.duration_minutes}
-        for s in obj.segments
-    ]
-    start_time, end_time = (
-        session_time_envelope(segments) if segments else ("00:00", "00:00")
-    )
-    return {
-        "id": obj.id,
-        "date": obj.date,
-        "cancelled": obj.cancelled,
-        "start_time": start_time,
-        "end_time": end_time,
-        "checkin_window_before_minutes": obj.checkin_window_before_minutes,
-        "checkin_window_after_minutes": obj.checkin_window_after_minutes,
     }
 
 
@@ -234,17 +208,3 @@ class SqlAttendanceRepository:
             )
             for session_id in session_ids
         }
-
-
-class SqlSessionInstanceRepository:
-    def __init__(self, session: AsyncSession) -> None:
-        self._session = session
-
-    async def get(self, instance_id: str) -> dict[str, Any] | None:
-        result = await self._session.execute(
-            select(SessionInstance)
-            .options(selectinload(SessionInstance.segments))
-            .where(SessionInstance.id == instance_id)
-        )
-        obj = result.scalar_one_or_none()
-        return _instance_to_dict(obj) if obj else None

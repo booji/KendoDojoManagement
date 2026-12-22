@@ -112,3 +112,25 @@ async def test_get_shows_a_member_a_cancelled_session_on_purpose() -> None:
 
     assert type(read) is MemberSessionInstanceRead
     assert read.cancelled is True
+
+
+async def test_a_list_reads_attendance_in_one_call() -> None:
+    """Never one query per Session (#339)."""
+
+    class CountingAttendance(InMemoryAttendanceRepository):
+        calls = 0
+
+        async def summary_for_sessions(self, session_ids, member_id):
+            self.calls += 1
+            return await super().summary_for_sessions(session_ids, member_id)
+
+        async def list_for_session(self, session_id):
+            raise AssertionError("read attendance one Session at a time")
+
+    sessions = InMemorySessionInstanceRepository()
+    for day in (1, 2, 3):
+        sessions.seed(date=f"2099-03-0{day}")
+    attendance = CountingAttendance()
+
+    assert len(await _reader(sessions, attendance).upcoming(_MEMBER)) == 3
+    assert attendance.calls == 1

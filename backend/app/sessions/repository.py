@@ -158,6 +158,9 @@ def _instance_to_dict(obj: SessionInstance) -> dict[str, Any]:
         "title": obj.title,
         "scheduled_at": scheduled_at,
         "start_time": start_time,
+        # For the check-in window. No Session response carries it: the read
+        # models do not declare it (#646).
+        "end_time": end_time,
         "duration_minutes": duration_minutes,
         "location": obj.location,
         "template_id": obj.template_id,

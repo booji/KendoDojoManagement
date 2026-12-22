@@ -2,7 +2,7 @@
 Backend unit tests for issue #55 — Calendar view API.
 
 Tests that GET /sessions?from=&to= returns sessions in the requested date range
-with the correct shape, and that admins see cancelled sessions while members do not.
+with the correct shape. Order and Cancellations: test_session_reader.py.
 
 Uses StubRepository pattern — NO real DB.
 """
@@ -33,12 +33,7 @@ from tests.fake_repositories import (
 # Auth helpers
 # ---------------------------------------------------------------------------
 
-_ADMIN = AccountClaims(sub="admin-uuid", email="admin@dojo.test", role="admin")
 _MEMBER = AccountClaims(sub="member-uuid", email="member@dojo.test", role="member")
-
-
-def _admin_override():
-    return _ADMIN
 
 
 def _member_override():
@@ -87,27 +82,19 @@ _TYPE_ID = str(uuid.uuid4())
 async def _seed_session(
     repo: InMemorySessionInstanceRepository,
     session_date: str,
-    *,
-    cancelled: bool = False,
-    title: str | None = None,
-    start_time: str = "19:00",
 ) -> dict[str, Any]:
     data: dict[str, Any] = {
-        "title": title or "Keiko",
+        "title": "Keiko",
         "date": session_date,
         "segments": [
             {
-                "start_time": start_time,
+                "start_time": "19:00",
                 "duration_minutes": 90,
                 "type_ids": [_TYPE_ID],
             }
         ],
     }
-    record = await repo.add(data)
-    if cancelled:
-        record = await repo.cancel(record["id"])
-        assert record is not None
-    return record
+    return await repo.add(data)
 
 
 # ---------------------------------------------------------------------------
@@ -140,29 +127,6 @@ async def test_range_query_returns_sessions_within_date_range(
     assert all("2099-06-01" <= s["date"] <= "2099-06-30" for s in sessions), (
         f"Some sessions outside range: {[s['date'] for s in sessions]}"
     )
-
-
-async def test_sessions_are_listed_in_date_and_time_order(
-    type_repo, template_repo, instance_repo
-) -> None:
-    """Sessions come back earliest first, whatever order they were stored in."""
-    app.dependency_overrides[REQUIRE_MEMBER] = _member_override
-
-    await _seed_session(instance_repo, "2099-06-20", title="Third")
-    await _seed_session(instance_repo, "2099-06-10", title="Second", start_time="20:00")
-    await _seed_session(instance_repo, "2099-06-10", title="First", start_time="12:00")
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        range_response = await c.get(
-            "/sessions", params={"from": "2099-06-01", "to": "2099-06-30"}
-        )
-        upcoming_response = await c.get("/sessions")
-
-    for response in (range_response, upcoming_response):
-        assert response.status_code == 200
-        assert [s["title"] for s in response.json()] == ["First", "Second", "Third"]
 
 
 async def test_range_query_response_has_required_fields(
@@ -205,53 +169,3 @@ async def test_range_query_unauthenticated_returns_401(
         )
 
     assert response.status_code == 401
-
-
-async def test_admin_range_query_includes_cancelled_sessions(
-    type_repo, template_repo, instance_repo
-) -> None:
-    """Admin GET /sessions?from=&to= response includes cancelled sessions."""
-    app.dependency_overrides[REQUIRE_MEMBER] = _admin_override
-
-    active = await _seed_session(instance_repo, "2099-06-10")
-    cancelled = await _seed_session(instance_repo, "2099-06-15", cancelled=True)
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.get(
-            "/sessions", params={"from": "2099-06-01", "to": "2099-06-30"}
-        )
-
-    assert response.status_code == 200
-    sessions = response.json()
-    ids = [s["id"] for s in sessions]
-    assert active["id"] in ids, "Active session missing from admin response"
-    assert cancelled["id"] in ids, "Cancelled session missing from admin response"
-
-    # Confirm cancelled flag is set correctly
-    cancelled_in_response = next(s for s in sessions if s["id"] == cancelled["id"])
-    assert cancelled_in_response["cancelled"] is True
-
-
-async def test_member_range_query_excludes_cancelled_sessions(
-    type_repo, template_repo, instance_repo
-) -> None:
-    """Member GET /sessions?from=&to= response excludes cancelled sessions."""
-    app.dependency_overrides[REQUIRE_MEMBER] = _member_override
-
-    active = await _seed_session(instance_repo, "2099-06-10")
-    cancelled = await _seed_session(instance_repo, "2099-06-15", cancelled=True)
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.get(
-            "/sessions", params={"from": "2099-06-01", "to": "2099-06-30"}
-        )
-
-    assert response.status_code == 200
-    sessions = response.json()
-    ids = [s["id"] for s in sessions]
-    assert active["id"] in ids, "Active session missing from member response"
-    assert cancelled["id"] not in ids, "Cancelled session must not appear for members"

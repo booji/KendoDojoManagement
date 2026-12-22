@@ -608,27 +608,3 @@ async def test_get_sessions_unauthenticated_returns_401(instance_repo) -> None:
     ) as c:
         response = await c.get("/sessions")
     assert response.status_code == 401
-
-
-async def test_get_sessions_excludes_cancelled(type_repo, instance_repo) -> None:
-    app.dependency_overrides[REQUIRE_MEMBER] = _member_override
-    type_id = (await type_repo.list())[0]["id"]
-
-    # Add a future session then cancel it
-    inst = await instance_repo.add(
-        {
-            "title": "To Be Cancelled",
-            "date": "2099-02-01",
-            "segments": [_one_segment(type_id)],
-        }
-    )
-    await instance_repo.cancel(inst["id"])
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.get("/sessions")
-    assert response.status_code == 200
-    sessions = response.json()
-    ids = [s["id"] for s in sessions]
-    assert inst["id"] not in ids

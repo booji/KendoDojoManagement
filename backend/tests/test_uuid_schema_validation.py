@@ -23,9 +23,6 @@ from pydantic import ValidationError
 from app.attendance.dependencies import (
     get_attendance_repo,
 )
-from app.attendance.dependencies import (
-    get_session_instance_repo as get_att_session_instance_repo,
-)
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.dependencies import get_uow
@@ -117,9 +114,6 @@ def _stub_all_repos():
     )
     app.dependency_overrides[get_attendance_repo] = lambda: (
         InMemoryAttendanceRepository()
-    )
-    app.dependency_overrides[get_att_session_instance_repo] = lambda: (
-        InMemorySessionInstanceRepository()
     )
     yield
     app.dependency_overrides.clear()

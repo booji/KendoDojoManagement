@@ -31,13 +31,11 @@ import pytest
 from freezegun import freeze_time
 from httpx import ASGITransport, AsyncClient
 
-from app.attendance.dependencies import (
-    get_attendance_repo,
-    get_session_instance_repo,
-)
+from app.attendance.dependencies import get_attendance_repo
 from app.auth.guards import REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.main import app
+from app.sessions.dependencies import get_session_instance_repo
 from app.settings.dependencies import get_dojo_settings_repo
 from tests.fake_repositories import (
     InMemoryAttendanceRepository,
@@ -405,13 +403,14 @@ async def test_sql_session_instance_repo_get_returns_override_minutes(
     db_session,
 ) -> None:
     """SqlSessionInstanceRepository.get() — the repo actually used by the
-    check-in endpoint — must serialise both override columns so the endpoint
-    can honour them. A NULL override stays None."""
-    from app.attendance.repository import SqlSessionInstanceRepository
+    check-in endpoint — must serialise both override columns and the envelope
+    end so the endpoint can honour them. A NULL override stays None, and an end
+    past midnight does not wrap."""
     from app.sessions.db_models import (
         SessionInstance,
         SessionInstanceSegment,
     )
+    from app.sessions.repository import SqlSessionInstanceRepository
 
     instance_id = str(uuid.uuid4())
     instance = SessionInstance(
@@ -424,7 +423,7 @@ async def test_sql_session_instance_repo_get_returns_override_minutes(
     instance.segments = [
         SessionInstanceSegment(
             id=str(uuid.uuid4()),
-            start_time="19:00",
+            start_time="23:30",
             duration_minutes=60,
             position=0,
         )
@@ -438,3 +437,4 @@ async def test_sql_session_instance_repo_get_returns_override_minutes(
     assert record is not None
     assert record["checkin_window_before_minutes"] == 120
     assert record["checkin_window_after_minutes"] is None
+    assert record["end_time"] == "24:30"
