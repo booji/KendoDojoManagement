@@ -596,6 +596,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-first-upgrade-from-before-012" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The first upgrade from before 0.1.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#operator-actions" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1635,6 +1646,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-first-upgrade-from-before-012" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The first upgrade from before 0.1.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#operator-actions" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1762,6 +1784,9 @@ yours, edits included, and no upgrade step overwrites one (#604).</p>
 under <strong>Operator action</strong>. Read the notes before you upgrade, and apply each
 action first, as <a href="#operator-actions">Operator actions</a> describes.</p>
 <h2 id="quick-self-host-compose">Quick self-host (Compose)<a class="headerlink" href="#quick-self-host-compose" title="Permanent link">&para;</a></h2>
+<p>If your install is from before 0.1.2, do <a href="#the-first-upgrade-from-before-012">the one-time
+step</a> first: its <code>setup.sh upgrade</code> does
+not check signatures.</p>
 <div class="highlight"><pre><span></span><code>./setup.sh<span class="w"> </span>upgrade
 </code></pre></div>
 <p>An upgrade runs <code>alembic upgrade head</code> against your live database, so this
@@ -1769,6 +1794,8 @@ takes a backup first: <code>deploy/bin/kendo-backup.sh</code> writes the databas
 the uploads tarball to <code>~/backups</code> and says where. Then it pulls the image
 <code>KENDO_IMAGE</code> in <code>.env</code> names and recreates the stack on it. It changes none of
 your files.</p>
+<p>Before any of that, it <a href="#checking-an-image-came-from-this-repository">checks the image's signature</a>
+and stops if this repository's release workflow did not sign it.</p>
 <p>After it, <code>podman-compose logs migrate</code> names the schema revision the database
 started at and the one it is at now, with each revision applied in between
 (#606).</p>
@@ -1790,6 +1817,8 @@ Fix those rows, then run <code>./setup.sh upgrade</code> again.</p>
 podman-compose recreates a container only when the compose file changes, so a
 new image under the same <code>:0.1</code> tag never starts.</p>
 <h2 id="hardened-deployment-quadlet">Hardened deployment (Quadlet)<a class="headerlink" href="#hardened-deployment-quadlet" title="Permanent link">&para;</a></h2>
+<p>If your install is from before 0.1.2, do <a href="#the-first-upgrade-from-before-012">the one-time
+step</a> first: its <code>setup.sh</code> has no <code>pull</code>.</p>
 <p><code>./setup.sh upgrade</code> is the Compose path only. On a Quadlet host, run these
 steps as <code>kendo</code>:</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># Back up first: kendo-migrate runs `alembic upgrade head` against your live</span>
@@ -1797,11 +1826,10 @@ steps as <code>kendo</code>:</p>
 <span class="c1"># Backups § Restore.</span>
 systemctl<span class="w"> </span>--user<span class="w"> </span>start<span class="w"> </span>kendo-backup.service
 
-<span class="c1"># Pull every image the three Release units pin. Restarting a unit never</span>
-<span class="c1"># fetches a newer image under the same tag, so without this nothing changes.</span>
-<span class="nv">u</span><span class="o">=</span>~/.config/containers/systemd
-sed<span class="w"> </span>-n<span class="w"> </span><span class="s1">'s/^Image=//p'</span><span class="w"> </span><span class="s2">"</span><span class="nv">$u</span><span class="s2">"</span>/kendo-app.container<span class="w"> </span><span class="s2">"</span><span class="nv">$u</span><span class="s2">"</span>/kendo-migrate.container<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span><span class="s2">"</span><span class="nv">$u</span><span class="s2">"</span>/kendo-ip-retention.container<span class="w"> </span><span class="p">|</span><span class="w"> </span>sort<span class="w"> </span>-u<span class="w"> </span><span class="p">|</span><span class="w"> </span>xargs<span class="w"> </span>-n1<span class="w"> </span>podman<span class="w"> </span>pull
+<span class="c1"># Check the signature of every image the three Release units pin, then pull</span>
+<span class="c1"># them. Restarting a unit never fetches a newer image under the same tag, so</span>
+<span class="c1"># without this nothing changes. If it fails, stop here.</span>
+~/src/setup.sh<span class="w"> </span>pull<span class="w"> </span>--quadlet
 
 <span class="c1"># Restart onto it: kendo-migrate migrates, then the app starts.</span>
 systemctl<span class="w"> </span>--user<span class="w"> </span>restart<span class="w"> </span>kendo-migrate<span class="w"> </span>kendo-app
@@ -1824,6 +1852,20 @@ failure it says why. <code>kendo</code> cannot read the journal itself
 <p>Traefik and PostgreSQL run images their own units pin. A release that moves
 one of those pins says so as an Operator action. Once you have edited the
 unit, pull the new image and add <code>kendo-traefik</code> or <code>kendo-db</code> to the restart.</p>
+<h2 id="the-first-upgrade-from-before-012">The first upgrade from before 0.1.2<a class="headerlink" href="#the-first-upgrade-from-before-012" title="Permanent link">&para;</a></h2>
+<p>A <code>setup.sh</code> from before 0.1.2 has no <code>pull</code> or <code>bundle</code>, and its <code>upgrade</code>
+does not check signatures. Take the new one first, once. It holds no setting
+of yours. Use the digest from the <strong>Image</strong> heading of the release's notes, so
+that you run exactly the image the release published:</p>
+<div class="highlight"><pre><span></span><code>mkdir<span class="w"> </span>-p<span class="w"> </span>~/kendo-release
+podman<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>ghcr.io/booji/kendodojomanagement@sha256:&lt;digest&gt;<span class="w"> </span>init<span class="w"> </span><span class="p">|</span><span class="w"> </span>tar<span class="w"> </span>-x<span class="w"> </span>-C<span class="w"> </span>~/kendo-release
+
+<span class="c1"># Then one of these:</span>
+cp<span class="w"> </span>~/kendo-release/setup.sh<span class="w"> </span>./setup.sh<span class="w">                       </span><span class="c1"># Compose, in the install directory</span>
+install<span class="w"> </span>-m<span class="w"> </span><span class="m">755</span><span class="w"> </span>~/kendo-release/setup.sh<span class="w"> </span>~/src/setup.sh<span class="w">       </span><span class="c1"># Quadlet, as kendo</span>
+</code></pre></div>
+<p>This also leaves the release's files in <code>~/kendo-release</code> for its <a href="#operator-actions">Operator
+actions</a>. Then go on with the routine upgrade.</p>
 <h2 id="operator-actions">Operator actions<a class="headerlink" href="#operator-actions" title="Permanent link">&para;</a></h2>
 <p>Each release's notes list every change to a deployment file under <strong>Operator
 action</strong>, with a Compose heading and a Quadlet heading as each applies. Each
@@ -1832,13 +1874,15 @@ safe default needs no action. Apply them before the routine upgrade above, so
 that its restart picks them up.</p>
 <p>To see the release's version of a file, extract the release's bundle into a
 directory of its own. Never extract it over your install: the bundle's files
-would replace yours. Set <code>IMAGE</code> to the image you are upgrading to — what
-<code>Image=</code> in <code>kendo-app.container</code> names on Quadlet, or <code>KENDO_IMAGE</code> in <code>.env</code>
-on Compose:</p>
-<div class="highlight"><pre><span></span><code>podman<span class="w"> </span>pull<span class="w"> </span><span class="s2">"</span><span class="nv">$IMAGE</span><span class="s2">"</span>
-mkdir<span class="w"> </span>-p<span class="w"> </span>~/kendo-release
-podman<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span><span class="s2">"</span><span class="nv">$IMAGE</span><span class="s2">"</span><span class="w"> </span>init<span class="w"> </span><span class="p">|</span><span class="w"> </span>tar<span class="w"> </span>-x<span class="w"> </span>-C<span class="w"> </span>~/kendo-release
+would replace yours. This checks the signature of the image you are upgrading
+to, then puts its files in <code>~/kendo-release</code>. On Compose:</p>
+<div class="highlight"><pre><span></span><code>./setup.sh<span class="w"> </span>bundle
 </code></pre></div>
+<p>On Quadlet:</p>
+<div class="highlight"><pre><span></span><code>~/src/setup.sh<span class="w"> </span>bundle<span class="w"> </span>--quadlet
+</code></pre></div>
+<p>A <code>setup.sh</code> from before 0.1.2 has no <code>bundle</code>: see <a href="#the-first-upgrade-from-before-012">the first upgrade from
+before 0.1.2</a>.</p>
 <p>Compare the file the action names with your copy, and carry the change into
 yours, keeping your own edits — the firewalld ports of <a href="../../deployment/#12-allow-rootless-binding-of-ports-80443">Deployment §
 1.2</a> in
@@ -1984,15 +2028,31 @@ the image the pin now names. A failed <code>./setup.sh upgrade</code> prints the
 for you, with the digest of the image that was running.</p>
 <h2 id="checking-an-image-came-from-this-repository">Checking an image came from this repository<a class="headerlink" href="#checking-an-image-came-from-this-repository" title="Permanent link">&para;</a></h2>
 <p>Each release image is signed by the release workflow with
-<a href="https://docs.sigstore.dev/cosign/">cosign</a> keyless signing (#457). To check
-the image you are about to run, with cosign installed:</p>
+<a href="https://docs.sigstore.dev/cosign/">cosign</a> keyless signing (#457). An upgrade
+checks that signature before it pulls, and then pulls exactly the image it
+checked (#518): <code>./setup.sh upgrade</code> on Compose, <code>~/src/setup.sh pull
+--quadlet</code> on Quadlet. cosign runs in a container, so there is nothing to
+install, but the host must be able to reach <code>ghcr.io</code> and Sigstore.</p>
+<p>If the check fails, nothing has been changed. After a network error, try again
+later. "No matching signatures" or "no signatures found" means this repository
+did not sign the image: do not run it, unless you are going back to a release
+from before images were signed. To go on without the check, for that or for a
+Sigstore outage you cannot wait out, put <code>KENDO_SKIP_SIGNATURE_CHECK=1</code> in
+front of the same command:</p>
+<div class="highlight"><pre><span></span><code><span class="nv">KENDO_SKIP_SIGNATURE_CHECK</span><span class="o">=</span><span class="m">1</span><span class="w"> </span>./setup.sh<span class="w"> </span>upgrade
+</code></pre></div>
+<p>An image of your own, under any other name, is not checked, and the command
+says so.</p>
+<p>A first install, and a <code>podman pull</code> you run by hand, are not checked: Podman
+cannot check these signatures itself yet (#663). To check an image yourself,
+with cosign installed:</p>
 <div class="highlight"><pre><span></span><code>cosign<span class="w"> </span>verify<span class="w"> </span>ghcr.io/booji/kendodojomanagement:0.1<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--certificate-oidc-issuer<span class="w"> </span>https://token.actions.githubusercontent.com<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--certificate-identity-regexp<span class="w"> </span><span class="s1">'^https://github\.com/booji/KendoDojoManagement/\.github/workflows/release\.yml@refs/tags/v'</span>
 </code></pre></div>
 <p>It fails unless the image's digest was signed by that workflow on a release
-tag. Podman does not check this by itself yet (#518). The signature is recorded in Sigstore's public transparency log,
-which names this repository, the workflow and the release tag.</p>
+tag. The signature is recorded in Sigstore's public transparency log, which
+names this repository, the workflow and the release tag.</p>
 <h2 id="upgrading-to-a-new-release-line">Upgrading to a new Release line<a class="headerlink" href="#upgrading-to-a-new-release-line" title="Permanent link">&para;</a></h2>
 <p>Within a Release line (<code>:0.1</code>) every upgrade is the routine one above, plus
 any Operator actions its notes list. The exception is a security fix that

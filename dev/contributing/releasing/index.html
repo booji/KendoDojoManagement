@@ -1793,8 +1793,10 @@ after.</p>
 <p>Publish the GitHub release from the tag with generated notes; they are
    grouped by label, <code>breaking</code> first. Put the Operator actions you collected
    above them, under an <strong>Operator action</strong> heading with Compose and Quadlet
-   subheadings, or write "None" there. On a new Release line, also link the
-   upgrading section.</p>
+   subheadings, or write "None" there. Below them, add an
+   <strong>Image</strong> heading with the image and digest from the summary of the tag's
+   "Release image" run, so an operator can see which image the release is and
+   pin it. On a new Release line, also link the upgrading section.</p>
 </li>
 <li>
 <p>Merge <code>main</code> back into <code>develop</code> with a PR (merge commit), so the release
