@@ -26,7 +26,7 @@ import secrets
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from app import config
@@ -56,6 +56,10 @@ from app.members.db_models import Member
 
 router = APIRouter(prefix="/setup", tags=["setup"])
 _log = logging.getLogger(__name__)
+
+# Any fixed number does; it only has to differ from other advisory locks taken
+# in this database, of which there are none.
+_CLAIM_LOCK = 647
 
 _ALREADY_DONE = HTTPException(
     status_code=status.HTTP_404_NOT_FOUND,
@@ -105,6 +109,15 @@ def _require_setup_token(presented: str | None) -> None:
 async def _is_claimed(uow: AbstractUnitOfWork) -> bool:
     """True once any Admin Account exists, whatever its passkeys or status."""
     return await SqlAdminDirectory(uow.session).any_admin_account()
+
+
+async def _wait_for_other_claims(uow: AbstractUnitOfWork) -> None:
+    """Hold until any other claim being completed has committed or failed.
+
+    The lock lasts until this transaction ends. Only setup takes it, and only
+    once the setup token is accepted, so a stranger cannot hold it.
+    """
+    await uow.session.execute(select(func.pg_advisory_xact_lock(_CLAIM_LOCK)))
 
 
 async def _discard_abandoned_claims(uow: AbstractUnitOfWork, claimant: Account) -> None:
@@ -187,6 +200,9 @@ async def setup_passkey_complete(
     if await _is_claimed(uow):
         raise _ALREADY_DONE
     _require_setup_token(x_setup_token)
+    await _wait_for_other_claims(uow)
+    if await _is_claimed(uow):  # the one waited for may have succeeded
+        raise _ALREADY_DONE
 
     account, enrolled = await register_passkey_complete(payload, accounts, ceremony)
 

@@ -140,8 +140,8 @@ class StubRecoveryRepo:
     async def get_unused_codes_with_hash(self, user_id: str) -> list:  # noqa: ARG002
         return []
 
-    async def mark_used(self, code_id: str) -> None:  # noqa: ARG002
-        return
+    async def mark_used(self, code_id: str) -> bool:  # noqa: ARG002
+        return True
 
 
 @pytest.fixture()

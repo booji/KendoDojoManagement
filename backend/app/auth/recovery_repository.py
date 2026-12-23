@@ -40,7 +40,10 @@ class AbstractRecoveryRepository(Protocol):
         self, user_id: str
     ) -> list[dict[str, Any]]: ...
 
-    async def mark_used(self, code_id: str) -> None: ...
+    async def mark_used(self, code_id: str) -> bool:
+        """Use up a code. False if it was already used: a caller that read it
+        as unused lost to another request and must be refused."""
+        ...
 
 
 class SqlRecoveryRepository:
@@ -113,13 +116,14 @@ class SqlRecoveryRepository:
             for obj in result.scalars().all()
         ]
 
-    async def mark_used(self, code_id: str) -> None:
-        await self._session.execute(
+    async def mark_used(self, code_id: str) -> bool:
+        result = await self._session.execute(
             update(RecoveryCode)
-            .where(RecoveryCode.id == code_id)
+            .where(RecoveryCode.id == code_id, RecoveryCode.used_at.is_(None))
             .values(used_at=datetime.now(UTC))
+            .returning(RecoveryCode.id)
         )
-        await self._session.flush()
+        return result.scalar_one_or_none() is not None
 
 
 # ── Admin recovery token protocol + implementation ────────────────────────────
@@ -151,7 +155,10 @@ class AbstractAdminTokenRepository(Protocol):
         self, user_id: str
     ) -> list[dict[str, Any]]: ...
 
-    async def mark_admin_token_used(self, token_id: str) -> None: ...
+    async def mark_admin_token_used(self, token_id: str) -> bool:
+        """Use up a token. False if it was already used, as for ``mark_used``,
+        or has expired, which is how issuing a new one retires it."""
+        ...
 
 
 class SqlAdminTokenRepository:
@@ -198,10 +205,17 @@ class SqlAdminTokenRepository:
         )
         return [_admin_token_to_dict(obj) for obj in result.scalars().all()]
 
-    async def mark_admin_token_used(self, token_id: str) -> None:
-        await self._session.execute(
+    async def mark_admin_token_used(self, token_id: str) -> bool:
+        result = await self._session.execute(
             update(AdminRecoveryToken)
-            .where(AdminRecoveryToken.id == token_id)
+            .where(
+                AdminRecoveryToken.id == token_id,
+                AdminRecoveryToken.used_at.is_(None),
+                # Not now(), which is when this transaction began: a token
+                # retired since then would still look live.
+                AdminRecoveryToken.expires_at > func.clock_timestamp(),
+            )
             .values(used_at=datetime.now(UTC))
+            .returning(AdminRecoveryToken.id)
         )
-        await self._session.flush()
+        return result.scalar_one_or_none() is not None

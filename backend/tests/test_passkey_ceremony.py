@@ -256,3 +256,39 @@ async def test_an_unknown_account_begins_like_a_known_one(ceremony, accounts) ->
     assert (
         accounts.get(account.id).pending_challenge == usable["publicKey"]["challenge"]
     )
+
+
+async def test_a_challenge_read_by_two_requests_at_once_signs_in_only_one(
+    ceremony, accounts, passkeys
+) -> None:
+    """Both read the Account while the challenge was live, so only using it up
+    can tell them apart."""
+    account = accounts.seed()
+    await passkeys.add(
+        {
+            "user_id": account.id,
+            "credential_id": b"credential-id",
+            "public_key": b"public-key",
+            "sign_count": 0,
+        }
+    )
+    await ceremony.begin_sign_in(account)
+    as_both_read_it = accounts.get(account.id)
+
+    await ceremony.complete_sign_in(as_both_read_it, _CREDENTIAL)
+    with pytest.raises(CeremonyFailed):
+        await ceremony.complete_sign_in(as_both_read_it, _CREDENTIAL)
+
+
+async def test_a_challenge_read_by_two_requests_at_once_enrols_only_one(
+    ceremony, accounts, passkeys
+) -> None:
+    account = accounts.seed()
+    await ceremony.begin_registration(account, "musashi@dojo.test")
+    as_both_read_it = accounts.get(account.id)
+
+    await ceremony.complete_registration(as_both_read_it, _CREDENTIAL)
+    with pytest.raises(CeremonyFailed):
+        await ceremony.complete_registration(as_both_read_it, _CREDENTIAL)
+
+    assert await passkeys.count_for_user(account.id) == 1

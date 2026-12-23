@@ -29,7 +29,6 @@ from app.auth.account_repository import AbstractAccountRepository, AccountRecord
 from app.auth.invite_repository import AbstractInviteRepository
 from app.auth.member_directory import member_directory_for
 from app.auth.passkey_ceremony import CeremonyFailed, PasskeyCeremony
-from app.auth.passkey_repository import AbstractPasskeyRepository
 from app.auth.passkey_service import AUTH_FAILED
 from app.auth.schemas import (
     InviteCreateRequest,
@@ -192,7 +191,6 @@ async def invite_redeem_complete(
     payload: InviteRedeemCompleteRequest,
     invites: AbstractInviteRepository,
     accounts: AbstractAccountRepository,
-    passkeys: AbstractPasskeyRepository,
     ceremony: PasskeyCeremony,
 ) -> PasskeyRegisterCompleteResponse:
     record = await invites.get_by_token_hash(hash_invite_token(payload.token))
@@ -204,10 +202,10 @@ async def invite_redeem_complete(
         _refuse()
 
     # An invite may only ever establish the FIRST credential on the account it
-    # created. If the account already has a passkey it is somebody's live
-    # account, and adding another silently would hand the link-holder access
-    # its owner never agreed to.
-    if await passkeys.count_for_user(account.id) > 0:
+    # created. If the account already has a passkey or recovery codes it is
+    # somebody's live account, and adding another silently would hand the
+    # link-holder access its owner never agreed to.
+    if await accounts.is_enrolled(account.id):
         _refuse(account.id)
 
     # The Member may have been archived or suspended since minting (#484).
@@ -220,8 +218,8 @@ async def invite_redeem_complete(
         _refuse(account.id)
 
     if await invites.mark_redeemed(record["id"]) is None:
-        # A concurrent redemption claimed the invite first. The conditional
-        # update is the only point at which that is knowable, so refuse here
+        # Redeemed or revoked since it was read. The conditional update is the
+        # only point at which that is knowable, so refuse here
         # and let the uncommitted passkey roll back with the transaction.
         _refuse(account.id)
     return PasskeyRegisterCompleteResponse(

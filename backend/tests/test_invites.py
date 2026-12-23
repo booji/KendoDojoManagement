@@ -1637,3 +1637,120 @@ async def test_redeem_begin_for_a_barred_member_is_the_decoy(
         select(Account.id).where(Account.member_id == member_id)
     )
     assert account.first() is None
+
+
+@pytest.mark.asyncio
+async def test_a_leftover_invite_cannot_enrol_on_an_account_with_recovery_codes(
+    db_client,
+) -> None:
+    """A Member who holds recovery codes may delete their last passkey. Their
+    Account is still theirs, so a second invite for the same email must not
+    open it."""
+    from unittest.mock import MagicMock, patch
+
+    from app.auth.db_models import PasskeyCredential, RecoveryCode
+
+    admin_id = await _seed_admin_user(db_client)
+    account_id = await seed_account(db_client, "holder@dojo.test")
+    db_client.add(
+        RecoveryCode(user_id=account_id, code_hash="hash", set_id=str(uuid.uuid4()))
+    )
+    await _seed_invite(
+        db_client, "holder@dojo.test", "leftover-token", issued_by=admin_id
+    )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test/api"
+    ) as c:
+        await c.post("/auth/login/passkey/begin", json={"email": "holder@dojo.test"})
+        verified = MagicMock(
+            credential_id=b"stranger-cred",
+            credential_public_key=b"stranger-key",
+            sign_count=0,
+            aaguid=None,
+        )
+        with patch("webauthn.verify_registration_response", return_value=verified):
+            complete = await c.post(
+                "/auth/invites/redeem/complete",
+                json={
+                    "token": "leftover-token",
+                    "credential": _FAKE_REGISTER_CREDENTIAL,
+                },
+            )
+
+    assert complete.status_code == 401
+    assert complete.json() == {"detail": "Authentication failed"}
+    stored = await db_client.execute(
+        select(PasskeyCredential.id).where(PasskeyCredential.user_id == account_id)
+    )
+    assert stored.first() is None
+
+
+@pytest.mark.asyncio
+async def test_an_invite_revoked_after_it_was_read_cannot_be_redeemed(
+    db_client,
+) -> None:
+    """The Admin's revoke may land between a redemption's read and its write."""
+    from app.auth.invite_repository import SqlInviteRepository
+
+    admin_id = await _seed_admin_user(db_client)
+    invite_id = await _seed_invite(
+        db_client, "revoked-late@dojo.test", "revoked-late", issued_by=admin_id
+    )
+    repo = SqlInviteRepository(db_client)
+    await repo.mark_revoked(invite_id)
+
+    assert await repo.mark_redeemed(invite_id) is None
+    assert (await repo.get(invite_id))["redeemed_at"] is None
+
+
+@pytest.mark.parametrize("redeemed", ["before", "meanwhile"])
+@pytest.mark.asyncio
+async def test_revoking_a_redeemed_invite_is_refused(
+    db_client, monkeypatch: pytest.MonkeyPatch, redeemed: str
+) -> None:
+    """Answering "revoked" would tell the Admin they had prevented an Account
+    that exists, whether it was redeemed long ago or since the revoke began."""
+    from app.auth.db_models import Invite
+    from app.auth.invite_repository import SqlInviteRepository
+
+    app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
+    admin_id = await _seed_admin_user(db_client)
+    invite_id = await _seed_invite(
+        db_client, "joined@dojo.test", "joined-token", issued_by=admin_id
+    )
+    read = SqlInviteRepository.get
+    held = []
+
+    async def redeem() -> None:
+        # Around the ORM, as another connection's write would be.
+        await db_client.execute(
+            Invite.__table__.update()
+            .where(Invite.__table__.c.id == invite_id)
+            .values(redeemed_at=datetime.now(UTC))
+        )
+
+    async def redeemed_after_the_first_read(self, id_):
+        record = await read(self, id_)
+        if not held:
+            # Keeps the row loaded, so a later read could answer from memory.
+            held.append(await self._session.get(Invite, id_))
+            await redeem()
+        return record
+
+    if redeemed == "before":
+        await redeem()
+    else:
+        monkeypatch.setattr(SqlInviteRepository, "get", redeemed_after_the_first_read)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test/api"
+    ) as c:
+        response = await c.post(f"/auth/admin/invites/{invite_id}/revoke")
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Invite has already been redeemed"}
+    revoked_at = await db_client.execute(
+        select(Invite.__table__.c.revoked_at).where(Invite.__table__.c.id == invite_id)
+    )
+    assert revoked_at.scalar_one() is None

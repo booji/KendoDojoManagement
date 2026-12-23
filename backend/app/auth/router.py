@@ -453,13 +453,16 @@ async def redeem_recovery_code(
     if user is None or (locked and match is None):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
 
-    # No match: kind None falls through to the failure branch, never reading record.
+    # No match: kind None falls through to the failure branch, never reading
+    # record. So does a match another request used up first: by now it is a used
+    # code, and answers as one.
     kind, record = match or (None, {})
+    redeemed = False
     if kind == "code":
-        await recovery_repo.mark_used(record["id"])
+        redeemed = await recovery_repo.mark_used(record["id"])
     elif kind == "admin_token" and is_admin_token_valid(record):
-        await admin_token_repo.mark_admin_token_used(record["id"])
-    else:
+        redeemed = await admin_token_repo.mark_admin_token_used(record["id"])
+    if not redeemed:
         await attempt_repo.log_attempt(user.id, ip, success=False)
         await uow.commit()
         log_security_event("recovery_redeem", "failure", user_id=user.id)
@@ -574,6 +577,13 @@ async def revoke_invite_route(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
     updated = await repo.mark_revoked(str(invite_id))
     if updated is None:
+        # Read again: it may have been redeemed since the read above.
+        current = await repo.get(str(invite_id))
+        if current is not None and current["redeemed_at"] is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Invite has already been redeemed",
+            )
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
     await uow.commit()
     log_security_event("invite_revoked", "success", user_id=claims.sub)
@@ -603,13 +613,10 @@ async def invite_redeem_complete_route(
     payload: InviteRedeemCompleteRequest,
     invites: Annotated[AbstractInviteRepository, Depends(get_invite_repo)],
     accounts: _Accounts,
-    passkeys: Annotated[AbstractPasskeyRepository, Depends(get_passkey_repo)],
     ceremony: _Ceremony,
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
 ) -> PasskeyRegisterCompleteResponse:
-    redeemed = await invite_redeem_complete(
-        payload, invites, accounts, passkeys, ceremony
-    )
+    redeemed = await invite_redeem_complete(payload, invites, accounts, ceremony)
     await uow.commit()
     log_security_event("invite_redeemed", "success", user_id=redeemed.sub)
     return redeemed

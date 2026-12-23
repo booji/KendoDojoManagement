@@ -58,8 +58,12 @@ class SqlInviteRepository:
         return _to_dict(obj)
 
     async def get(self, invite_id: str) -> dict[str, Any] | None:
+        # Always the row as it is now: a caller reads again to learn what
+        # another request did to it meanwhile.
         result = await self._session.execute(
-            select(Invite).where(Invite.id == invite_id)
+            select(Invite)
+            .where(Invite.id == invite_id)
+            .execution_options(populate_existing=True)
         )
         obj = result.scalar_one_or_none()
         return _to_dict(obj) if obj else None
@@ -76,25 +80,34 @@ class SqlInviteRepository:
         return [_to_dict(obj) for obj in result.scalars().all()]
 
     async def mark_revoked(self, invite_id: str) -> dict[str, Any] | None:
-        await self._session.execute(
+        """Revoke an invite, or None if it is gone or already redeemed: there
+        is an Account by then, which revoking would not undo."""
+        result = await self._session.execute(
             update(Invite)
-            .where(Invite.id == invite_id)
+            .where(Invite.id == invite_id, Invite.redeemed_at.is_(None))
             .values(revoked_at=datetime.now(UTC))
+            .returning(Invite.id)
         )
-        await self._session.flush()
+        if result.scalar_one_or_none() is None:
+            return None
         return await self.get(invite_id)
 
     async def mark_redeemed(self, invite_id: str) -> dict[str, Any] | None:
-        """Claim an invite for redemption, or report that someone else already did.
+        """Claim an invite for redemption, or report that it is no longer there
+        to claim: someone else redeemed it, or an Admin revoked it.
 
-        The `redeemed_at IS NULL` guard is what actually enforces single use: a
-        caller that checked usability by reading the row first is racing anyone
-        else who read it in the same window, and only the write can settle that.
+        The guards in the WHERE are what actually enforce this: a caller that
+        checked usability by reading the row first is racing anyone else acting
+        on it in the same window, and only the write can settle that.
         Returning None means this caller lost and must be refused.
         """
         result = await self._session.execute(
             update(Invite)
-            .where(Invite.id == invite_id, Invite.redeemed_at.is_(None))
+            .where(
+                Invite.id == invite_id,
+                Invite.redeemed_at.is_(None),
+                Invite.revoked_at.is_(None),
+            )
             .values(redeemed_at=datetime.now(UTC))
         )
         await self._session.flush()

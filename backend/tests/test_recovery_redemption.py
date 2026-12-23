@@ -1030,3 +1030,86 @@ async def test_an_account_holding_admin_tokens_answers_as_fast_as(
             )
         finally:
             await _wipe_test_email(db_client, "kojiro@dojo.test")
+
+
+@pytest.mark.parametrize("kind", ["code", "admin token"])
+async def test_two_redemptions_at_once_have_one_winner(
+    db_client, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """Both requests find the code unused before either marks it; only marking
+    it can settle which one gets the recovery session."""
+    import asyncio
+
+    import app.auth.router as auth_router
+
+    secret = "ABCD-EFGH-IJKL"
+    secret_hash = bcrypt.hashpw(secret.encode(), bcrypt.gensalt(4)).decode()
+    user_id = str(uuid.uuid4())
+    await _seed_user(db_client, _TEST_EMAIL, user_id)
+    async with AsyncSession(db_client) as session:
+        if kind == "code":
+            session.add(
+                RecoveryCode(
+                    user_id=user_id, code_hash=secret_hash, set_id=str(uuid.uuid4())
+                )
+            )
+        else:
+            session.add(
+                AdminRecoveryToken(
+                    user_id=user_id,
+                    token_hash=secret_hash,
+                    expires_at=datetime.now(UTC) + timedelta(hours=1),
+                )
+            )
+        await session.commit()
+
+    both_matched = asyncio.Barrier(2)
+    match_secret = auth_router.match_secret
+
+    async def match_then_wait(*args):
+        match = await match_secret(*args)
+        await asyncio.wait_for(both_matched.wait(), 10)
+        return match
+
+    monkeypatch.setattr(auth_router, "match_secret", match_then_wait)
+    responses = await asyncio.gather(_redeem(secret), _redeem(secret))
+
+    assert sorted(r.status_code for r in responses) == [200, 401]
+    async with AsyncSession(db_client) as session:
+        sessions = await session.execute(
+            select(AuthSession.id).where(AuthSession.account_id == user_id)
+        )
+        assert len(sessions.all()) == 1
+
+
+async def test_an_admin_token_replaced_while_it_was_checked_is_refused(
+    db_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Checking the hash is slow enough for an Admin to issue a new token
+    meanwhile, which retires this one."""
+    import app.auth.router as auth_router
+    from app.auth.recovery_repository import SqlAdminTokenRepository
+
+    secret = "ABCD-EFGH-IJKL"
+    user_id = str(uuid.uuid4())
+    await _seed_user(db_client, _TEST_EMAIL, user_id)
+    in_an_hour = datetime.now(UTC) + timedelta(hours=1)
+
+    async def issue(token_hash: str) -> None:
+        async with AsyncSession(db_client) as session:
+            await SqlAdminTokenRepository(session).create_admin_token(
+                user_id, None, token_hash, in_an_hour
+            )
+            await session.commit()
+
+    await issue(bcrypt.hashpw(secret.encode(), bcrypt.gensalt(4)).decode())
+    match_secret = auth_router.match_secret
+
+    async def match_while_replaced(*args):
+        match = await match_secret(*args)
+        await issue("replacement")
+        return match
+
+    monkeypatch.setattr(auth_router, "match_secret", match_while_replaced)
+
+    assert (await _redeem(secret)).status_code == 401

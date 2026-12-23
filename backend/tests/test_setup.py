@@ -882,3 +882,69 @@ async def test_a_claim_that_fails_partway_leaves_nothing_and_can_be_retried(
     retried = await complete()
     assert retried.status_code == 201, retried.text
     assert retried.json()["role"] == "admin"
+
+
+@pytest.mark.asyncio
+async def test_a_claim_that_waited_for_another_to_finish_is_refused(
+    db_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two people hold the setup token and finish together. The second gets the
+    lock only once the first has committed, and must look again."""
+    import app.routers.setup as setup_router
+
+    begun = await _post(
+        "/setup/passkey/begin",
+        {"email": "second@dojo.test", "first_name": "Ai", "surname": "Sato"},
+        SETUP_HEADERS,
+    )
+    assert begun.status_code == 200
+
+    async def first_claim_finishes_meanwhile(_uow) -> None:
+        await seed_account(db_client, "first@dojo.test", role="admin")
+
+    monkeypatch.setattr(
+        setup_router, "_wait_for_other_claims", first_claim_finishes_meanwhile
+    )
+    mock_verified = MagicMock(
+        credential_id=b"second-cred",
+        credential_public_key=b"second-key",
+        sign_count=0,
+        aaguid=None,
+    )
+    with patch("webauthn.verify_registration_response", return_value=mock_verified):
+        completed = await _post(
+            "/setup/passkey/complete",
+            {**_CREDENTIAL_PAYLOAD, "email": "second@dojo.test"},
+            SETUP_HEADERS,
+        )
+
+    assert completed.status_code == 404
+    assert completed.json() == {"detail": "Setup already completed"}
+    stored = await db_client.execute(select(PasskeyCredential.id))
+    assert stored.all() == []
+
+
+@pytest.mark.asyncio
+async def test_only_one_claim_at_a_time_gets_past_the_lock(database_url) -> None:
+    """Two real transactions; the lock writes nothing, so nothing to clean up."""
+    import asyncio
+
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from app.routers.setup import _wait_for_other_claims
+    from tests.conftest import DbSessionUnitOfWork
+
+    engine = create_async_engine(database_url, poolclass=NullPool)
+    try:
+        async with AsyncSession(engine) as one, AsyncSession(engine) as two:
+            await _wait_for_other_claims(DbSessionUnitOfWork(one))
+            second = asyncio.create_task(
+                _wait_for_other_claims(DbSessionUnitOfWork(two))
+            )
+            await asyncio.sleep(0.2)
+            assert not second.done(), "should be waiting for the first"
+            await one.commit()
+            await asyncio.wait_for(second, 5)
+    finally:
+        await engine.dispose()

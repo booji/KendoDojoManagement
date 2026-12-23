@@ -6,7 +6,7 @@ own rule for who may; this module owns the challenge and the stored passkey.
 How a begin response looks, decoys included, is ``webauthn_ceremony``'s.
 
 Nothing here commits: the caller does, with whatever else belongs in the same
-transaction.
+transaction. On CeremonyFailed it must roll back instead.
 """
 
 from __future__ import annotations
@@ -97,6 +97,7 @@ class PasskeyCeremony:
             verified = self._verifier.registration(credential, challenge)
         except Exception as exc:
             raise CeremonyFailed from exc
+        await self._use_up(account, challenge)
         is_first = await self._passkeys.count_for_user(account.id) == 0
         passkey = await self._passkeys.add(
             {
@@ -108,7 +109,6 @@ class PasskeyCeremony:
                 "label": label_from_aaguid(verified.aaguid),
             }
         )
-        await self._accounts.clear_challenge(account.id)
         return Enrolled(passkey_id=passkey["id"], is_first=is_first)
 
     async def complete_sign_in(
@@ -138,9 +138,18 @@ class PasskeyCeremony:
             )
         except Exception as exc:
             raise CeremonyFailed from exc
+        # The passkey's row before the Account's, as erasure takes them: the
+        # other order can deadlock with it. A refusal below undoes this, since
+        # the caller rolls back.
         await self._passkeys.record_use(passkey["id"], sign_count, datetime.now(UTC))
-        await self._accounts.clear_challenge(account.id)
+        await self._use_up(account, challenge)
         return passkey["id"]
+
+    async def _use_up(self, account: AccountRecord, challenge: str) -> None:
+        """After verifying, so a failed attempt can be retried; refuses when a
+        simultaneous request got here first."""
+        if not await self._accounts.use_challenge(account.id, challenge):
+            raise CeremonyFailed
 
     async def _issue(self, account: AccountRecord, ceremony: Ceremony) -> dict:
         await self._accounts.set_challenge(

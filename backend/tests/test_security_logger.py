@@ -109,16 +109,16 @@ class StubRecoveryRepo:
     async def get_unused_codes_with_hash(self, user_id: str) -> list:
         return []
 
-    async def mark_used(self, code_id: str) -> None:
-        return
+    async def mark_used(self, code_id: str) -> bool:
+        return True
 
 
 class StubAdminTokenRepo:
     async def get_live_admin_tokens_for_account(self, user_id: str) -> list:
         return []
 
-    async def mark_admin_token_used(self, token_id: str) -> None:
-        return
+    async def mark_admin_token_used(self, token_id: str) -> bool:
+        return True
 
     async def create_admin_token(
         self,

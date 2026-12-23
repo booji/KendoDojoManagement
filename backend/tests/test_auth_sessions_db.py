@@ -352,3 +352,110 @@ async def test_reinstating_a_barred_member_does_not_revive_their_auth_sessions(
         .where(AuthSession.account_id == user_id)
     )
     assert left.scalar_one() == 0
+
+
+async def test_two_connections_racing_for_one_challenge_have_one_winner(
+    database_url,
+) -> None:
+    """The second waits on the first's row lock, then finds the challenge used.
+    Needs two real transactions, so it commits its rows and removes them."""
+    import asyncio
+
+    from sqlalchemy import delete
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from app.auth.account_repository import SqlAccountRepository
+
+    engine = create_async_engine(database_url, poolclass=NullPool)
+    email = "raced-challenge@dojo.test"
+    try:
+        async with AsyncSession(engine) as seeding:
+            account_id = await seed_account(seeding, email, pending_challenge="raced")
+            await seeding.commit()
+        try:
+            async with AsyncSession(engine) as one, AsyncSession(engine) as two:
+                assert await SqlAccountRepository(one).use_challenge(
+                    account_id, "raced"
+                )
+                second = asyncio.create_task(
+                    SqlAccountRepository(two).use_challenge(account_id, "raced")
+                )
+                await asyncio.sleep(0.2)
+                assert not second.done(), "should be waiting for the first"
+                await one.commit()
+                assert await asyncio.wait_for(second, 5) is False
+        finally:
+            async with AsyncSession(engine) as cleanup:
+                await cleanup.execute(delete(Account).where(Account.id == account_id))
+                await cleanup.execute(delete(Member).where(Member.email == email))
+                await cleanup.commit()
+    finally:
+        await engine.dispose()
+
+
+async def test_a_sign_in_overlapping_the_accounts_erasure_does_not_deadlock(
+    database_url,
+) -> None:
+    """Erasure deletes the passkey, then the Account. A sign-in that locked them
+    the other way round would leave each waiting for the other, and PostgreSQL
+    would fail one. Commits its rows, as the race above does."""
+    import asyncio
+
+    from sqlalchemy import delete
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from app.auth.account_repository import SqlAccountRepository
+    from app.auth.passkey_ceremony import CeremonyFailed, PasskeyCeremony
+    from app.auth.passkey_repository import SqlPasskeyRepository
+    from tests.test_passkey_ceremony import _CREDENTIAL, StubVerifier
+
+    engine = create_async_engine(database_url, poolclass=NullPool)
+    email = "erased-mid-sign-in@dojo.test"
+    try:
+        async with AsyncSession(engine) as seeding:
+            account_id = await seed_account(
+                seeding,
+                email,
+                pending_challenge="pending",
+                challenge_issued_at=datetime.now(UTC),
+            )
+            seeding.add(
+                PasskeyCredential(
+                    user_id=account_id,
+                    credential_id=b"credential-id",
+                    public_key=b"public-key",
+                    sign_count=0,
+                )
+            )
+            await seeding.commit()
+        try:
+            async with AsyncSession(engine) as erasing, AsyncSession(engine) as two:
+                accounts = SqlAccountRepository(two)
+                ceremony = PasskeyCeremony(
+                    accounts, SqlPasskeyRepository(two), StubVerifier()
+                )
+                account = await accounts.find_by_email(email)
+                await erasing.execute(
+                    delete(PasskeyCredential).where(
+                        PasskeyCredential.user_id == account_id
+                    )
+                )
+                sign_in = asyncio.create_task(
+                    ceremony.complete_sign_in(account, _CREDENTIAL)
+                )
+                await asyncio.sleep(0.2)
+                assert not sign_in.done(), "should be waiting for the erasure"
+
+                await asyncio.wait_for(delete_account(erasing, account_id), 10)
+                await erasing.commit()
+                with pytest.raises(CeremonyFailed):
+                    await asyncio.wait_for(sign_in, 10)
+        finally:
+            async with AsyncSession(engine) as cleanup:
+                await delete_account(cleanup, account_id)
+                await cleanup.execute(delete(Member).where(Member.email == email))
+                await cleanup.commit()
+    finally:
+        await engine.dispose()
