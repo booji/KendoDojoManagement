@@ -7,36 +7,36 @@ license = "AGPL-3.0-or-later"
 # upgrade done by hand, not a bump (see .github/dependabot.yml).
 requires-python = "==3.13.*"
 dependencies = [
-    "fastapi==0.165.0",
-    "uvicorn[standard]==0.55.0",
+    "fastapi==0.168.3",
+    "uvicorn[standard]==0.58.0",
     # [asyncio] pulls greenlet, which async SQLAlchemy needs at runtime. Without
     # the extra it is only present via the dev group, so the prod image crashes
     # on the first async connection (`alembic upgrade head` in entrypoint.sh).
-    "sqlalchemy[asyncio]==2.1.9",
+    "sqlalchemy[asyncio]==2.1.10",
     "alembic==1.20.1",
     "asyncpg==0.32.0",
-    "bcrypt>=5.0.0",
-    "webauthn==3.0.1",
+    "bcrypt>=5.1.0",
+    "webauthn==3.1.0",
     "python-dotenv==1.2.4",
     "pydantic[email]==2.14.4",
-    "typer>=0.29.3",
+    "typer>=0.29.5",
     "slowapi>=0.1.10",
-    "python-multipart==0.0.34",
+    "python-multipart==0.0.37",
     # Bundles a dated snapshot of the Public Suffix List for offline, no-network
     # lookups at startup (issue #309). The snapshot ages with this pin — refresh
     # it by bumping the version, not by letting the library fetch updates itself.
-    "publicsuffixlist==1.1.2.20261128",
+    "publicsuffixlist==1.1.2.20261220",
     # Security floors on transitive dependencies (issue #235). uv.lock already
     # pins exact versions; these stop a re-lock from resolving below the
     # CVE-fixed release. webauthn 3.0.0 requires cryptography>=50.0.2, which
     # clears GHSA-537c-gmf6-5ccf (issue #241).
-    "cryptography>=50.0.2",
-    "urllib3>=2.8.0",
-    "idna>=3.20",
+    "cryptography>=51.0.1",
+    "urllib3>=2.8.1",
+    "idna>=3.22",
     "click>=8.5.1",
     "Mako>=1.4.3",
     "pyasn1>=0.6.5",
-    "markdown-it-py>=4.3.0",
+    "markdown-it-py>=4.4.0",
 ]
 
 [dependency-groups]
@@ -48,16 +48,16 @@ dev = [
     "pytest-playwright>=0.10.0",
     "httpx==0.29.0",
     "requests>=2.34.2",
-    "ruff==0.17.6",
+    "ruff==0.17.8",
     "greenlet>=3.5.6",
-    "playwright>=1.65.2",
-    "ty==0.0.112",
+    "playwright>=1.66.1",
+    "ty==1.5.0",
 ]
 # The docs site (mkdocs.yml, .github/workflows/docs.yml). Pinned like the
 # backend: a theme release must not change the site unreviewed.
 docs = [
     "mkdocs==1.6.1",
-    "mkdocs-material==9.8.2",
+    "mkdocs-material==9.8.3",
     "mike==2.2.0",
 ]
 
