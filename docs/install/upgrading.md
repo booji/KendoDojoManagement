@@ -103,14 +103,25 @@ that its restart picks them up.
 
 To see the release's version of a file, extract the release's bundle into a
 directory of its own. Never extract it over your install: the bundle's files
-would replace yours. Set `IMAGE` to the image you are upgrading to — what
-`Image=` in `kendo-app.container` names on Quadlet, or `KENDO_IMAGE` in `.env`
-on Compose:
+would replace yours. This checks the signature of the image you are upgrading
+to, then puts its files in `~/kendo-release`. On Compose:
 
 ```bash
-podman pull "$IMAGE"
+./setup.sh bundle
+```
+
+On Quadlet:
+
+```bash
+~/src/setup.sh bundle --quadlet
+```
+
+A `setup.sh` from before 0.1.2 has no `bundle`. Use this once instead, with the
+digest from the **Image** heading of the release's notes:
+
+```bash
 mkdir -p ~/kendo-release
-podman run --rm "$IMAGE" init | tar -x -C ~/kendo-release
+podman run --rm ghcr.io/booji/kendodojomanagement@sha256:<digest> init | tar -x -C ~/kendo-release
 ```
 
 Compare the file the action names with your copy, and carry the change into

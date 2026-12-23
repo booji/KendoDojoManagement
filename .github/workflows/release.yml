@@ -97,7 +97,8 @@ jobs:
           build-args: |
             KENDO_IMAGE_REF=${{ steps.pin.outputs.ref }}
             KENDO_VERSION=${{ steps.meta.outputs.version }}
-          tags: ${{ steps.meta.outputs.tags }}
+          # The exact tag only. The tags operators follow move once it is signed.
+          tags: ghcr.io/booji/kendodojomanagement:${{ steps.meta.outputs.version }}
           labels: ${{ steps.meta.outputs.labels }}
 
       # Keyless signature of the pushed digest (#457), so a host can check an
@@ -111,6 +112,22 @@ jobs:
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "ghcr.io/booji/kendodojomanagement@$DIGEST"
+
+      # Upgrades refuse an unsigned image (#518), so 0.1 and latest move only
+      # now: if signing fails, operators stay on the previous release. The copy
+      # keeps the digest, which is what was signed, or fails. An rc has no other
+      # tag, so this does nothing for one.
+      - name: Move the tags operators follow
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+          EXACT: ghcr.io/booji/kendodojomanagement:${{ steps.meta.outputs.version }}
+        run: |
+          for tag in $TAGS; do
+            [ "$tag" != "$EXACT" ] || continue
+            skopeo copy --all --preserve-digests \
+              "docker://ghcr.io/booji/kendodojomanagement@$DIGEST" "docker://$tag"
+          done
 
       # For the release notes (docs/contributing/releasing.md).
       - name: Report the digest

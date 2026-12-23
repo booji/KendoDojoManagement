@@ -6,6 +6,7 @@
 #   ./setup.sh --quadlet    # hardened: podman secrets + ~/kendo + Quadlet units
 #   ./setup.sh check [--quadlet]   # advisory preflight, any time (#413)
 #   ./setup.sh upgrade              # quick self-host: back up, pull, migrate (#414)
+#   ./setup.sh bundle [--quadlet]   # the new release's deployment files, into ~/kendo-release (#518)
 #   ./setup.sh pull --quadlet       # hardened: check and pull the pinned images (#518)
 #   ./setup.sh backup-key [--quadlet]  # new backup encryption key, e.g. lost or leaked (#500)
 #
@@ -28,9 +29,11 @@ case "${1-}${2+ $2}" in
   'check --quadlet') action=check mode=quadlet ;;
   upgrade) action=upgrade ;;
   'pull --quadlet') action=pull mode=quadlet ;;
+  bundle) action=bundle ;;
+  'bundle --quadlet') action=bundle mode=quadlet ;;
   backup-key) action=backup-key ;;
   'backup-key --quadlet') action=backup-key mode=quadlet ;;
-  *) echo "Usage: $0 [check|backup-key] [--quadlet]  |  $0 upgrade  |  $0 pull --quadlet" >&2; exit 2 ;;
+  *) echo "Usage: $0 [check|bundle|backup-key] [--quadlet]  |  $0 upgrade  |  $0 pull --quadlet" >&2; exit 2 ;;
 esac
 
 cd "$(dirname "$0")"
@@ -326,8 +329,7 @@ run_check() {
     # A pin edited in one unit only would migrate with one image and serve
     # with another (#604).
     local pins
-    pins=$(sed -n 's/^Image=//p' "$units"/kendo-app.container "$units"/kendo-migrate.container \
-           "$units"/kendo-ip-retention.container 2>/dev/null | sort -u || true)
+    pins=$(unit_images)
     [ "$(printf '%s\n' "$pins" | grep -c .)" -le 1 ] ||
       warn "The Release units pin different images: $(printf '%s\n' "$pins" | paste -sd, - | sed 's/,/, /g') — pin all three alike (docs/install/upgrading.md)"
     # Without the daily timer, recovery-attempt IPs are cleared only when
@@ -511,6 +513,13 @@ run_backup() {
 published=ghcr.io/booji/kendodojomanagement
 cosign=ghcr.io/sigstore/cosign/cosign:v2.6.5@sha256:ad281047f85c5e1fc6ffbc30c2b55be3b07b4032bef715a12122ce5829619aca
 
+# verify_signature IMAGE: print cosign's claims, or fail.
+verify_signature() {
+  podman run --rm --cap-drop=all --security-opt=no-new-privileges "$cosign" verify "$1" \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    --certificate-identity-regexp '^https://github\.com/booji/KendoDojoManagement/\.github/workflows/release\.yml@refs/tags/v'
+}
+
 # checked_image IMAGE: print the reference to pull for IMAGE, or fail. For a
 # release image that is the digest whose signature was checked, never the tag,
 # which could move to another image before the pull.
@@ -529,9 +538,7 @@ checked_image() {
   fi
   echo "Checking the signature of $1" >&2
   local claims digest
-  if claims=$(podman run --rm --cap-drop=all --security-opt=no-new-privileges "$cosign" verify "$1" \
-      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-      --certificate-identity-regexp '^https://github\.com/booji/KendoDojoManagement/\.github/workflows/release\.yml@refs/tags/v'); then
+  if claims=$(verify_signature "$1"); then
     digest=$(printf '%s\n' "$claims" | sed 's/,/\n/g' |
       sed -n 's/.*"docker-manifest-digest":"\([^"]*\)".*/\1/p' | sort -u)
     if [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
@@ -558,12 +565,56 @@ name_image() {
   podman tag "$1" "$2"
 }
 
+# service_image SERVICE: the image podman-compose would run it on. Asked of
+# podman-compose, which knows .env's quoting and comments, the shell's
+# KENDO_IMAGE and any override file.
+service_image() {
+  podman-compose config 2>/dev/null | awk -v service="  $1:" '
+    /^[^ ]/ { services = ($0 == "services:"); mine = 0 }
+    /^  [^ ]/ { mine = (services && $0 == service) }
+    mine && /^    image: / { gsub(/["\047]/, "", $2); print $2 }'
+}
+
+# The images the installed Release units run. A drop-in's Image= wins, the last
+# one read, as it does for Quadlet.
+unit_image() { cat "$units/$1.container" "$units/$1.container.d"/*.conf 2>/dev/null | sed -n 's/^Image=//p' | tail -1; }
+unit_images() {
+  local unit
+  for unit in kendo-app kendo-migrate kendo-ip-retention; do unit_image "$unit" || true; done | sort -u
+}
+
+# rollback_pin DIGEST...: which of an image's digests to pin to go back to it.
+# Podman keeps the digest of this platform's own manifest beside the index's,
+# without saying which is which. Only the index is signed, and pinning the other
+# would have the next upgrade refuse a genuine release.
+rollback_pin() {
+  local ref
+  for ref in "$@"; do
+    case $ref in "$published"@*) ;; *) continue ;; esac
+    if verify_signature "$ref" >/dev/null 2>&1; then printf '%s\n' "$ref"; return; fi
+  done
+  printf '%s\n' "${1-}"
+}
+
+# The release's own copy of the deployment files, for its Operator actions. It
+# runs the new image before the upgrade does, so the image is checked here too,
+# and run by digest: the tag the stack runs from does not move.
+run_bundle() {
+  local image reference dir=$HOME/kendo-release
+  if [ "$mode" = quadlet ]; then image=$(unit_image kendo-app) || true; else image=$(service_image app) || true; fi
+  [ -n "$image" ] || { echo "Cannot tell which image this host runs. Set it up with ./setup.sh first." >&2; exit 1; }
+  reference=$(checked_image "$image") || exit 1
+  mkdir -p "$dir"
+  podman run --rm --pull=newer "$reference" init | tar -x -C "$dir" ||
+    { echo "Could not extract the deployment files from $reference." >&2; exit 1; }
+  echo "The deployment files of $image are in $dir."
+}
+
 # Hardened deployment: pull what the installed units pin. Every image is checked
 # before any is pulled, because restarting a unit runs whatever its tag names.
 run_pull() {
   local images image reference i references=()
-  images=$(sed -n 's/^Image=//p' "$units/kendo-app.container" "$units/kendo-migrate.container" \
-    "$units/kendo-ip-retention.container" | sort -u)
+  images=$(unit_images)
   [ -n "$images" ] || { echo "No Image= in the units in $units." >&2; exit 1; }
   mapfile -t images <<<"$images"
   for image in "${images[@]}"; do
@@ -592,11 +643,21 @@ run_upgrade() {
   }
   command -v podman-compose >/dev/null || { echo "podman-compose is not installed." >&2; exit 1; }
 
-  # KENDO_IMAGE in the shell wins over .env, as it does for podman-compose.
-  local image reference previous
-  image=${KENDO_IMAGE:-$(env_value .env KENDO_IMAGE)}
-  image=${image:-ghcr.io/booji/kendodojomanagement:0.1}
+  local image reference previous service actual
+  image=$(service_image app) || true
+  [ -n "$image" ] || { echo "podman-compose could not read docker-compose.yml: \`podman-compose config\` says why. Nothing was changed." >&2; exit 1; }
   reference=$(checked_image "$image") || exit 1
+  # A compose file with its own image line ignores KENDO_IMAGE, and would run
+  # something other than what was just checked.
+  for service in app migrate; do
+    actual=$(KENDO_IMAGE=$reference service_image "$service") || true
+    [ "$actual" = "$reference" ] || {
+      echo "docker-compose.yml runs $service on ${actual:-no image}, which is not the image that was checked." >&2
+      echo "Give app and migrate the release's line again, image: \${KENDO_IMAGE:-$published:<tag>}," >&2
+      echo "and choose the image with KENDO_IMAGE in .env. Nothing was changed." >&2
+      exit 1
+    }
+  done
 
   [ -z "$(backup_setting KENDO_BACKUP_RECIPIENT)" ] ||
     echo "Backups are encrypted: have your backup key ready in case you need to roll back."
@@ -612,13 +673,12 @@ run_upgrade() {
 
   # The digest of what is running now, before a pull moves the tag: restoring
   # the data is only half a rollback, as the new image would migrate it again.
-  previous=$(podman image inspect --format '{{index .RepoDigests 0}}' "$image" 2>/dev/null || true)
+  previous=$(podman image inspect --format '{{range .RepoDigests}}{{.}} {{end}}' "$image" 2>/dev/null || true)
 
   KENDO_IMAGE=$reference podman-compose pull ||
     { echo "Pull failed — nothing past the backup was changed." >&2; exit 1; }
   name_image "$reference" "$image" || {
-    echo "The image that was checked is not the one that was pulled. Does docker-compose.yml" >&2
-    echo "still take its image from KENDO_IMAGE? The running stack was not changed." >&2
+    echo "The image that was checked is not here after the pull. The running stack was not changed." >&2
     exit 1
   }
   # Derived from .env, not installed config: re-deriving picks up a hand edit.
@@ -633,6 +693,7 @@ run_upgrade() {
     code=$(podman wait "$(compose_container migrate)" 2>/dev/null || true)
   fi
   if [ "$code" != 0 ]; then
+    previous=$(rollback_pin $previous)
     {
       echo
       echo "Upgrade failed${code:+ (migrate exited $code)}. \`podman-compose logs migrate app\` says why."
@@ -793,6 +854,7 @@ case $action in
   check) run_check; exit ;;
   upgrade) run_upgrade; exit ;;
   pull) run_pull; exit ;;
+  bundle) run_bundle; exit ;;
   backup-key) run_backup_key; exit ;;
 esac
 

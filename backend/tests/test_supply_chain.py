@@ -83,6 +83,22 @@ def test_release_signs_the_pushed_digest_keylessly():
     )
 
 
+def test_release_moves_the_tags_operators_follow_only_once_signed():
+    # Upgrades refuse an unsigned image (#518). Were the moving tags pushed
+    # first, a failed signing would stop every operator's upgrade.
+    steps = _steps(RELEASE)
+    [build] = [s for s in steps if "build-push-action" in s.get("uses", "")]
+    [sign] = [s for s in steps if "cosign sign" in s.get("run", "")]
+    [move] = [s for s in steps if "skopeo copy" in s.get("run", "")]
+    assert build["with"]["tags"] == (
+        "ghcr.io/booji/kendodojomanagement:${{ steps.meta.outputs.version }}"
+    )
+    assert steps.index(build) < steps.index(sign) < steps.index(move)
+    assert move["env"]["TAGS"] == "${{ steps.meta.outputs.tags }}"
+    # A copy that changed the digest would leave the tag unsigned.
+    assert "--all --preserve-digests" in move["run"]
+
+
 def test_release_reports_the_digest_for_the_release_notes():
     # The notes name the digest (docs/contributing/releasing.md); the registry
     # shows it only to someone who knows where to look.

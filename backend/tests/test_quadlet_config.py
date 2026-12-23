@@ -715,3 +715,14 @@ def test_no_routine_upgrade_step_overwrites_an_installed_file():
     commands = _commands(compose) + _commands(_quadlet_upgrade_section())
     assert any("setup.sh pull" in c for c in commands)
     assert [c for c in commands if _WRITES.search(c)] == []
+
+
+def test_operator_actions_never_run_an_image_before_its_signature_is_checked():
+    """They come before the upgrade, so a bare `podman run <image> init` there
+    would run the new image unchecked, and leave it under the live tag."""
+    doc = (ROOT / "docs" / "install" / "upgrading.md").read_text()
+    section = doc.split("## Operator actions", 1)[1].split("\n## ", 1)[0]
+    commands = _commands(section)
+    assert any("setup.sh bundle" in c for c in commands)
+    assert not [c for c in commands if "podman pull" in c]
+    assert all("@sha256:" in c for c in commands if " init " in c), commands
