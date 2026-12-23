@@ -6,7 +6,7 @@ own rule for who may; this module owns the challenge and the stored passkey.
 How a begin response looks, decoys included, is ``webauthn_ceremony``'s.
 
 Nothing here commits: the caller does, with whatever else belongs in the same
-transaction.
+transaction. On CeremonyFailed it must roll back instead.
 """
 
 from __future__ import annotations
@@ -138,8 +138,11 @@ class PasskeyCeremony:
             )
         except Exception as exc:
             raise CeremonyFailed from exc
-        await self._use_up(account, challenge)
+        # The passkey's row before the Account's, as erasure takes them: the
+        # other order can deadlock with it. A refusal below undoes this, since
+        # the caller rolls back.
         await self._passkeys.record_use(passkey["id"], sign_count, datetime.now(UTC))
+        await self._use_up(account, challenge)
         return passkey["id"]
 
     async def _use_up(self, account: AccountRecord, challenge: str) -> None:

@@ -156,7 +156,8 @@ class AbstractAdminTokenRepository(Protocol):
     ) -> list[dict[str, Any]]: ...
 
     async def mark_admin_token_used(self, token_id: str) -> bool:
-        """Use up a token. False if it was already used, as for ``mark_used``."""
+        """Use up a token. False if it was already used, as for ``mark_used``,
+        or has expired, which is how issuing a new one retires it."""
         ...
 
 
@@ -210,6 +211,9 @@ class SqlAdminTokenRepository:
             .where(
                 AdminRecoveryToken.id == token_id,
                 AdminRecoveryToken.used_at.is_(None),
+                # Not now(), which is when this transaction began: a token
+                # retired since then would still look live.
+                AdminRecoveryToken.expires_at > func.clock_timestamp(),
             )
             .values(used_at=datetime.now(UTC))
             .returning(AdminRecoveryToken.id)
