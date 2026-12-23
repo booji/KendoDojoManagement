@@ -1205,30 +1205,28 @@ def test_check_quadlet_fails_on_a_podman_too_old_for_the_units(tmp_path):
     assert "FAIL  Podman 4.9.3 is too old for the Quadlet units" in out.stdout
 
 
-PODMAN_6_ON_ROOTS_STORAGE = """case "$1 $2" in
-"--version ") echo "podman version 6.1.4" ;;
-"info "*) echo 'Error: creating runtime static files directory "/var/lib/containers/storage/libpod": mkdir /var/lib/containers/storage/libpod: permission denied' >&2; exit 125 ;;
-"secret inspect") [ -f "$PODMAN_STATE/$3" ] ;;
+def podman_refusing(error: str) -> str:
+    """A Podman whose every command but --version fails with `error`."""
+    return f"""case "$1" in
+--version) echo "podman version 6.1.4" ;;
+*) echo '{error}' >&2; exit 125 ;;
 esac"""
 
 
-@pytest.mark.parametrize("args", [(), ("--quadlet",)], ids=["compose", "quadlet"])
-def test_check_names_a_podman_6_pointed_at_roots_storage(tmp_path, args):
-    # Podman 6 applies storage.conf's graphroot to every user; 5 ignored it for
-    # a rootless one. Nothing starts, and the data looks gone though it is not.
-    host = Host(tmp_path)
-    (host.run if args else lambda *a: run(host.src, *a))(*ANSWERS)
+ROOTS_GRAPHROOT = (
+    'Error: creating runtime static files directory "/var/lib/containers/storage/'
+    'libpod": mkdir /var/lib/containers/storage/libpod: permission denied'
+)
+ROOTS_RUNROOT = (
+    'Error: cannot evaluate symlinks on DB run root path "/run/containers/storage": '
+    "lstat /run/containers/storage: permission denied"
+)
 
-    out = check(host.src, host_env(tmp_path, podman=PODMAN_6_ON_ROOTS_STORAGE), *args)
 
-    assert out.returncode == 1
-    assert "FAIL  Podman is using root's storage" in out.stdout
-    assert "Your data is still in" in out.stdout
-    [fix] = [ln for ln in out.stdout.splitlines() if "10-rootless.conf" in ln]
-    home = tmp_path / "fixed"
+def assert_points_podman_at_the_users_storage(script: str, home: Path) -> None:
     home.mkdir()
     subprocess.run(
-        ["bash", "-ec", fix], env={**os.environ, "HOME": str(home)}, check=True
+        ["bash", "-ec", script], env={**os.environ, "HOME": str(home)}, check=True
     )
     conf = tomllib.loads(
         (home / ".config/containers/storage.conf.d/10-rootless.conf").read_text()
@@ -1237,6 +1235,63 @@ def test_check_names_a_podman_6_pointed_at_roots_storage(tmp_path, args):
         "graphroot": f"{home}/.local/share/containers/storage",
         "runroot": f"/run/user/{os.getuid()}/containers",
     }
+
+
+@pytest.mark.parametrize(
+    "error", [ROOTS_GRAPHROOT, ROOTS_RUNROOT], ids=["graph", "run"]
+)
+@pytest.mark.parametrize("args", [(), ("--quadlet",)], ids=["compose", "quadlet"])
+def test_check_names_a_podman_6_pointed_at_roots_storage(tmp_path, args, error):
+    # Podman 6 applies storage.conf's paths to every user; 5 ignored them for
+    # a rootless one. Nothing starts, and the data looks gone though it is not.
+    host = Host(tmp_path)
+    (host.run if args else lambda *a: run(host.src, *a))(*ANSWERS)
+
+    out = check(host.src, host_env(tmp_path, podman=podman_refusing(error)), *args)
+
+    assert out.returncode == 1
+    assert "FAIL  Podman is using root's storage" in out.stdout
+    assert "Your data is still in" in out.stdout
+    # A Podman that answers nothing says nothing about which secrets exist.
+    assert "podman secret missing" not in out.stdout
+    [fix] = [ln for ln in out.stdout.splitlines() if "10-rootless.conf" in ln]
+    assert_points_podman_at_the_users_storage(fix, tmp_path / "fixed")
+
+
+@pytest.mark.parametrize("args", [(), ("--quadlet",)], ids=["compose", "quadlet"])
+def test_check_fails_with_podmans_own_words_when_podman_does_not_work(tmp_path, args):
+    # Nothing else in the Compose check needs a working Podman, so it was green
+    # on a host where `podman-compose up` could only fail.
+    host = Host(tmp_path)
+    (host.run if args else lambda *a: run(host.src, *a))(*ANSWERS)
+    podman = podman_refusing("Error: database static dir mismatch")
+
+    out = check(host.src, host_env(tmp_path, podman=podman), *args)
+
+    assert out.returncode == 1
+    assert "FAIL  Podman does not work for this user" in out.stdout
+    assert "Error: database static dir mismatch" in out.stdout
+
+
+def test_check_ignores_a_warning_from_a_podman_that_works(tmp_path):
+    home = bundle(tmp_path)
+    run(home, *ANSWERS)
+    podman = 'case "$1" in info) echo "WARN[0000] using cgroupfs" >&2 ;; esac'
+
+    out = check(home, host_env(tmp_path, podman=podman))
+
+    assert out.returncode == 0, out.stdout + out.stderr
+
+
+def test_the_upgrade_page_prints_the_storage_fix_itself(tmp_path):
+    # An installed setup.sh from before 0.1.2 cannot print it, and fetching a
+    # newer one needs the Podman that is broken.
+    doc = (ROOT / "docs" / "install" / "upgrading.md").read_text()
+    [fix] = [
+        b for b in re.findall(r"```bash\n(.*?)```", doc, re.S) if "10-rootless" in b
+    ]
+
+    assert_points_podman_at_the_users_storage(fix, tmp_path / "fixed")
 
 
 def test_check_quadlet_says_prerequisites_are_fixed_from_an_admin_account(tmp_path):

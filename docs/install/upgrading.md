@@ -164,11 +164,19 @@ An OS update can bring Podman 6 and crun 1.31 together. Either can keep the
 stack from starting. Your data is not affected. Do not run `podman system
 reset`, which deletes it.
 
-**`mkdir /var/lib/containers/storage/libpod: permission denied`.** Podman 6
-applies the storage paths in `storage.conf` to every user, and on some hosts
-they are root's. `./setup.sh check` (with `--quadlet` on Quadlet) recognises
-this and prints the command that points Podman back at your own storage. After
-running it, make sure `podman volume ls` lists your existing volumes **before**
+**`permission denied` on `/var/lib/containers/storage` or
+`/run/containers/storage`.** Podman 6 applies the storage paths in
+`storage.conf` to every user, and on some hosts they are root's. Point Podman
+back at your own storage, as the user that owns the containers:
+
+```bash
+mkdir -p ~/.config/containers/storage.conf.d
+printf '[storage]\ngraphroot = "%s/.local/share/containers/storage"\nrunroot = "/run/user/%s/containers"\n' \
+  "$HOME" "$(id -u)" > ~/.config/containers/storage.conf.d/10-rootless.conf
+```
+
+From 0.1.2, `./setup.sh check` (with `--quadlet` on Quadlet) recognises this
+and prints the same command. After running it, make sure `podman volume ls` lists your existing volumes **before**
 you start anything: starting without them creates new, empty ones.
 
 **`open …/merged/run/secrets/…: No such file or directory`.** crun 1.31 cannot
