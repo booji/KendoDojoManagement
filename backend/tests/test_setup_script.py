@@ -1534,9 +1534,10 @@ case "$1" in
       echo "kendodojo_${svc}_1" ;;
   exec) [ -z "$BACKUP_FAILS" ] || exit 1; echo PGDMP ;;
   volume) echo uploads ;;
-  image) r=ghcr.io/booji/kendodojomanagement
+  image) case "$*" in *.Id*) echo sha256:running; exit ;; esac
+         r=ghcr.io/booji/kendodojomanagement
          echo "$r@sha256:0amd64 $r@sha256:0ld" ;;
-  run) case "$*" in *" init") mkdir -p "$HOME/b"; echo new > "$HOME/b/setup.sh"; tar -C "$HOME/b" -c setup.sh; exit ;; esac
+  run) case "$*" in *" init") [ -z "$INIT_FAILS" ] || exit 1; mkdir -p "$HOME/b"; echo new > "$HOME/b/setup.sh"; tar -C "$HOME/b" -c setup.sh; exit ;; esac
        case "$*" in *0amd64*) exit 1 ;; esac
        [ -z "$COSIGN_FAILS" ] || { echo "Error: $COSIGN_FAILS" >&2; exit 1; }
        printf '[{"critical":{"image":{"docker-manifest-digest":"%s"}}}]\n' "${COSIGN_DIGEST-$SIGNED_DIGEST}" ;;
@@ -1841,11 +1842,16 @@ def test_quadlet_pull_reads_every_unit_that_pins_the_image(tmp_path, unit):
     assert sorted(tagged) == [RELEASE_PIN, f"{PUBLISHED_IMAGE}:0.1.1"]
 
 
-def test_quadlet_pull_follows_a_pin_kept_in_a_drop_in(tmp_path):
+@pytest.mark.parametrize(
+    "line", ["Image={}", "Image = {}", "  Image={}  ", 'Image="{}"']
+)
+def test_quadlet_pull_follows_a_pin_kept_in_a_drop_in(tmp_path, line):
+    # Every spelling here is one Quadlet runs. One missed would have another
+    # image checked, and the unit start an unchecked one.
     up = Upgrade(tmp_path)
     dropin = up.home / ".config/containers/systemd/kendo-app.container.d/50-pin.conf"
     dropin.parent.mkdir(parents=True)
-    dropin.write_text(f"[Container]\nImage={PUBLISHED_IMAGE}:0.1.1\n")
+    dropin.write_text(f"[Container]\n{line.format(PUBLISHED_IMAGE + ':0.1.1')}\n")
 
     out = quadlet_pull(up)
 
@@ -1880,6 +1886,26 @@ def test_bundle_never_runs_an_image_that_does_not_check_out(tmp_path):
     assert out.returncode == 1
     assert not any(c.endswith(" init") for c in up.calls())
     assert not (up.home / "kendo-release").exists()
+
+
+@pytest.mark.parametrize("init_fails", ["", "1"], ids=["extracted", "failed"])
+@pytest.mark.parametrize("quadlet", [False, True], ids=["compose", "quadlet"])
+def test_bundle_puts_back_the_tag_an_unchecked_image_was_fetched_under(
+    tmp_path, quadlet, init_fails
+):
+    # Without a checked digest the bundle runs by tag, which `--pull=newer`
+    # moves. Left there, a restart would migrate the live database with no
+    # backup, and a rollback would name the new image.
+    up = Upgrade(tmp_path)
+    env = {"KENDO_SKIP_SIGNATURE_CHECK": "1", "INIT_FAILS": init_fails}
+
+    out = (
+        quadlet_pull(up, action="bundle", **env) if quadlet else up.run("bundle", **env)
+    )
+
+    assert out.returncode == (1 if init_fails else 0), out.stdout + out.stderr
+    [init] = [i for i, c in enumerate(up.calls()) if c.endswith(" init")]
+    assert up.calls()[init + 1 :] == [f"podman tag sha256:running {RELEASE_PIN}"]
 
 
 def test_quadlet_pull_refuses_before_it_pulls_anything(tmp_path):

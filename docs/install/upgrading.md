@@ -11,6 +11,10 @@ action first, as [Operator actions](#operator-actions) describes.
 
 ## Quick self-host (Compose)
 
+If your install is from before 0.1.2, do [the one-time
+step](#the-first-upgrade-from-before-012) first: its `setup.sh upgrade` does
+not check signatures.
+
 ```bash
 ./setup.sh upgrade
 ```
@@ -50,6 +54,9 @@ podman-compose recreates a container only when the compose file changes, so a
 new image under the same `:0.1` tag never starts.
 
 ## Hardened deployment (Quadlet)
+
+If your install is from before 0.1.2, do [the one-time
+step](#the-first-upgrade-from-before-012) first: its `setup.sh` has no `pull`.
 
 `./setup.sh upgrade` is the Compose path only. On a Quadlet host, run these
 steps as `kendo`:
@@ -93,6 +100,25 @@ Traefik and PostgreSQL run images their own units pin. A release that moves
 one of those pins says so as an Operator action. Once you have edited the
 unit, pull the new image and add `kendo-traefik` or `kendo-db` to the restart.
 
+## The first upgrade from before 0.1.2
+
+A `setup.sh` from before 0.1.2 has no `pull` or `bundle`, and its `upgrade`
+does not check signatures. Take the new one first, once. It holds no setting
+of yours. Use the digest from the **Image** heading of the release's notes, so
+that you run exactly the image the release published:
+
+```bash
+mkdir -p ~/kendo-release
+podman run --rm ghcr.io/booji/kendodojomanagement@sha256:<digest> init | tar -x -C ~/kendo-release
+
+# Then one of these:
+cp ~/kendo-release/setup.sh ./setup.sh                       # Compose, in the install directory
+install -m 755 ~/kendo-release/setup.sh ~/src/setup.sh       # Quadlet, as kendo
+```
+
+This also leaves the release's files in `~/kendo-release` for its [Operator
+actions](#operator-actions). Then go on with the routine upgrade.
+
 ## Operator actions
 
 Each release's notes list every change to a deployment file under **Operator
@@ -116,13 +142,8 @@ On Quadlet:
 ~/src/setup.sh bundle --quadlet
 ```
 
-A `setup.sh` from before 0.1.2 has no `bundle`. Use this once instead, with the
-digest from the **Image** heading of the release's notes:
-
-```bash
-mkdir -p ~/kendo-release
-podman run --rm ghcr.io/booji/kendodojomanagement@sha256:<digest> init | tar -x -C ~/kendo-release
-```
+A `setup.sh` from before 0.1.2 has no `bundle`: see [the first upgrade from
+before 0.1.2](#the-first-upgrade-from-before-012).
 
 Compare the file the action names with your copy, and carry the change into
 yours, keeping your own edits — the firewalld ports of [Deployment §

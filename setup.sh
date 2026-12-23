@@ -576,11 +576,16 @@ service_image() {
 }
 
 # The images the installed Release units run. A drop-in's Image= wins, the last
-# one read, as it does for Quadlet.
-unit_image() { cat "$units/$1.container" "$units/$1.container.d"/*.conf 2>/dev/null | sed -n 's/^Image=//p' | tail -1; }
+# one read, as it does for Quadlet, which also takes spaces around the = and
+# quotes: a spelling missed here would have the unit run an unchecked image.
+unit_image() {
+  sed -nE 's/^[[:space:]]*Image[[:space:]]*=[[:space:]]*//p' \
+    "$units/$1.container" "$units/$1.container.d"/*.conf 2>/dev/null |
+    tail -1 | tr -d "\"'[:space:]"
+}
 unit_images() {
   local unit
-  for unit in kendo-app kendo-migrate kendo-ip-retention; do unit_image "$unit" || true; done | sort -u
+  for unit in kendo-app kendo-migrate kendo-ip-retention; do unit_image "$unit" || true; echo; done | sed '/^$/d' | sort -u
 }
 
 # rollback_pin DIGEST...: which of an image's digests to pin to go back to it.
@@ -598,12 +603,17 @@ rollback_pin() {
 
 # The release's own copy of the deployment files, for its Operator actions. It
 # runs the new image before the upgrade does, so the image is checked here too,
-# and run by digest: the tag the stack runs from does not move.
+# and run by digest: the tag the stack runs from does not move. An image that is
+# not checked has only its tag, which the run may move, so it is put back. A
+# restart would otherwise migrate the database with no backup taken.
 run_bundle() {
-  local image reference dir=$HOME/kendo-release
+  local image reference running dir=$HOME/kendo-release
   if [ "$mode" = quadlet ]; then image=$(unit_image kendo-app) || true; else image=$(service_image app) || true; fi
   [ -n "$image" ] || { echo "Cannot tell which image this host runs. Set it up with ./setup.sh first." >&2; exit 1; }
   reference=$(checked_image "$image") || exit 1
+  if [ "$reference" = "$image" ] && running=$(podman image inspect --format '{{.Id}}' "$image" 2>/dev/null); then
+    trap "name_image $(printf '%q %q' "$running" "$image")" EXIT
+  fi
   mkdir -p "$dir"
   podman run --rm --pull=newer "$reference" init | tar -x -C "$dir" ||
     { echo "Could not extract the deployment files from $reference." >&2; exit 1; }
