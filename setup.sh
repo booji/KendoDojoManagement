@@ -108,6 +108,17 @@ detect_prerequisites() {
     esac
   fi
 
+  # Podman 6 applies storage.conf's graphroot to every user, where 5 ignored it
+  # for a rootless one. A host whose storage.conf names root's then has every
+  # podman command refused, and the volumes look gone.
+  if command -v podman >/dev/null; then
+    case $(podman info 2>&1 >/dev/null || true) in
+      */var/lib/containers/storage*"permission denied"*) need \
+        "Podman is using root's storage, not this user's. Your data is still in ~/.local/share/containers/storage. Run this as the user that owns the containers, not from an admin account:" \
+        'mkdir -p ~/.config/containers/storage.conf.d && printf '"'"'[storage]\ngraphroot = "%s/.local/share/containers/storage"\nrunroot = "/run/user/%s/containers"\n'"'"' "$HOME" "$(id -u)" > ~/.config/containers/storage.conf.d/10-rootless.conf' ;;
+    esac
+  fi
+
   # The port forward keeps ports < 1024 privileged: Traefik binds 8080/8443.
   port_start=$(sysctl -n net.ipv4.ip_unprivileged_port_start 2>/dev/null || echo 1024)
   [ -n "$port_forward" ] || [ "$port_start" -le 80 ] 2>/dev/null || need \

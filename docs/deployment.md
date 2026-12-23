@@ -43,7 +43,7 @@ This protects the disk while it is powered off, not a running host. Backups leav
 ### 1.1 Install Podman
 
 ```bash
-sudo dnf install -y podman   # AlmaLinux 10 ships Podman 5.x
+sudo dnf install -y podman   # AlmaLinux 10 ships Podman 5.x or 6.x
 podman --version             # confirm >= 5.0: the units use Entrypoint= and drop-ins
 ```
 

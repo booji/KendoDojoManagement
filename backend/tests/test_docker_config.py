@@ -1081,6 +1081,13 @@ def test_compose_services_run_with_a_read_only_root(service: str):
 
 
 @pytest.mark.parametrize("service", sorted(CAPABILITIES_ADDED_BACK))
+def test_compose_services_can_mount_a_secret_under_a_read_only_root(service: str):
+    # crun 1.31 cannot create a file's mount point in a read-only root, so no
+    # such container starts without a writable /run/secrets (#664).
+    assert "/run/secrets" in load_compose()["services"][service].get("tmpfs", [])
+
+
+@pytest.mark.parametrize("service", sorted(CAPABILITIES_ADDED_BACK))
 def test_compose_services_drop_every_capability_and_privilege_escalation(
     service: str,
 ):

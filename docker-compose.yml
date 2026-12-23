@@ -18,6 +18,9 @@ x-hardening: &hardening
   read_only: true
   tmpfs:
     - /tmp
+    # crun 1.31 cannot create the mount point of a secret file in a read-only
+    # root, so the containers would not start without this (#664).
+    - /run/secrets
   cap_drop:
     - ALL
   security_opt:

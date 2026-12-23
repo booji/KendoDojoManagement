@@ -18,8 +18,10 @@ import re
 import shutil
 import subprocess
 import time
+import tomllib
 from pathlib import Path
 
+import pytest
 import yaml
 
 from tests.backup_support import decrypt, keypair, no_file_holds
@@ -1201,6 +1203,40 @@ def test_check_quadlet_fails_on_a_podman_too_old_for_the_units(tmp_path):
 
     assert out.returncode == 1
     assert "FAIL  Podman 4.9.3 is too old for the Quadlet units" in out.stdout
+
+
+PODMAN_6_ON_ROOTS_STORAGE = """case "$1 $2" in
+"--version ") echo "podman version 6.1.4" ;;
+"info "*) echo 'Error: creating runtime static files directory "/var/lib/containers/storage/libpod": mkdir /var/lib/containers/storage/libpod: permission denied' >&2; exit 125 ;;
+"secret inspect") [ -f "$PODMAN_STATE/$3" ] ;;
+esac"""
+
+
+@pytest.mark.parametrize("args", [(), ("--quadlet",)], ids=["compose", "quadlet"])
+def test_check_names_a_podman_6_pointed_at_roots_storage(tmp_path, args):
+    # Podman 6 applies storage.conf's graphroot to every user; 5 ignored it for
+    # a rootless one. Nothing starts, and the data looks gone though it is not.
+    host = Host(tmp_path)
+    (host.run if args else lambda *a: run(host.src, *a))(*ANSWERS)
+
+    out = check(host.src, host_env(tmp_path, podman=PODMAN_6_ON_ROOTS_STORAGE), *args)
+
+    assert out.returncode == 1
+    assert "FAIL  Podman is using root's storage" in out.stdout
+    assert "Your data is still in" in out.stdout
+    [fix] = [ln for ln in out.stdout.splitlines() if "10-rootless.conf" in ln]
+    home = tmp_path / "fixed"
+    home.mkdir()
+    subprocess.run(
+        ["bash", "-ec", fix], env={**os.environ, "HOME": str(home)}, check=True
+    )
+    conf = tomllib.loads(
+        (home / ".config/containers/storage.conf.d/10-rootless.conf").read_text()
+    )
+    assert conf["storage"] == {
+        "graphroot": f"{home}/.local/share/containers/storage",
+        "runroot": f"/run/user/{os.getuid()}/containers",
+    }
 
 
 def test_check_quadlet_says_prerequisites_are_fixed_from_an_admin_account(tmp_path):

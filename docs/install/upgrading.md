@@ -158,6 +158,38 @@ podman-compose exec app printenv APP_ENV JWT_EXPIRE_MINUTES # Compose
 # JWT_EXPIRE_MINUTES=480
 ```
 
+## When the host moves to Podman 6
+
+An OS update can bring Podman 6 and crun 1.31 together. Either can keep the
+stack from starting. Your data is not affected. Do not run `podman system
+reset`, which deletes it.
+
+**`mkdir /var/lib/containers/storage/libpod: permission denied`.** Podman 6
+applies the storage paths in `storage.conf` to every user, and on some hosts
+they are root's. `./setup.sh check` (with `--quadlet` on Quadlet) recognises
+this and prints the command that points Podman back at your own storage. After
+running it, make sure `podman volume ls` lists your existing volumes **before**
+you start anything: starting without them creates new, empty ones.
+
+**`open …/merged/run/secrets/…: No such file or directory`.** crun 1.31 cannot
+mount a secret into a read-only container that has no writable `/run/secrets`.
+From 0.1.2 the compose file and the units have one. On an older copy, add it.
+On Compose, in `docker-compose.yml`, add `- /run/secrets` under `tmpfs:` in
+`x-hardening`. On Quadlet, as `kendo`:
+
+```bash
+cd ~/.config/containers/systemd
+for u in kendo-app kendo-migrate kendo-ip-retention kendo-traefik; do
+  mkdir -p $u.container.d
+  printf '[Container]\nTmpfs=/run/secrets\n' > $u.container.d/20-secrets-tmpfs.conf
+done
+systemctl --user daemon-reload
+systemctl --user reset-failed
+```
+
+Then start the stack: `podman-compose up -d --force-recreate` on Compose, or
+`systemctl --user start kendo-app kendo-traefik` on Quadlet.
+
 ## Pinning a Version, and rolling back
 
 The units pin the Release line's moving tag, `:0.1`, so the routine upgrade
