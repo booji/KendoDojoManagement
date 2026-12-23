@@ -624,6 +624,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#when-the-host-moves-to-podman-6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the host moves to Podman 6
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#pinning-a-version-and-rolling-back" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1652,6 +1663,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#when-the-host-moves-to-podman-6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the host moves to Podman 6
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#pinning-a-version-and-rolling-back" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1909,6 +1931,36 @@ podman-compose<span class="w"> </span><span class="nb">exec</span><span class="w
 <span class="c1"># APP_ENV=production</span>
 <span class="c1"># JWT_EXPIRE_MINUTES=480</span>
 </code></pre></div>
+<h2 id="when-the-host-moves-to-podman-6">When the host moves to Podman 6<a class="headerlink" href="#when-the-host-moves-to-podman-6" title="Permanent link">&para;</a></h2>
+<p>An OS update can bring Podman 6 and crun 1.31 together. Either can keep the
+stack from starting. Your data is not affected. Do not run <code>podman system
+reset</code>, which deletes it.</p>
+<p><strong><code>permission denied</code> on <code>/var/lib/containers/storage</code> or
+<code>/run/containers/storage</code>.</strong> Podman 6 applies the storage paths in
+<code>storage.conf</code> to every user, and on some hosts they are root's. Point Podman
+back at your own storage, as the user that owns the containers:</p>
+<div class="highlight"><pre><span></span><code>mkdir<span class="w"> </span>-p<span class="w"> </span>~/.config/containers/storage.conf.d
+<span class="nb">printf</span><span class="w"> </span><span class="s1">'[storage]\ngraphroot = "%s/.local/share/containers/storage"\nrunroot = "/run/user/%s/containers"\n'</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span><span class="s2">"</span><span class="nv">$HOME</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="k">$(</span>id<span class="w"> </span>-u<span class="k">)</span><span class="s2">"</span><span class="w"> </span>&gt;<span class="w"> </span>~/.config/containers/storage.conf.d/10-rootless.conf
+</code></pre></div>
+<p>From 0.1.2, <code>./setup.sh check</code> (with <code>--quadlet</code> on Quadlet) recognises this
+and prints the same command. After running it, make sure <code>podman volume ls</code> lists your existing volumes <strong>before</strong>
+you start anything: starting without them creates new, empty ones.</p>
+<p><strong><code>open …/merged/run/secrets/…: No such file or directory</code>.</strong> crun 1.31 cannot
+mount a secret into a read-only container that has no writable <code>/run/secrets</code>.
+From 0.1.2 the compose file and the units have one. On an older copy, add it.
+On Compose, in <code>docker-compose.yml</code>, add <code>- /run/secrets</code> under <code>tmpfs:</code> in
+<code>x-hardening</code>. On Quadlet, as <code>kendo</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="nb">cd</span><span class="w"> </span>~/.config/containers/systemd
+<span class="k">for</span><span class="w"> </span>u<span class="w"> </span><span class="k">in</span><span class="w"> </span>kendo-app<span class="w"> </span>kendo-migrate<span class="w"> </span>kendo-ip-retention<span class="w"> </span>kendo-traefik<span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<span class="w">  </span>mkdir<span class="w"> </span>-p<span class="w"> </span><span class="nv">$u</span>.container.d
+<span class="w">  </span><span class="nb">printf</span><span class="w"> </span><span class="s1">'[Container]\nTmpfs=/run/secrets\n'</span><span class="w"> </span>&gt;<span class="w"> </span><span class="nv">$u</span>.container.d/20-secrets-tmpfs.conf
+<span class="k">done</span>
+systemctl<span class="w"> </span>--user<span class="w"> </span>daemon-reload
+systemctl<span class="w"> </span>--user<span class="w"> </span>reset-failed
+</code></pre></div>
+<p>Then start the stack: <code>podman-compose up -d --force-recreate</code> on Compose, or
+<code>systemctl --user start kendo-app kendo-traefik</code> on Quadlet.</p>
 <h2 id="pinning-a-version-and-rolling-back">Pinning a Version, and rolling back<a class="headerlink" href="#pinning-a-version-and-rolling-back" title="Permanent link">&para;</a></h2>
 <p>The units pin the Release line's moving tag, <code>:0.1</code>, so the routine upgrade
 takes each patch release. To run an exact Version instead, such as a release
