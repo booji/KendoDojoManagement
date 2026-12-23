@@ -11,6 +11,10 @@ action first, as [Operator actions](#operator-actions) describes.
 
 ## Quick self-host (Compose)
 
+If your install is from before 0.1.2, do [the one-time
+step](#the-first-upgrade-from-before-012) first: its `setup.sh upgrade` does
+not check signatures.
+
 ```bash
 ./setup.sh upgrade
 ```
@@ -20,6 +24,9 @@ takes a backup first: `deploy/bin/kendo-backup.sh` writes the database dump and
 the uploads tarball to `~/backups` and says where. Then it pulls the image
 `KENDO_IMAGE` in `.env` names and recreates the stack on it. It changes none of
 your files.
+
+Before any of that, it [checks the image's signature](#checking-an-image-came-from-this-repository)
+and stops if this repository's release workflow did not sign it.
 
 After it, `podman-compose logs migrate` names the schema revision the database
 started at and the one it is at now, with each revision applied in between
@@ -48,6 +55,9 @@ new image under the same `:0.1` tag never starts.
 
 ## Hardened deployment (Quadlet)
 
+If your install is from before 0.1.2, do [the one-time
+step](#the-first-upgrade-from-before-012) first: its `setup.sh` has no `pull`.
+
 `./setup.sh upgrade` is the Compose path only. On a Quadlet host, run these
 steps as `kendo`:
 
@@ -57,11 +67,10 @@ steps as `kendo`:
 # Backups § Restore.
 systemctl --user start kendo-backup.service
 
-# Pull every image the three Release units pin. Restarting a unit never
-# fetches a newer image under the same tag, so without this nothing changes.
-u=~/.config/containers/systemd
-sed -n 's/^Image=//p' "$u"/kendo-app.container "$u"/kendo-migrate.container \
-  "$u"/kendo-ip-retention.container | sort -u | xargs -n1 podman pull
+# Check the signature of every image the three Release units pin, then pull
+# them. Restarting a unit never fetches a newer image under the same tag, so
+# without this nothing changes. If it fails, stop here.
+~/src/setup.sh pull --quadlet
 
 # Restart onto it: kendo-migrate migrates, then the app starts.
 systemctl --user restart kendo-migrate kendo-app
@@ -91,6 +100,25 @@ Traefik and PostgreSQL run images their own units pin. A release that moves
 one of those pins says so as an Operator action. Once you have edited the
 unit, pull the new image and add `kendo-traefik` or `kendo-db` to the restart.
 
+## The first upgrade from before 0.1.2
+
+A `setup.sh` from before 0.1.2 has no `pull` or `bundle`, and its `upgrade`
+does not check signatures. Take the new one first, once. It holds no setting
+of yours. Use the digest from the **Image** heading of the release's notes, so
+that you run exactly the image the release published:
+
+```bash
+mkdir -p ~/kendo-release
+podman run --rm ghcr.io/booji/kendodojomanagement@sha256:<digest> init | tar -x -C ~/kendo-release
+
+# Then one of these:
+cp ~/kendo-release/setup.sh ./setup.sh                       # Compose, in the install directory
+install -m 755 ~/kendo-release/setup.sh ~/src/setup.sh       # Quadlet, as kendo
+```
+
+This also leaves the release's files in `~/kendo-release` for its [Operator
+actions](#operator-actions). Then go on with the routine upgrade.
+
 ## Operator actions
 
 Each release's notes list every change to a deployment file under **Operator
@@ -101,15 +129,21 @@ that its restart picks them up.
 
 To see the release's version of a file, extract the release's bundle into a
 directory of its own. Never extract it over your install: the bundle's files
-would replace yours. Set `IMAGE` to the image you are upgrading to — what
-`Image=` in `kendo-app.container` names on Quadlet, or `KENDO_IMAGE` in `.env`
-on Compose:
+would replace yours. This checks the signature of the image you are upgrading
+to, then puts its files in `~/kendo-release`. On Compose:
 
 ```bash
-podman pull "$IMAGE"
-mkdir -p ~/kendo-release
-podman run --rm "$IMAGE" init | tar -x -C ~/kendo-release
+./setup.sh bundle
 ```
+
+On Quadlet:
+
+```bash
+~/src/setup.sh bundle --quadlet
+```
+
+A `setup.sh` from before 0.1.2 has no `bundle`: see [the first upgrade from
+before 0.1.2](#the-first-upgrade-from-before-012).
 
 Compare the file the action names with your copy, and carry the change into
 yours, keeping your own edits — the firewalld ports of [Deployment §
@@ -229,8 +263,29 @@ for you, with the digest of the image that was running.
 ## Checking an image came from this repository
 
 Each release image is signed by the release workflow with
-[cosign](https://docs.sigstore.dev/cosign/) keyless signing (#457). To check
-the image you are about to run, with cosign installed:
+[cosign](https://docs.sigstore.dev/cosign/) keyless signing (#457). An upgrade
+checks that signature before it pulls, and then pulls exactly the image it
+checked (#518): `./setup.sh upgrade` on Compose, `~/src/setup.sh pull
+--quadlet` on Quadlet. cosign runs in a container, so there is nothing to
+install, but the host must be able to reach `ghcr.io` and Sigstore.
+
+If the check fails, nothing has been changed. After a network error, try again
+later. "No matching signatures" or "no signatures found" means this repository
+did not sign the image: do not run it, unless you are going back to a release
+from before images were signed. To go on without the check, for that or for a
+Sigstore outage you cannot wait out, put `KENDO_SKIP_SIGNATURE_CHECK=1` in
+front of the same command:
+
+```bash
+KENDO_SKIP_SIGNATURE_CHECK=1 ./setup.sh upgrade
+```
+
+An image of your own, under any other name, is not checked, and the command
+says so.
+
+A first install, and a `podman pull` you run by hand, are not checked: Podman
+cannot check these signatures itself yet (#663). To check an image yourself,
+with cosign installed:
 
 ```bash
 cosign verify ghcr.io/booji/kendodojomanagement:0.1 \
@@ -239,8 +294,8 @@ cosign verify ghcr.io/booji/kendodojomanagement:0.1 \
 ```
 
 It fails unless the image's digest was signed by that workflow on a release
-tag. Podman does not check this by itself yet (#518). The signature is recorded in Sigstore's public transparency log,
-which names this repository, the workflow and the release tag.
+tag. The signature is recorded in Sigstore's public transparency log, which
+names this repository, the workflow and the release tag.
 
 ## Upgrading to a new Release line
 

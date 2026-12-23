@@ -14,8 +14,9 @@ updates:
         patterns: ['*']
     ignore:
       # cosign-installer v4 installs cosign v3, which writes a different
-      # signature format by default. Hold the major until host-side
-      # verification is settled; see release.yml.
+      # signature format by default. Hold the major while setup.sh checks
+      # signatures with cosign v2 (#518) and Podman's own check waits (#663).
+      # The cosign image setup.sh pins is bumped by hand.
       - dependency-name: sigstore/cosign-installer
         update-types: ['version-update:semver-major']
 

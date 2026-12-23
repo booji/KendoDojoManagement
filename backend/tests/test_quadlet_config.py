@@ -676,18 +676,16 @@ def test_the_pinned_units_run_one_image():
 
 def test_quadlet_upgrade_pulls_the_pinned_image_before_the_restart():
     """Restarting a unit never fetches a newer image under the same tag, so a
-    patch release lands only after a pull (#583). The pull reads the pin from
-    the installed unit, so a host pinned to an exact Version (an rc rehearsal,
-    a rollback) pulls what it runs, not :0.1 (#604). It reads every unit that
-    pins one: a unit edited alone must not restart onto a stale image."""
+    patch release lands only after a pull (#583). `setup.sh pull` checks the
+    signature first (#518) and reads the pin from every installed unit;
+    test_setup_script.py covers both. A bare `podman pull` would skip the check."""
     # One command over several lines.
     section = _quadlet_upgrade_section().replace("\\\n", " ")
     restart = re.search(r"systemctl --user restart ([^\n]*)", section)
     assert restart and restart.group(1).split() == ["kendo-migrate", "kendo-app"]
-    pull = re.search(r"^[^#\n]*Image=[^\n]*podman pull[^\n]*$", section, re.M)
+    pull = re.search(r"^~/src/setup\.sh pull --quadlet$", section, re.M)
     assert pull and pull.start() < restart.start()
-    missing = [u for u in IMAGE_PIN_UNITS if u not in pull.group(0)]
-    assert not missing, missing
+    assert "podman pull" not in section
 
 
 # A command that writes over an installed file. The pull reads a unit with
@@ -715,5 +713,37 @@ def test_no_routine_upgrade_step_overwrites_an_installed_file():
     doc = (ROOT / "docs" / "install" / "upgrading.md").read_text()
     compose = doc.split("## Quick self-host (Compose)", 1)[1].split("\n## ", 1)[0]
     commands = _commands(compose) + _commands(_quadlet_upgrade_section())
-    assert any("podman pull" in c for c in commands)
+    assert any("setup.sh pull" in c for c in commands)
     assert [c for c in commands if _WRITES.search(c)] == []
+
+
+def test_operator_actions_never_run_an_image_before_its_signature_is_checked():
+    """They come before the upgrade, so a bare `podman run <image> init` there
+    would run the new image unchecked, and leave it under the live tag."""
+    doc = (ROOT / "docs" / "install" / "upgrading.md").read_text()
+    section = doc.split("## Operator actions", 1)[1].split("\n## ", 1)[0]
+    commands = _commands(section)
+    assert any("setup.sh bundle" in c for c in commands)
+    assert not [c for c in commands if "podman pull" in c]
+    assert all("@sha256:" in c for c in commands if " init " in c), commands
+
+
+def test_an_install_from_before_the_signature_check_is_told_how_to_get_it():
+    """A 0.1.1 setup.sh has no `pull` or `bundle`, and its `upgrade` checks
+    nothing (#518): both routine upgrades point at the one-time step first."""
+    doc = (ROOT / "docs" / "install" / "upgrading.md").read_text()
+    compose = doc.split("## Quick self-host (Compose)", 1)[1].split("\n## ", 1)[0]
+    link = "(#the-first-upgrade-from-before-012)"
+    for routine in (compose, _quadlet_upgrade_section()):
+        assert link in routine and routine.index(link) < routine.index("```bash")
+    step = doc.split("## The first upgrade from before 0.1.2", 1)[1].split("\n## ", 1)[
+        0
+    ]
+    commands = _commands(step)
+    [init] = [i for i, c in enumerate(commands) if " init " in c]
+    assert "@sha256:" in commands[init]
+    [compose_copy, quadlet_copy] = commands[init + 1 :]
+    assert re.fullmatch(r"cp ~/kendo-release/setup\.sh \./setup\.sh.*", compose_copy)
+    assert re.fullmatch(
+        r"install -m 755 ~/kendo-release/setup\.sh ~/src/setup\.sh.*", quadlet_copy
+    )
