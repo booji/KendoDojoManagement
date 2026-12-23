@@ -154,8 +154,10 @@ A fix found here goes on the release branch, and the next rc is `-rc2`.
 3. Publish the GitHub release from the tag with generated notes; they are
    grouped by label, `breaking` first. Put the Operator actions you collected
    above them, under an **Operator action** heading with Compose and Quadlet
-   subheadings, or write "None" there. On a new Release line, also link the
-   upgrading section.
+   subheadings, or write "None" there. Below them, add an
+   **Image** heading with the image and digest from the summary of the tag's
+   "Release image" run, so an operator can see which image the release is and
+   pin it. On a new Release line, also link the upgrading section.
 4. Merge `main` back into `develop` with a PR (merge commit), so the release
    branch's commits reach `develop`. Open it from a copy of `main`, so the
    repository's "automatically delete head branches" setting removes the copy

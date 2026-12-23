@@ -104,10 +104,16 @@ jobs:
       # image came from this workflow. The identity is the workflow's OIDC
       # token, recorded in the public Sigstore log; there is no key to steal.
       # Signing the digest covers every tag on it. cosign v2 writes the
-      # classic signature tag that Podman's policy.json sigstoreSigned check
-      # reads; v3 (cosign-installer v4) defaults to a different format.
+      # classic signature tag that setup.sh's cosign (#518) and Podman's policy.json
+      # check (#663) read; v3 (cosign-installer v4) defaults to a different format.
       - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
       - name: Sign the image
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "ghcr.io/booji/kendodojomanagement@$DIGEST"
+
+      # For the release notes (docs/contributing/releasing.md).
+      - name: Report the digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "Image digest - \`ghcr.io/booji/kendodojomanagement@$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"

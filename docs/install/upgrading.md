@@ -21,6 +21,9 @@ the uploads tarball to `~/backups` and says where. Then it pulls the image
 `KENDO_IMAGE` in `.env` names and recreates the stack on it. It changes none of
 your files.
 
+Before any of that, it [checks the image's signature](#checking-an-image-came-from-this-repository)
+and stops if this repository's release workflow did not sign it.
+
 After it, `podman-compose logs migrate` names the schema revision the database
 started at and the one it is at now, with each revision applied in between
 (#606).
@@ -57,11 +60,10 @@ steps as `kendo`:
 # Backups § Restore.
 systemctl --user start kendo-backup.service
 
-# Pull every image the three Release units pin. Restarting a unit never
-# fetches a newer image under the same tag, so without this nothing changes.
-u=~/.config/containers/systemd
-sed -n 's/^Image=//p' "$u"/kendo-app.container "$u"/kendo-migrate.container \
-  "$u"/kendo-ip-retention.container | sort -u | xargs -n1 podman pull
+# Check the signature of every image the three Release units pin, then pull
+# them. Restarting a unit never fetches a newer image under the same tag, so
+# without this nothing changes. If it fails, stop here.
+~/src/setup.sh pull --quadlet
 
 # Restart onto it: kendo-migrate migrates, then the app starts.
 systemctl --user restart kendo-migrate kendo-app
@@ -229,8 +231,29 @@ for you, with the digest of the image that was running.
 ## Checking an image came from this repository
 
 Each release image is signed by the release workflow with
-[cosign](https://docs.sigstore.dev/cosign/) keyless signing (#457). To check
-the image you are about to run, with cosign installed:
+[cosign](https://docs.sigstore.dev/cosign/) keyless signing (#457). An upgrade
+checks that signature before it pulls, and then pulls exactly the image it
+checked (#518): `./setup.sh upgrade` on Compose, `~/src/setup.sh pull
+--quadlet` on Quadlet. cosign runs in a container, so there is nothing to
+install, but the host must be able to reach `ghcr.io` and Sigstore.
+
+If the check fails, nothing has been changed. After a network error, try again
+later. "No matching signatures" or "no signatures found" means this repository
+did not sign the image: do not run it, unless you are going back to a release
+from before images were signed. To go on without the check, for that or for a
+Sigstore outage you cannot wait out, put `KENDO_SKIP_SIGNATURE_CHECK=1` in
+front of the same command:
+
+```bash
+KENDO_SKIP_SIGNATURE_CHECK=1 ./setup.sh upgrade
+```
+
+An image of your own, under any other name, is not checked, and the command
+says so.
+
+A first install, and a `podman pull` you run by hand, are not checked: Podman
+cannot check these signatures itself yet (#663). To check an image yourself,
+with cosign installed:
 
 ```bash
 cosign verify ghcr.io/booji/kendodojomanagement:0.1 \
@@ -239,8 +262,8 @@ cosign verify ghcr.io/booji/kendodojomanagement:0.1 \
 ```
 
 It fails unless the image's digest was signed by that workflow on a release
-tag. Podman does not check this by itself yet (#518). The signature is recorded in Sigstore's public transparency log,
-which names this repository, the workflow and the release tag.
+tag. The signature is recorded in Sigstore's public transparency log, which
+names this repository, the workflow and the release tag.
 
 ## Upgrading to a new Release line
 

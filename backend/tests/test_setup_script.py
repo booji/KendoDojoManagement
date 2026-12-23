@@ -25,7 +25,13 @@ import pytest
 import yaml
 
 from tests.backup_support import decrypt, keypair, no_file_holds
-from tests.deploy_contract import ALL_SECRETS, container_env
+from tests.deploy_contract import (
+    ALL_SECRETS,
+    IMAGE_PIN_UNITS,
+    PUBLISHED_IMAGE,
+    RELEASE_PIN,
+    container_env,
+)
 
 ROOT = (
     Path(os.environ["REPO_ROOT"])
@@ -1529,13 +1535,21 @@ case "$1" in
   exec) [ -z "$BACKUP_FAILS" ] || exit 1; echo PGDMP ;;
   volume) echo uploads ;;
   image) echo "ghcr.io/booji/kendodojomanagement@sha256:0ld" ;;
+  run) [ -z "$COSIGN_FAILS" ] || { echo "Error: $COSIGN_FAILS" >&2; exit 1; }
+       printf '[{"critical":{"image":{"docker-manifest-digest":"%s"}}}]\n' "${COSIGN_DIGEST-$SIGNED_DIGEST}" ;;
+  pull) exit "${PULL_EXIT:-0}" ;;
+  tag) exit "${TAG_EXIT:-0}" ;;
   wait) case "$*" in *--condition*) ;; *) echo "${MIGRATE_EXIT:-0}" ;; esac ;;
 esac
 """
 
 UPGRADE_COMPOSE_STUB = """#!/bin/sh
 echo "podman-compose $*" >> "$CALLS"
+[ "$1" != pull ] || echo "compose pulled $KENDO_IMAGE" >> "$CALLS"
 """
+
+SIGNED_DIGEST = "sha256:" + "ab" * 32
+SIGNED_IMAGE = f"{PUBLISHED_IMAGE}@{SIGNED_DIGEST}"
 
 
 class Upgrade:
@@ -1563,6 +1577,7 @@ class Upgrade:
             "HOME": str(self.home),
             "PATH": f"{stubs}:{os.environ['PATH']}",
             "CALLS": str(self.log),
+            "SIGNED_DIGEST": SIGNED_DIGEST,
         }
 
     def run(self, **env: str) -> subprocess.CompletedProcess:
@@ -1630,6 +1645,181 @@ def test_upgrade_never_pulls_without_the_backup_it_just_took(tmp_path):
     assert out.returncode == 1
     assert "nothing was upgraded" in out.stderr
     assert not any(c.startswith("podman-compose pull") for c in up.calls())
+
+
+def pin_image(up: Upgrade, image: str) -> None:
+    env = up.src / ".env"
+    env.write_text(
+        re.sub(r"(?m)^KENDO_IMAGE=.*", f"KENDO_IMAGE={image}", env.read_text())
+    )
+
+
+def test_upgrade_pulls_the_digest_whose_signature_it_checked(tmp_path):
+    # #518. Pulling the digest, not the tag, leaves no moment in which the tag
+    # can move to another image between the check and the pull.
+    up = Upgrade(tmp_path)
+
+    out = up.run()
+
+    assert out.returncode == 0, out.stdout + out.stderr
+    [check] = [c for c in up.calls() if c.startswith("podman run")]
+    assert re.search(r"/cosign:v2[\d.]+@sha256:[0-9a-f]{64} verify ", check), check
+    assert f" {RELEASE_PIN} " in check
+    assert (
+        "--certificate-oidc-issuer https://token.actions.githubusercontent.com" in check
+    )
+    assert (
+        r"--certificate-identity-regexp ^https://github\.com/booji/"
+        r"KendoDojoManagement/\.github/workflows/release\.yml@refs/tags/v" in check
+    )
+    assert (
+        up.first("podman run")
+        < up.first(f"compose pulled {SIGNED_IMAGE}")
+        < up.first(f"podman tag {SIGNED_IMAGE} {RELEASE_PIN}")
+        < up.first("podman-compose up -d --force-recreate")
+    )
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"COSIGN_FAILS": "no signatures found"},
+        {"COSIGN_DIGEST": ""},
+        {"COSIGN_DIGEST": "sha256:short"},
+    ],
+    ids=["refused-or-unreachable", "no-digest", "malformed-digest"],
+)
+def test_an_image_whose_signature_does_not_check_out_changes_nothing(tmp_path, env):
+    up = Upgrade(tmp_path)
+
+    out = up.run(**env)
+
+    assert out.returncode == 1
+    assert env.get("COSIGN_FAILS", "") in out.stderr
+    assert "Nothing was changed" in out.stderr
+    assert "KENDO_SKIP_SIGNATURE_CHECK=1" in out.stderr
+    assert [c for c in up.calls() if not c.startswith("podman run")] == []
+
+
+def test_upgrade_stops_when_the_checked_image_is_not_the_one_pulled(tmp_path):
+    # A compose file with its own image line ignores KENDO_IMAGE, so what it
+    # pulled was never checked: the checked digest is not there to be tagged.
+    up = Upgrade(tmp_path)
+
+    out = up.run(TAG_EXIT="125")
+
+    assert out.returncode == 1
+    assert "docker-compose.yml" in out.stderr
+    assert not any("--force-recreate" in c for c in up.calls())
+
+
+def test_the_signature_check_is_skipped_only_when_told_and_says_so(tmp_path):
+    up = Upgrade(tmp_path)
+
+    out = up.run(KENDO_SKIP_SIGNATURE_CHECK="1", COSIGN_FAILS="unreachable")
+
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "WITHOUT checking its signature" in out.stderr
+    assert f"compose pulled {RELEASE_PIN}" in up.calls()
+    assert not any(c.startswith(("podman run", "podman tag")) for c in up.calls())
+
+
+@pytest.mark.parametrize(
+    "image", ["localhost/kendodojo:latest", f"{PUBLISHED_IMAGE}-fork:1"]
+)
+def test_an_operators_own_image_is_not_checked_and_the_upgrade_says_so(tmp_path, image):
+    up = Upgrade(tmp_path)
+    pin_image(up, image)
+
+    out = up.run(COSIGN_FAILS="no signatures found")
+
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert f"{image} is not" in out.stderr
+    assert f"compose pulled {image}" in up.calls()
+
+
+def test_an_image_pinned_by_digest_is_checked_and_needs_no_tag(tmp_path):
+    up = Upgrade(tmp_path)
+    pin_image(up, SIGNED_IMAGE)
+
+    out = up.run()
+
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert any(c.startswith("podman run") and SIGNED_IMAGE in c for c in up.calls())
+    assert not any(c.startswith("podman tag") for c in up.calls())
+
+
+# `./setup.sh pull --quadlet` (#518): the same check for the images the
+# installed units pin, as a step of the documented Quadlet upgrade.
+
+
+def quadlet_pull(up: Upgrade, *edited: tuple[str, str], **env: str):
+    units = up.home / ".config/containers/systemd"
+    units.mkdir(parents=True)
+    for unit in IMAGE_PIN_UNITS:
+        shutil.copy(ROOT / "deploy/quadlet" / unit, units)
+    for unit, image in edited:
+        text = (units / unit).read_text()
+        (units / unit).write_text(re.sub(r"(?m)^Image=.*", f"Image={image}", text))
+    return subprocess.run(
+        ["bash", str(up.src / "setup.sh"), "pull", "--quadlet"],
+        capture_output=True,
+        text=True,
+        cwd=up.src,
+        env={**up.env, **env},
+        check=False,
+    )
+
+
+def test_quadlet_pull_brings_the_checked_digest_under_the_pinned_tag(tmp_path):
+    up = Upgrade(tmp_path)
+
+    out = quadlet_pull(up)
+
+    assert out.returncode == 0, out.stdout + out.stderr
+    check, *rest = up.calls()
+    assert check.startswith("podman run") and f" {RELEASE_PIN} " in check
+    assert rest == [
+        f"podman pull {SIGNED_IMAGE}",
+        f"podman tag {SIGNED_IMAGE} {RELEASE_PIN}",
+    ]
+
+
+@pytest.mark.parametrize("unit", IMAGE_PIN_UNITS)
+def test_quadlet_pull_reads_every_unit_that_pins_the_image(tmp_path, unit):
+    up = Upgrade(tmp_path)
+
+    out = quadlet_pull(up, (unit, f"{PUBLISHED_IMAGE}:0.1.1"))
+
+    assert out.returncode == 0, out.stdout + out.stderr
+    tagged = [c.split()[-1] for c in up.calls() if c.startswith("podman tag")]
+    assert sorted(tagged) == [RELEASE_PIN, f"{PUBLISHED_IMAGE}:0.1.1"]
+
+
+def test_quadlet_pull_refuses_before_it_pulls_anything(tmp_path):
+    # Restarting a unit recreates its container from the tag, so a refused
+    # image must never be left under it.
+    up = Upgrade(tmp_path)
+
+    out = quadlet_pull(
+        up,
+        ("kendo-app.container", "localhost/kendodojo:latest"),
+        COSIGN_FAILS="no signatures found",
+    )
+
+    assert out.returncode == 1
+    assert "Nothing was changed" in out.stderr
+    assert not any(c.startswith(("podman pull", "podman tag")) for c in up.calls())
+
+
+def test_quadlet_pull_reports_a_failed_pull(tmp_path):
+    up = Upgrade(tmp_path)
+
+    out = quadlet_pull(up, PULL_EXIT="125")
+
+    assert out.returncode == 1
+    assert "Pull failed" in out.stderr
+    assert not any(c.startswith("podman tag") for c in up.calls())
 
 
 def test_upgrade_overwrites_no_deployment_file(tmp_path):

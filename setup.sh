@@ -6,6 +6,7 @@
 #   ./setup.sh --quadlet    # hardened: podman secrets + ~/kendo + Quadlet units
 #   ./setup.sh check [--quadlet]   # advisory preflight, any time (#413)
 #   ./setup.sh upgrade              # quick self-host: back up, pull, migrate (#414)
+#   ./setup.sh pull --quadlet       # hardened: check and pull the pinned images (#518)
 #   ./setup.sh backup-key [--quadlet]  # new backup encryption key, e.g. lost or leaked (#500)
 #
 # Both modes ask the same questions and derive WEBAUTHN_RP_ID /
@@ -26,9 +27,10 @@ case "${1-}${2+ $2}" in
   check) action=check ;;
   'check --quadlet') action=check mode=quadlet ;;
   upgrade) action=upgrade ;;
+  'pull --quadlet') action=pull mode=quadlet ;;
   backup-key) action=backup-key ;;
   'backup-key --quadlet') action=backup-key mode=quadlet ;;
-  *) echo "Usage: $0 [check|backup-key] [--quadlet]  |  $0 upgrade" >&2; exit 2 ;;
+  *) echo "Usage: $0 [check|backup-key] [--quadlet]  |  $0 upgrade  |  $0 pull --quadlet" >&2; exit 2 ;;
 esac
 
 cd "$(dirname "$0")"
@@ -503,6 +505,80 @@ run_backup() {
   printf '%s\n' "$backup_out" | sed 's/^/  /'
 }
 
+# The release workflow signs each image it publishes (#457), and an upgrade
+# refuses one it did not sign (#518). cosign runs from its own image, so the
+# host needs nothing installed. Stay on v2: release.yml signs with it.
+published=ghcr.io/booji/kendodojomanagement
+cosign=ghcr.io/sigstore/cosign/cosign:v2.6.5@sha256:ad281047f85c5e1fc6ffbc30c2b55be3b07b4032bef715a12122ce5829619aca
+
+# checked_image IMAGE: print the reference to pull for IMAGE, or fail. For a
+# release image that is the digest whose signature was checked, never the tag,
+# which could move to another image before the pull.
+checked_image() {
+  case $1 in
+    "$published" | "$published":* | "$published"@*) ;;
+    *)
+      echo "$1 is not a published release image, so its signature is not checked." >&2
+      printf '%s\n' "$1"
+      return ;;
+  esac
+  if [ "${KENDO_SKIP_SIGNATURE_CHECK-}" = 1 ]; then
+    echo "KENDO_SKIP_SIGNATURE_CHECK=1: using $1 WITHOUT checking its signature." >&2
+    printf '%s\n' "$1"
+    return
+  fi
+  echo "Checking the signature of $1" >&2
+  local claims digest
+  if claims=$(podman run --rm --cap-drop=all --security-opt=no-new-privileges "$cosign" verify "$1" \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+      --certificate-identity-regexp '^https://github\.com/booji/KendoDojoManagement/\.github/workflows/release\.yml@refs/tags/v'); then
+    digest=$(printf '%s\n' "$claims" | sed 's/,/\n/g' |
+      sed -n 's/.*"docker-manifest-digest":"\([^"]*\)".*/\1/p' | sort -u)
+    if [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
+      printf '%s\n' "$published@$digest"
+      return
+    fi
+  fi
+  {
+    echo
+    echo "Could not confirm that $1 was built by this project's release workflow. Nothing was changed."
+    echo "If the message above is about the network, try again later. If it says there is no"
+    echo "matching signature, do not run the image, unless you are going back to a release"
+    echo "from before images were signed. To go on without the check, run the same command"
+    echo "with KENDO_SKIP_SIGNATURE_CHECK=1 in front of it."
+  } >&2
+  return 1
+}
+
+# name_image REFERENCE IMAGE: put the image pulled as REFERENCE under the name
+# the stack runs. A pin that is itself a digest, or was not checked, has it.
+name_image() {
+  [ "$1" != "$2" ] || return 0
+  case $2 in *@*) return 0 ;; esac
+  podman tag "$1" "$2"
+}
+
+# Hardened deployment: pull what the installed units pin. Every image is checked
+# before any is pulled, because restarting a unit runs whatever its tag names.
+run_pull() {
+  local images image reference i references=()
+  images=$(sed -n 's/^Image=//p' "$units/kendo-app.container" "$units/kendo-migrate.container" \
+    "$units/kendo-ip-retention.container" | sort -u)
+  [ -n "$images" ] || { echo "No Image= in the units in $units." >&2; exit 1; }
+  mapfile -t images <<<"$images"
+  for image in "${images[@]}"; do
+    reference=$(checked_image "$image") || exit 1
+    references+=("$reference")
+  done
+  for i in "${!images[@]}"; do
+    podman pull "${references[i]}" && name_image "${references[i]}" "${images[i]}" || {
+      echo "Pull failed for ${images[i]}. Do not restart the units until this succeeds." >&2
+      exit 1
+    }
+  done
+  echo "Pulled. Restart the units to run it."
+}
+
 run_upgrade() {
   [ -f .env ] || { echo "No .env here — run ./setup.sh first." >&2; exit 1; }
   # A host set up by an rc keeps its app settings in .env, and the compose file
@@ -515,6 +591,12 @@ run_upgrade() {
     exit 1
   }
   command -v podman-compose >/dev/null || { echo "podman-compose is not installed." >&2; exit 1; }
+
+  # KENDO_IMAGE in the shell wins over .env, as it does for podman-compose.
+  local image reference previous
+  image=${KENDO_IMAGE:-$(env_value .env KENDO_IMAGE)}
+  image=${image:-ghcr.io/booji/kendodojomanagement:0.1}
+  reference=$(checked_image "$image") || exit 1
 
   [ -z "$(backup_setting KENDO_BACKUP_RECIPIENT)" ] ||
     echo "Backups are encrypted: have your backup key ready in case you need to roll back."
@@ -530,12 +612,15 @@ run_upgrade() {
 
   # The digest of what is running now, before a pull moves the tag: restoring
   # the data is only half a rollback, as the new image would migrate it again.
-  local image previous
-  image=$(env_value .env KENDO_IMAGE)
-  image=${image:-ghcr.io/booji/kendodojomanagement:0.1}
   previous=$(podman image inspect --format '{{index .RepoDigests 0}}' "$image" 2>/dev/null || true)
 
-  podman-compose pull || { echo "Pull failed — nothing past the backup was changed." >&2; exit 1; }
+  KENDO_IMAGE=$reference podman-compose pull ||
+    { echo "Pull failed — nothing past the backup was changed." >&2; exit 1; }
+  name_image "$reference" "$image" || {
+    echo "The image that was checked is not the one that was pulled. Does docker-compose.yml" >&2
+    echo "still take its image from KENDO_IMAGE? The running stack was not changed." >&2
+    exit 1
+  }
   # Derived from .env, not installed config: re-deriving picks up a hand edit.
   write_compose_secrets
 
@@ -707,6 +792,7 @@ offer_backup_key() {
 case $action in
   check) run_check; exit ;;
   upgrade) run_upgrade; exit ;;
+  pull) run_pull; exit ;;
   backup-key) run_backup_key; exit ;;
 esac
 
