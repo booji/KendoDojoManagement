@@ -108,6 +108,20 @@ detect_prerequisites() {
     esac
   fi
 
+  # Podman 6 applies storage.conf's paths to every user, where 5 ignored them
+  # for a rootless one. A host whose storage.conf names root's then has every
+  # podman command refused, and the volumes look gone.
+  local podman_error
+  if command -v podman >/dev/null && ! podman_error=$(podman info 2>&1 >/dev/null); then
+    case $podman_error in
+      */var/lib/containers/storage*"permission denied"*|*/run/containers/storage*"permission denied"*) need \
+        "Podman is using root's storage, not this user's. Your data is still in ~/.local/share/containers/storage. Run this as the user that owns the containers, not from an admin account:" \
+        'mkdir -p ~/.config/containers/storage.conf.d && printf '"'"'[storage]\ngraphroot = "%s/.local/share/containers/storage"\nrunroot = "/run/user/%s/containers"\n'"'"' "$HOME" "$(id -u)" > ~/.config/containers/storage.conf.d/10-rootless.conf' ;;
+      *) need "Podman does not work for this user: $(printf '%s\n' "$podman_error" | tail -1)" \
+        "podman info   # as the user that owns the containers, for the whole message" ;;
+    esac
+  fi
+
   # The port forward keeps ports < 1024 privileged: Traefik binds 8080/8443.
   port_start=$(sysctl -n net.ipv4.ip_unprivileged_port_start 2>/dev/null || echo 1024)
   [ -n "$port_forward" ] || [ "$port_start" -le 80 ] 2>/dev/null || need \
@@ -301,7 +315,8 @@ run_check() {
   if [ "$mode" = quadlet ]; then
     names=$(cat "$units"/kendo-*.container "$units"/kendo-*.container.d/*.conf 2>/dev/null |
             sed -n 's/^Secret=\([^,]*\).*/\1/p' | sort -u || true)
-    if [ -n "$names" ] && command -v podman >/dev/null; then
+    # A Podman that does not work is reported with the host prerequisites.
+    if [ -n "$names" ] && podman info >/dev/null 2>&1; then
       for s in $names; do have_secret "$s" || absent+=" $s"; done
       if [ -z "$absent" ]; then ok "Every podman secret the units name exists"
       else fail "podman secret missing:$absent — re-run $rerun, or create it for your own drop-in"; fi

@@ -32,6 +32,8 @@ Volume=%h/kendo/traefik/dynamic:/etc/traefik/dynamic:ro,Z
 # lives on its volume; /tmp is the only scratch space.
 ReadOnly=true
 Tmpfs=/tmp
+# crun 1.31 cannot create a secret's mount point in a read-only root (#664).
+Tmpfs=/run/secrets
 # Every capability dropped but the one that binds 80/443 inside its own
 # namespace; no setuid escalation.
 DropCapability=ALL

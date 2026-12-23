@@ -48,6 +48,8 @@ Environment=SETUP_TOKEN_FILE=/run/secrets/setup_token
 # the only scratch space (Starlette spools uploads there).
 ReadOnly=true
 Tmpfs=/tmp
+# crun 1.31 cannot create a secret's mount point in a read-only root (#664).
+Tmpfs=/run/secrets
 # No capabilities and no setuid escalation: it runs as an unprivileged user
 # and needs none.
 DropCapability=ALL

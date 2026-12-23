@@ -551,6 +551,14 @@ def test_hardened_units_run_with_a_read_only_root(service: str):
 
 
 @pytest.mark.parametrize("service", sorted(HARDENED_UNITS))
+def test_hardened_units_can_mount_a_secret_under_a_read_only_root(service: str):
+    """crun 1.31 cannot create a secret's mount point in a read-only root, so
+    no such container starts without a writable /run/secrets (#664). Traefik
+    too: its DNS-01 drop-in mounts one."""
+    assert "/run/secrets" in _hardened_container(service).get("Tmpfs", [])
+
+
+@pytest.mark.parametrize("service", sorted(HARDENED_UNITS))
 def test_hardened_units_drop_every_capability_and_privilege_escalation(
     service: str,
 ):
