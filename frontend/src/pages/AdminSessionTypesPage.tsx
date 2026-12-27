@@ -8,6 +8,7 @@ import {
 import type { SessionType } from "@/api/sessions"
 import ConfirmDialog from "@/components/ConfirmDialog"
 import { Button } from "@/components/ui/button"
+import { SuccessText } from "@/components/ui/success-text"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -169,9 +170,7 @@ export const SessionTypesSection = () => {
                   </span>
                 )}
                 {status === "saved" && (
-                  <span className="text-sm text-green-600 dark:text-green-400" aria-live="polite">
-                    Saved!
-                  </span>
+                  <SuccessText>Saved!</SuccessText>
                 )}
                 <Button
                   variant="ghost"

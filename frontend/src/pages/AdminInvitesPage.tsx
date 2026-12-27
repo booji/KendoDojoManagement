@@ -4,6 +4,7 @@ import type { InviteListItem, InviteMintResponse, InviteStatus } from "@/api/inv
 import { isApiError } from "@/api/auth"
 import CopyButton from "@/components/CopyButton"
 import { Button } from "@/components/ui/button"
+import { Notice } from "@/components/ui/notice"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
@@ -175,8 +176,8 @@ export const InviteManagementSection = () => {
           )}
 
           {minted !== null && (
-            <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 dark:border-amber-700 dark:bg-amber-950">
-              <p className="text-sm font-medium text-amber-900 dark:text-amber-200">
+            <Notice className="space-y-2">
+              <p className="font-medium">
                 Invite created for {minted.email}. Copy this link now — it will not be
                 shown again.
               </p>
@@ -189,10 +190,10 @@ export const InviteManagementSection = () => {
                 </code>
                 <CopyButton value={minted.link} label="Copy invite link" />
               </div>
-              <p className="text-xs text-amber-800 dark:text-amber-300">
+              <p className="text-xs">
                 Expires {formatDate(minted.expires_at)}
               </p>
-            </div>
+            </Notice>
           )}
         </CardContent>
       </Card>
