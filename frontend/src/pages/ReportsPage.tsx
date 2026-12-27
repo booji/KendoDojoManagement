@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState } from "react"
 import { fetchAttendanceReport, downloadAttendanceCsv } from "@/api/reports"
 import type { AttendanceReport } from "@/api/reports"
-import { isApiError } from "@/api/auth"
+import { errorMessage } from "@/api/client"
 import { formatSessionDate } from "@/lib/date"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -19,6 +19,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DownloadIcon } from "lucide-react"
 import { PageHeader } from "@/components/ui/page-header"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ErrorText } from "@/components/ui/error-text"
 
 // Recharts is big and only Admins open this tab: keep it out of the main bundle.
 const ChartsTab = lazy(() => import("@/components/reports/ChartsTab"))
@@ -44,7 +45,7 @@ const AttendanceSection = () => {
       const data = await fetchAttendanceReport(dateFrom, dateTo)
       setReport(data)
     } catch (err) {
-      setError(isApiError(err) ? err.message : "Failed to generate report")
+      setError(errorMessage(err, "Failed to generate report"))
     } finally {
       setLoading(false)
     }
@@ -55,7 +56,7 @@ const AttendanceSection = () => {
     try {
       await downloadAttendanceCsv(dateFrom, dateTo)
     } catch (err) {
-      setError(isApiError(err) ? err.message : "Failed to download CSV")
+      setError(errorMessage(err, "Failed to download CSV"))
     } finally {
       setDownloading(false)
     }
@@ -107,11 +108,7 @@ const AttendanceSection = () => {
         </Button>
       </div>
 
-      {error !== null && (
-        <p className="text-sm text-destructive" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorText>{error}</ErrorText>
 
       {loading && (
         <div className="space-y-3">

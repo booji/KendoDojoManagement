@@ -4,6 +4,7 @@ import { AuthCard } from "@/components/AuthCard"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
+import { ErrorText } from "@/components/ui/error-text"
 import { performPasskeyLogin } from "@/api/auth"
 import { errorMessage } from "@/api/client"
 import { getBranding } from "@/api/settings"
@@ -110,11 +111,7 @@ const LoginPage = () => {
             autoComplete="email"
           />
         </div>
-        {error !== null && (
-          <p className="text-sm text-destructive" role="alert">
-            {error}
-          </p>
-        )}
+        <ErrorText>{error}</ErrorText>
         <Button type="submit" size="lg" disabled={loading} className="w-full">
           {loading ? "Signing in…" : "Sign in with passkey"}
         </Button>

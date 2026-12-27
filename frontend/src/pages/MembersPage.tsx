@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom"
 import { listMembers, createMember, formatMemberName, MEMBERSHIP_STATUSES } from "@/api/members"
 import type { MemberListItem, MemberResponse, MembershipStatus } from "@/api/members"
 import { downloadMembersCsv } from "@/api/reports"
-import { isApiError } from "@/api/auth"
+import { errorMessage } from "@/api/client"
 import { formatMemberDate, formatShortDate } from "@/lib/date"
 import { RoleBadges, StatusBadge } from "@/components/MemberBadges"
 import { memberFormToRequest } from "@/lib/memberForm"
@@ -38,6 +38,7 @@ import {
 import { DownloadIcon, PlusIcon, SearchIcon } from "lucide-react"
 import { PageHeader } from "@/components/ui/page-header"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ErrorText } from "@/components/ui/error-text"
 
 // ── Add Member modal ──────────────────────────────────────────────────────────
 
@@ -83,7 +84,7 @@ const AddMemberDialog = ({ open, onClose, onCreated }: AddMemberDialogProps) => 
       onCreated(created)
       setForm(defaultFormState())
     } catch (err) {
-      setError(isApiError(err) ? err.message : "Failed to create member")
+      setError(errorMessage(err, "Failed to create member"))
     } finally {
       setSaving(false)
     }
@@ -102,11 +103,7 @@ const AddMemberDialog = ({ open, onClose, onCreated }: AddMemberDialogProps) => 
         <form onSubmit={handleSubmit} id="add-member-form" className="space-y-4 py-2">
           <MemberFields mode="add" form={form} onChange={set} />
 
-          {error !== null && (
-            <p className="text-sm text-destructive" role="alert">
-              {error}
-            </p>
-          )}
+          <ErrorText>{error}</ErrorText>
         </form>
 
         <DialogFooter>
@@ -209,7 +206,7 @@ const MembersPage = () => {
     listMembers(params)
       .then(setMembers)
       .catch((err: unknown) => {
-        setError(isApiError(err) ? err.message : "Failed to load members")
+        setError(errorMessage(err, "Failed to load members"))
       })
   }, [statusFilter, search])
 
@@ -224,7 +221,7 @@ const MembersPage = () => {
     try {
       await downloadMembersCsv()
     } catch (err) {
-      setError(isApiError(err) ? err.message : "Failed to download CSV")
+      setError(errorMessage(err, "Failed to download CSV"))
     } finally {
       setDownloading(false)
     }
@@ -305,11 +302,7 @@ const MembersPage = () => {
       </div>
 
       {/* Error */}
-      {error !== null && (
-        <p className="text-sm text-destructive mb-4" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorText className="mb-4">{error}</ErrorText>
 
       {/* Loading */}
       {members === null && error === null && (
