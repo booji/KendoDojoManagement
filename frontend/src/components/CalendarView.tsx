@@ -15,6 +15,7 @@ import {
   parseISO,
 } from "date-fns"
 import { Button } from "@/components/ui/button"
+import SessionTypeDot from "@/components/SessionTypeDot"
 import { getSessionsForRange, getSessionTypes } from "@/api/sessions"
 import type { SessionInstance, SessionType } from "@/api/sessions"
 import { distinctSessionTypes } from "@/lib/sessionTypes"
@@ -78,11 +79,7 @@ const TypePipRow = ({ types }: { types: SessionType[] }) => {
   return (
     <span className="inline-flex items-center gap-0.5 ml-1" aria-hidden="true">
       {types.map((t) => (
-        <span
-          key={t.id}
-          className="inline-block h-1.5 w-1.5 rounded-full shrink-0"
-          style={{ backgroundColor: t.colour ?? "currentColor" }}
-        />
+        <SessionTypeDot key={t.id} colour={t.colour} size="sm" />
       ))}
     </span>
   )

@@ -19,6 +19,9 @@ Before writing markup in a page, look in `frontend/src/components/ui/` and
 | Nothing to show | `EmptyState` |
 | Status and tags | `Badge` |
 | Copy to clipboard | `CopyButton` |
+| A Member's Membership Status, Coach and First Aider | `StatusBadge`, `RoleBadges` (`MemberBadges.tsx`) |
+| The colour of a Session Type | `SessionTypeDot` |
+| A Markdown text field with a preview | `MarkdownField` |
 | Asking before an action | `ConfirmDialog` |
 | The Add Member and Edit Member fields | `MemberFields` |
 | A boxed warning | `Notice` |
