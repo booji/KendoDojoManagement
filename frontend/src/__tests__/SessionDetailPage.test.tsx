@@ -438,6 +438,20 @@ describe("AC7 — edit form", () => {
     expect(screen.queryByLabelText(/^notes$/i)).not.toBeInTheDocument()
   })
 
+  it("ends the form with Cancel, then Save (#673)", async () => {
+    const user = userEvent.setup()
+    mockFetch({
+      [`/sessions/${SESSION_ID}`]: { status: 200, body: ADMIN_SESSION },
+      [`/auth/me`]: { status: 200, body: { role: "admin", sub: "a1", email: "a@t.com", theme: "system" } },
+    })
+    renderDetailPage()
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }))
+
+    const buttons = screen.getAllByRole("button").map((b) => b.textContent)
+    expect(buttons.slice(-2)).toEqual(["Cancel", "Save"])
+  })
+
   it("submits PUT /sessions/{id} when the edit form is saved", async () => {
     const user = userEvent.setup()
     let putCalled = false
@@ -597,6 +611,36 @@ describe("AC8 — cancel controls", () => {
     expect(calls).toEqual([`DELETE /api/sessions/templates/${TEMPLATE_ID}`])
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Cancel Series" })).not.toBeInTheDocument()
+  })
+})
+
+describe("Cancel confirms (#671)", () => {
+  it.each([
+    ["Cancel Session", "Cancel session"],
+    ["Cancel Series", "Cancel series"],
+  ])("%s sends one request however often it is clicked, and shows a failure in the dialog", async (open, action) => {
+    const user = userEvent.setup()
+    mockAdminServer()
+    const serve = vi.mocked(global.fetch).getMockImplementation()!
+    let writes = 0
+    let respond = () => {}
+    vi.mocked(global.fetch).mockImplementation((input, init) => {
+      if ((init?.method ?? "GET") === "GET") return serve(input, init)
+      writes += 1
+      return new Promise((resolve) => {
+        respond = () => resolve(new Response(JSON.stringify({ detail: "Not now" }), { status: 409 }))
+      })
+    })
+    renderDetailPage()
+
+    await user.click(await screen.findByRole("button", { name: open }))
+    const dialog = await screen.findByRole("dialog")
+    await user.dblClick(within(dialog).getByRole("button", { name: action }))
+
+    expect(writes).toBe(1)
+    expect(within(dialog).getByRole("button", { name: "Cancelling…" })).toBeDisabled()
+    respond()
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Not now")
   })
 })
 

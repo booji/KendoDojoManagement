@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { useParams } from "react-router-dom"
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
@@ -17,6 +17,7 @@ import type { SessionInstance, SessionInstanceUpdate, SessionType, SegmentInput,
 import { getDojoSettings } from "@/api/settings"
 import type { DojoSettings } from "@/api/settings"
 import { errorMessage } from "@/api/client"
+import ConfirmDialog from "@/components/ConfirmDialog"
 import CopyButton from "@/components/CopyButton"
 import SessionTypeDot from "@/components/SessionTypeDot"
 import MarkdownField from "@/components/MarkdownField"
@@ -28,14 +29,6 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent } from "@/components/ui/card"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { ChevronDown, ChevronRight } from "lucide-react"
@@ -333,49 +326,15 @@ const EditForm = ({ session, sessionTypes, onSave, onCancel }: EditFormProps) =>
       {error !== null && (
         <p className="text-sm text-destructive" role="alert">{error}</p>
       )}
-      <div className="flex gap-2">
-        <Button type="submit" disabled={submitting} className="min-h-[44px]">
-          {submitting ? "Saving…" : "Save"}
-        </Button>
+      <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={onCancel} className="min-h-[44px]">
           Cancel
         </Button>
+        <Button type="submit" disabled={submitting} className="min-h-[44px]">
+          {submitting ? "Saving…" : "Save"}
+        </Button>
       </div>
     </form>
-  )
-}
-
-// ── Cancel confirm dialog ─────────────────────────────────────────────────────
-
-type ConfirmCancelDialogProps = {
-  open: boolean
-  title: string
-  description: string
-  actionLabel: string
-  onConfirm: () => void
-  onClose: () => void
-}
-
-/** `Cancel` | `<action>`, Cancel focused so Enter on open never confirms. */
-const ConfirmCancelDialog = ({ open, title, description, actionLabel, onConfirm, onClose }: ConfirmCancelDialogProps) => {
-  const cancelRef = useRef<HTMLButtonElement>(null)
-  return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent initialFocus={cancelRef}>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button ref={cancelRef} variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="destructive" onClick={onConfirm}>
-            {actionLabel}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   )
 }
 
@@ -451,38 +410,19 @@ const SessionDetailPage = () => {
     }
   }
 
-  /** Run a cancel/reinstate call and show the Session as the server now has it. */
-  const changeCancellation = async (action: () => Promise<SessionInstance>, fallback: string) => {
-    if (state.kind !== "loaded") return
+  const handleCancelInstance = async () => {
+    if (!id || state.kind !== "loaded") return
     setCancelError(null)
-    try {
-      const updated = await action()
-      setState({ ...state, session: updated })
-    } catch (err) {
-      setCancelError(errorMessage(err, fallback))
-    } finally {
-      setConfirming(null)
-    }
-  }
-
-  const handleCancelInstance = () => {
-    if (!id) return
-    void changeCancellation(() => cancelSession(id), "Failed to cancel session")
+    setState({ ...state, session: await cancelSession(id) })
   }
 
   const handleCancelSeries = async () => {
     if (!id || state.kind !== "loaded" || state.session.template_id === null) return
     setCancelError(null)
-    try {
-      setTemplate(await deleteTemplate(state.session.template_id))
-    } catch (err) {
-      setCancelError(errorMessage(err, "Failed to cancel series"))
-      return
-    } finally {
-      setConfirming(null)
-    }
+    setTemplate(await deleteTemplate(state.session.template_id))
     // The series cancel answers with the template; refetch to show what it did
-    // to this Session (a past one is left alone). The cancel itself succeeded.
+    // to this Session (a past one is left alone). The cancel itself succeeded,
+    // so a failed refetch must not reach the dialog as a failed cancel.
     try {
       setState({ ...state, session: await getSession(id) })
     } catch {
@@ -490,9 +430,14 @@ const SessionDetailPage = () => {
     }
   }
 
-  const handleReinstate = () => {
-    if (!id) return
-    void changeCancellation(() => reinstateSession(id), "Failed to reinstate session")
+  const handleReinstate = async () => {
+    if (!id || state.kind !== "loaded") return
+    setCancelError(null)
+    try {
+      setState({ ...state, session: await reinstateSession(id) })
+    } catch (err) {
+      setCancelError(errorMessage(err, "Failed to reinstate session"))
+    }
   }
 
   if (state.kind === "loading") {
@@ -702,7 +647,7 @@ const SessionDetailPage = () => {
             {session.cancelled ? (
               <Button
                 variant="outline"
-                onClick={handleReinstate}
+                onClick={() => void handleReinstate()}
                 className="min-h-[44px]"
               >
                 Reinstate Session
@@ -731,20 +676,26 @@ const SessionDetailPage = () => {
             <p className="text-sm text-destructive" role="alert">{cancelError}</p>
           )}
 
-          <ConfirmCancelDialog
+          <ConfirmDialog
             open={confirming === "session"}
             title="Cancel this session?"
             description="Members will no longer see it or be able to check in. You can reinstate it afterwards."
             actionLabel="Cancel session"
+            busyLabel="Cancelling…"
+            errorFallback="Failed to cancel session"
+            destructive
             onConfirm={handleCancelInstance}
             onClose={() => setConfirming(null)}
           />
-          <ConfirmCancelDialog
+          <ConfirmDialog
             open={confirming === "series"}
             title="Cancel this series?"
             description="Every future session in the series is cancelled and no more are scheduled. Each session can be reinstated on its own afterwards."
             actionLabel="Cancel series"
-            onConfirm={() => void handleCancelSeries()}
+            busyLabel="Cancelling…"
+            errorFallback="Failed to cancel series"
+            destructive
+            onConfirm={handleCancelSeries}
             onClose={() => setConfirming(null)}
           />
 

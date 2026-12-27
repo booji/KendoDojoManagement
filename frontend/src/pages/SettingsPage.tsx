@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react"
 import type { ReactNode } from "react"
+import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatMemberName, getMyMember, updateMyMember } from "@/api/members"
 import type { MemberResponse, MyMemberUpdateRequest } from "@/api/members"
@@ -15,6 +15,7 @@ import {
 } from "@/api/recovery"
 import type { RecoveryStatus } from "@/api/recovery"
 import { myFederationMemberships } from "@/api/federations"
+import ConfirmDialog from "@/components/ConfirmDialog"
 import FederationMembershipsCard from "@/components/FederationMembershipsCard"
 import { RoleBadges, StatusBadge } from "@/components/MemberBadges"
 import { useThemeContext } from "@/contexts/ThemeProvider"
@@ -266,26 +267,10 @@ const PasskeyRow = ({ passkey, isOnly, onRename, onDelete }: PasskeyRowProps) =>
 const SignOutEverywhere = () => {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
-  const [working, setWorking] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  // The safe choice takes focus, so Enter on open never signs anyone out.
-  const cancelRef = useRef<HTMLButtonElement>(null)
-
-  const close = () => {
-    setOpen(false)
-    setError(null)
-  }
 
   const handleConfirm = async () => {
-    setError(null)
-    setWorking(true)
-    try {
-      await signOutEverywhere()
-      navigate("/login", { replace: true })
-    } catch (err) {
-      setError(errorMessage(err, "Couldn't sign out everywhere"))
-      setWorking(false)
-    }
+    await signOutEverywhere()
+    navigate("/login", { replace: true })
   }
 
   return (
@@ -298,34 +283,17 @@ const SignOutEverywhere = () => {
         Sign out everywhere
       </Button>
 
-      <Dialog open={open} onOpenChange={(o) => { if (!o) close() }}>
-        <DialogContent initialFocus={cancelRef}>
-          <DialogHeader>
-            <DialogTitle>Sign out everywhere?</DialogTitle>
-            <DialogDescription>
-              Every device signed in to your account, this one included, will need a
-              passkey to sign in again.
-            </DialogDescription>
-          </DialogHeader>
-          {error !== null && (
-            <p className="text-sm text-destructive" role="alert">
-              {error}
-            </p>
-          )}
-          <DialogFooter>
-            <Button ref={cancelRef} variant="outline" onClick={close} disabled={working}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => void handleConfirm()}
-              disabled={working}
-            >
-              {working ? "Signing out…" : "Sign out everywhere"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Sign out everywhere?"
+        description="Every device signed in to your account, this one included, will need a passkey to sign in again."
+        actionLabel="Sign out everywhere"
+        busyLabel="Signing out…"
+        errorFallback="Couldn't sign out everywhere"
+        destructive
+        onConfirm={handleConfirm}
+      />
     </div>
   )
 }
