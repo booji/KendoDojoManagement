@@ -19,6 +19,7 @@ Before writing markup in a page, look in `frontend/src/components/ui/` and
 | Nothing to show | `EmptyState` |
 | Status and tags | `Badge` |
 | Copy to clipboard | `CopyButton` |
+| The Add Member and Edit Member fields | `MemberFields` |
 
 A raw element is fine where the shared one does not fit, such as a calendar
 cell or the visually hidden table behind a chart.

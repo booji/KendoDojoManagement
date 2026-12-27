@@ -6,18 +6,21 @@ import {
   updateMember,
   eraseMember,
   formatMemberName,
-  MEMBERSHIP_STATUSES,
 } from "@/api/members"
-import type { MemberResponse, MembershipStatus, UpdateMemberRequest } from "@/api/members"
+import type { MemberResponse, MembershipStatus } from "@/api/members"
 import { getMe, isApiError } from "@/api/auth"
 import type { AccountClaims } from "@/api/auth"
 import { setMemberGrade, proposeGrade, getGradeHistory, getCurrentGrade, approveGrade, rejectGrade, ASSIGNABLE_GRADES } from "@/api/grades"
 import type { GradeHistoryEntry } from "@/api/grades"
 import { formatMemberDate } from "@/lib/date"
+import { memberFormToRequest } from "@/lib/memberForm"
+import type { MemberFormState } from "@/lib/memberForm"
 import { memberFederationMemberships } from "@/api/federations"
 import CopyButton from "@/components/CopyButton"
 import AttendanceHistoryCard from "@/components/AttendanceHistoryCard"
 import FederationMembershipsCard from "@/components/FederationMembershipsCard"
+import MemberFields from "@/components/MemberFields"
+import type { MemberFieldsProps } from "@/components/MemberFields"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -83,21 +86,7 @@ const Field = ({ label, value }: { label: string; value: string | null | boolean
 
 // ── Edit form ─────────────────────────────────────────────────────────────────
 
-type EditFormState = {
-  email: string
-  first_name: string
-  surname: string
-  display_name: string
-  dob: string
-  join_date: string
-  membership_status: MembershipStatus
-  is_coach: boolean
-  is_first_aider: boolean
-  emergency_contact_name: string
-  emergency_contact_phone: string
-}
-
-const memberToForm = (m: MemberResponse): EditFormState => ({
+const memberToForm = (m: MemberResponse): MemberFormState => ({
   email: m.email,
   first_name: m.first_name,
   surname: m.surname,
@@ -112,152 +101,17 @@ const memberToForm = (m: MemberResponse): EditFormState => ({
 })
 
 type EditFormProps = {
-  form: EditFormState
+  form: MemberFormState
   saving: boolean
   error: string | null
   onSubmit: (e: React.FormEvent) => void
-  onChange: <K extends keyof EditFormState>(key: K, value: EditFormState[K]) => void
+  onChange: MemberFieldsProps["onChange"]
   onCancel: () => void
 }
 
 const EditForm = ({ form, saving, error, onSubmit, onChange, onCancel }: EditFormProps) => (
   <form onSubmit={onSubmit} className="space-y-4" aria-label="Edit member form">
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <div className="space-y-1">
-        <Label htmlFor="edit_first_name">First name *</Label>
-        <Input
-          id="edit_first_name"
-          value={form.first_name}
-          onChange={(e) => onChange("first_name", e.target.value)}
-          required
-          aria-required="true"
-        />
-      </div>
-
-      <div className="space-y-1">
-        <Label htmlFor="edit_surname">Surname *</Label>
-        <Input
-          id="edit_surname"
-          value={form.surname}
-          onChange={(e) => onChange("surname", e.target.value)}
-          required
-          aria-required="true"
-        />
-      </div>
-
-      <div className="space-y-1 sm:col-span-2">
-        <Label htmlFor="edit_display_name">Display name</Label>
-        <Input
-          id="edit_display_name"
-          value={form.display_name}
-          onChange={(e) => onChange("display_name", e.target.value)}
-          placeholder="Optional — overrides first name + surname in lists"
-        />
-      </div>
-
-      <div className="space-y-1">
-        <Label htmlFor="edit_email">Email *</Label>
-        <Input
-          id="edit_email"
-          type="email"
-          value={form.email}
-          onChange={(e) => onChange("email", e.target.value)}
-          required
-          aria-required="true"
-          aria-describedby="edit_email_help"
-        />
-        <p id="edit_email_help" className="text-xs text-muted-foreground">
-          Also the address this member signs in with, if they have an account.
-          Changing it changes their sign-in.
-        </p>
-      </div>
-
-      <div className="space-y-1">
-        <Label htmlFor="edit_dob">Date of birth</Label>
-        <Input
-          id="edit_dob"
-          type="date"
-          value={form.dob}
-          onChange={(e) => onChange("dob", e.target.value)}
-          placeholder="Leave blank to keep unchanged"
-        />
-      </div>
-
-      <div className="space-y-1">
-        <Label htmlFor="edit_join_date">Join date *</Label>
-        <Input
-          id="edit_join_date"
-          type="date"
-          value={form.join_date}
-          onChange={(e) => onChange("join_date", e.target.value)}
-          required
-          aria-required="true"
-        />
-      </div>
-
-      <div className="space-y-1">
-        <Label htmlFor="edit_status_trigger">Status</Label>
-        <Select
-          value={form.membership_status}
-          onValueChange={(v) => onChange("membership_status", v as MembershipStatus)}
-        >
-          <SelectTrigger id="edit_status_trigger" className="w-full" aria-label="Membership status">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {MEMBERSHIP_STATUSES.map(({ value, label }) => (
-              <SelectItem key={value} value={value}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div className="space-y-1">
-        <Label htmlFor="edit_ec_name">Emergency contact name</Label>
-        <Input
-          id="edit_ec_name"
-          value={form.emergency_contact_name}
-          onChange={(e) => onChange("emergency_contact_name", e.target.value)}
-          placeholder="Optional"
-        />
-      </div>
-
-      <div className="space-y-1">
-        <Label htmlFor="edit_ec_phone">Emergency contact phone</Label>
-        <Input
-          id="edit_ec_phone"
-          type="tel"
-          value={form.emergency_contact_phone}
-          onChange={(e) => onChange("emergency_contact_phone", e.target.value)}
-          placeholder="Optional"
-        />
-      </div>
-    </div>
-
-    <div className="flex flex-col gap-2">
-      <label className="flex items-center gap-2 text-sm cursor-pointer">
-        <input
-          type="checkbox"
-          className="rounded"
-          checked={form.is_coach}
-          onChange={(e) => onChange("is_coach", e.target.checked)}
-          aria-label="Is coach"
-        />
-        Coach
-      </label>
-      <label className="flex items-center gap-2 text-sm cursor-pointer">
-        <input
-          type="checkbox"
-          className="rounded"
-          checked={form.is_first_aider}
-          onChange={(e) => onChange("is_first_aider", e.target.checked)}
-          aria-label="Is first aider"
-        />
-        First Aider
-      </label>
-    </div>
+    <MemberFields mode="edit" form={form} onChange={onChange} />
 
     {error !== null && (
       <p className="text-sm text-destructive" role="alert">
@@ -762,7 +616,7 @@ const MemberDetailPage = () => {
   const [loadError, setLoadError] = useState<string | null>(null)
 
   const [editing, setEditing] = useState(false)
-  const [form, setForm] = useState<EditFormState | null>(null)
+  const [form, setForm] = useState<MemberFormState | null>(null)
   const [editError, setEditError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -809,7 +663,7 @@ const MemberDetailPage = () => {
     setEditError(null)
   }
 
-  const handleFormChange = <K extends keyof EditFormState>(key: K, value: EditFormState[K]) => {
+  const handleFormChange = <K extends keyof MemberFormState>(key: K, value: MemberFormState[K]) => {
     setForm((prev) => (prev !== null ? { ...prev, [key]: value } : prev))
   }
 
@@ -819,20 +673,7 @@ const MemberDetailPage = () => {
     setEditError(null)
     setSaving(true)
     try {
-      const payload: UpdateMemberRequest = {
-        email: form.email,
-        first_name: form.first_name,
-        surname: form.surname,
-        display_name: form.display_name || null,
-        join_date: form.join_date,
-        membership_status: form.membership_status,
-        is_coach: form.is_coach,
-        is_first_aider: form.is_first_aider,
-        emergency_contact_name: form.emergency_contact_name || null,
-        emergency_contact_phone: form.emergency_contact_phone || null,
-        ...(form.dob ? { dob: form.dob } : {}),
-      }
-      const updated = await updateMember(id, payload)
+      const updated = await updateMember(id, memberFormToRequest(form))
       setMember(updated)
       setEditing(false)
       setForm(null)
