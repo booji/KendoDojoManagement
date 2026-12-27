@@ -19,6 +19,7 @@ import CopyButton from "@/components/CopyButton"
 import AttendanceHistoryCard from "@/components/AttendanceHistoryCard"
 import FederationMembershipsCard from "@/components/FederationMembershipsCard"
 import { Button } from "@/components/ui/button"
+import { Notice } from "@/components/ui/notice"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -489,22 +490,26 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
                           </span>
                           {isAdmin && entry.status === "pending" && (
                             <span className="flex gap-1 ml-auto">
-                              <button
-                                onClick={() => void handleApprove(entry.id)}
-                                disabled={actionInProgress === entry.id}
-                                aria-label={`Approve ${entry.display_name}`}
-                                className="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium bg-green-100 text-green-800 border border-green-200 hover:bg-green-200 disabled:opacity-50 dark:bg-green-900/30 dark:text-green-300"
-                              >
-                                Approve
-                              </button>
-                              <button
+                              <Button
+                                variant="outline"
+                                size="xs"
+                                className="text-destructive"
                                 onClick={() => void handleReject(entry.id)}
                                 disabled={actionInProgress === entry.id}
                                 aria-label={`Reject ${entry.display_name}`}
-                                className="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium bg-red-100 text-red-800 border border-red-200 hover:bg-red-200 disabled:opacity-50 dark:bg-red-900/30 dark:text-red-300"
                               >
                                 Reject
-                              </button>
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="xs"
+                                className="text-success"
+                                onClick={() => void handleApprove(entry.id)}
+                                disabled={actionInProgress === entry.id}
+                                aria-label={`Approve ${entry.display_name}`}
+                              >
+                                Approve
+                              </Button>
                             </span>
                           )}
                         </li>
@@ -737,9 +742,9 @@ const RecoveryTokenCard = ({ memberId, memberName }: RecoveryTokenCardProps) => 
                 className="w-full sm:w-auto"
               />
             )}
-            <p className="text-xs text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-md px-3 py-2" role="note">
+            <Notice role="note">
               Warning: This token will not be shown again. Store it securely and share it with the member in person.
-            </p>
+            </Notice>
           </div>
           <DialogFooter>
             <Button onClick={handleTokenClose} aria-label="Close">Close</Button>

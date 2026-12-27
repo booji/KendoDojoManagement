@@ -8,6 +8,7 @@ import {
   CardContent,
 } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { SuccessText } from "@/components/ui/success-text"
 import { performInviteRedemption } from "@/api/invites"
 
 // Deliberately coarse-grained: the server makes unknown / expired / revoked /
@@ -65,9 +66,7 @@ const InviteLandingPage = () => {
         <CardContent className="flex flex-col gap-4">
           {pageState.status === "success" && (
             <>
-              <p className="text-sm text-green-700 dark:text-green-400" role="status">
-                Passkey registered successfully.
-              </p>
+              <SuccessText>Passkey registered successfully.</SuccessText>
               <Button size="lg" className="w-full" onClick={handleContinue}>
                 Go to login
               </Button>

@@ -8,6 +8,8 @@ import {
   CardContent,
 } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { Notice } from "@/components/ui/notice"
+import { SuccessText } from "@/components/ui/success-text"
 import { performPasskeyAdd } from "@/api/auth"
 import { errorMessage } from "@/api/client"
 import { isRecoverySession, clearRecoveryToken, getRecoveryToken } from "@/lib/recoverySession"
@@ -75,14 +77,10 @@ const PasskeyRegisterPage = () => {
     <div className="flex min-h-screen items-center justify-center px-4 py-8">
       <div className="w-full max-w-sm flex flex-col gap-4">
         {/* Recovery session banner — always shown on this page */}
-        <div
-          data-testid="recovery-session-banner"
-          className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
-          role="alert"
-        >
+        <Notice data-testid="recovery-session-banner" role="alert">
           You&apos;re using a recovery session &mdash; please register your passkey to restore full
           access.
-        </div>
+        </Notice>
 
         <Card>
           <CardHeader>
@@ -95,9 +93,7 @@ const PasskeyRegisterPage = () => {
           <CardContent className="flex flex-col gap-4">
             {pageState.status === "success" ? (
               <>
-                <p className="text-sm text-green-700 dark:text-green-400" role="status">
-                  Passkey registered successfully.
-                </p>
+                <SuccessText>Passkey registered successfully.</SuccessText>
 
                 {/* Stale passkey recommendation — shown after successful registration via recovery */}
                 <div

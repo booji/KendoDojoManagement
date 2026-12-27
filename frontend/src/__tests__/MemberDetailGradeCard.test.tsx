@@ -113,3 +113,30 @@ describe("current Grade", () => {
     await waitFor(() => expect(screen.queryByText("Mukyū")).not.toBeInTheDocument())
   })
 })
+
+describe("pending Promotion actions", () => {
+  it("puts the destructive action before the primary one", async () => {
+    serve({
+      ...baseRoutes,
+      [`/api/members/${MEMBER_ID}/grades`]: () =>
+        json([
+          {
+            id: "e1",
+            member_id: MEMBER_ID,
+            grade: "SHODAN",
+            display_name: "Shodan (1-dan)",
+            promoted_at: "2025-01-01T10:00:00+00:00",
+            assigned_by: null,
+            status: "pending",
+          },
+        ]),
+      [`/api/members/${MEMBER_ID}/grades/current`]: () => json({ detail: "None" }, 404),
+    })
+
+    renderPage()
+    await userEvent.click(await screen.findByRole("button", { name: /show grade history/i }))
+
+    const actions = screen.getAllByRole("button", { name: /^(Approve|Reject) Shodan/ })
+    expect(actions.map((b) => b.textContent)).toEqual(["Reject", "Approve"])
+  })
+})
