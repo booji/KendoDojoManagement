@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { getMyMember, putMyMember } from "@/api/accounts"
+import { errorMessage } from "@/api/client"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { ErrorText } from "@/components/ui/error-text"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { PageHeader } from "@/components/ui/page-header"
@@ -74,7 +76,7 @@ const OnboardingPage = () => {
       })
       navigate("/", { replace: true })
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save profile")
+      setError(errorMessage(err, "Failed to save profile"))
     } finally {
       setSaving(false)
     }
@@ -175,11 +177,7 @@ const OnboardingPage = () => {
                 </div>
               </div>
 
-              {error !== null && (
-                <p className="text-sm text-destructive" role="alert">
-                  {error}
-                </p>
-              )}
+              <ErrorText>{error}</ErrorText>
 
               <Button
                 type="submit"

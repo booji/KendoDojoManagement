@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { ErrorText } from "@/components/ui/error-text"
 import {
   closeDevicePasskeyOffer,
   dismissDevicePasskeyOffer,
@@ -52,11 +53,7 @@ const DevicePasskeyPrompt = ({ onClose }: { onClose: () => void }) => {
             Add a passkey on this device so you don&apos;t need your phone next time.
           </DialogDescription>
         </DialogHeader>
-        {error !== null && (
-          <p className="text-sm text-destructive" role="alert">
-            {error}
-          </p>
-        )}
+        <ErrorText>{error}</ErrorText>
         <DialogFooter>
           <Button variant="outline" onClick={dismiss} disabled={adding}>
             Not now

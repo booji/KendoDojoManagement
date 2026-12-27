@@ -10,6 +10,7 @@ import CopyButton from "@/components/CopyButton"
 import MarkdownField from "@/components/MarkdownField"
 import SegmentEditor from "@/components/SegmentEditor"
 import { getMe } from "@/api/auth"
+import { errorMessage } from "@/api/client"
 import {
   Dialog,
   DialogContent,
@@ -38,6 +39,7 @@ import { CalendarIcon } from "lucide-react"
 import SessionCardList from "@/components/SessionCardList"
 import CalendarView from "@/components/CalendarView"
 import SessionsTable from "@/components/SessionsTable"
+import { ErrorText } from "@/components/ui/error-text"
 import { PageHeader } from "@/components/ui/page-header"
 import { useDojoSettings } from "@/contexts/DojoSettingsProvider"
 import { calendarFeedUrl } from "@/lib/calendarFeed"
@@ -186,11 +188,7 @@ const CreateSessionDialog = ({ sessionTypes, onCreated, onRefresh }: CreateDialo
         setOpen(false)
         reset()
       } catch (err) {
-        const message =
-          typeof err === "object" && err !== null && "message" in err
-            ? String((err as { message: unknown }).message)
-            : "Failed to create session"
-        setFormError(message)
+        setFormError(errorMessage(err, "Failed to create session"))
       } finally {
         setSubmitting(false)
       }
@@ -224,11 +222,7 @@ const CreateSessionDialog = ({ sessionTypes, onCreated, onRefresh }: CreateDialo
         setOpen(false)
         reset()
       } catch (err) {
-        const message =
-          typeof err === "object" && err !== null && "message" in err
-            ? String((err as { message: unknown }).message)
-            : "Failed to create session template"
-        setFormError(message)
+        setFormError(errorMessage(err, "Failed to create session template"))
       } finally {
         setSubmitting(false)
       }
@@ -379,9 +373,7 @@ const CreateSessionDialog = ({ sessionTypes, onCreated, onRefresh }: CreateDialo
             placeholder="Internal notes for coaches…"
           />
 
-          {formError !== null && (
-            <p className="text-sm text-destructive" role="alert">{formError}</p>
-          )}
+          <ErrorText>{formError}</ErrorText>
 
           <Button type="submit" className="w-full min-h-[44px]" disabled={submitting}>
             {submitting ? "Creating…" : "Create Session"}
@@ -480,7 +472,7 @@ const SessionsPage = () => {
   if (error !== null) {
     return (
       <div className="flex min-h-screen items-center justify-center px-4">
-        <p className="text-sm text-destructive">{error}</p>
+        <ErrorText>{error}</ErrorText>
       </div>
     )
   }

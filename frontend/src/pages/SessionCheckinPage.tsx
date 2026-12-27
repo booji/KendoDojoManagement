@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react"
 import { useParams, useNavigate } from "react-router-dom"
 import { checkIn } from "@/api/attendance"
+import { errorMessage } from "@/api/client"
 import { Button } from "@/components/ui/button"
+import { ErrorText } from "@/components/ui/error-text"
 
 type PageState =
   | { kind: "loading" }
@@ -59,10 +61,7 @@ const SessionCheckinPage = () => {
           typeof err === "object" && err !== null && "status" in err
             ? (err as { status: number }).status
             : 0
-        const message =
-          typeof err === "object" && err !== null && "message" in err
-            ? String((err as { message: unknown }).message)
-            : ""
+        const message = errorMessage(err, "")
 
         const reason =
           typeof err === "object" && err !== null && "reason" in err
@@ -213,7 +212,7 @@ const SessionCheckinPage = () => {
         <>
           <div className="space-y-2">
             <h1 className="text-2xl font-semibold">Error</h1>
-            <p className="text-muted-foreground">{state.message}</p>
+            <ErrorText>{state.message}</ErrorText>
           </div>
           <Button
             size="lg"

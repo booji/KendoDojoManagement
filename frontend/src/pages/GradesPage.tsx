@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { ErrorText } from "@/components/ui/error-text"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   Table,
@@ -16,6 +17,7 @@ import {
   approveGrade,
   rejectGrade,
 } from "@/api/grades"
+import { errorMessage } from "@/api/client"
 import { formatMemberDate } from "@/lib/date"
 import { Section } from "@/components/ui/section"
 
@@ -50,14 +52,7 @@ const GradesPage = () => {
         setError(null)
       })
       .catch((err: unknown) => {
-        const msg =
-          err !== null &&
-          typeof err === "object" &&
-          "message" in err &&
-          typeof (err as { message: unknown }).message === "string"
-            ? (err as { message: string }).message
-            : "Failed to load pending submissions"
-        setError(msg)
+        setError(errorMessage(err, "Failed to load pending submissions"))
       })
       .finally(() => setLoading(false))
   }, [])
@@ -78,13 +73,7 @@ const GradesPage = () => {
     approveGrade(entry.member_id, entry.id)
       .then(() => removeEntry(entry.id))
       .catch((err: unknown) => {
-        const msg =
-          err !== null &&
-          typeof err === "object" &&
-          "message" in err &&
-          typeof (err as { message: unknown }).message === "string"
-            ? (err as { message: string }).message
-            : "Failed to approve"
+        const msg = errorMessage(err, "Failed to approve")
         setActionErrors((prev) => ({ ...prev, [entry.id]: msg }))
       })
       .finally(() => setBusy((prev) => ({ ...prev, [entry.id]: false })))
@@ -96,13 +85,7 @@ const GradesPage = () => {
     rejectGrade(entry.member_id, entry.id)
       .then(() => removeEntry(entry.id))
       .catch((err: unknown) => {
-        const msg =
-          err !== null &&
-          typeof err === "object" &&
-          "message" in err &&
-          typeof (err as { message: unknown }).message === "string"
-            ? (err as { message: string }).message
-            : "Failed to reject"
+        const msg = errorMessage(err, "Failed to reject")
         setActionErrors((prev) => ({ ...prev, [entry.id]: msg }))
       })
       .finally(() => setBusy((prev) => ({ ...prev, [entry.id]: false })))
@@ -119,9 +102,7 @@ const GradesPage = () => {
           {loading && <TableSkeleton />}
 
           {!loading && error !== null && (
-            <p className="text-sm text-destructive" role="alert">
-              {error}
-            </p>
+            <ErrorText>{error}</ErrorText>
           )}
 
           {!loading && error === null && entries.length === 0 && (
@@ -166,11 +147,7 @@ const GradesPage = () => {
                               Approve
                             </Button>
                           </div>
-                          {actionErrors[entry.id] !== undefined && (
-                            <p className="text-xs text-destructive" role="alert">
-                              {actionErrors[entry.id]}
-                            </p>
-                          )}
+                          <ErrorText size="sm">{actionErrors[entry.id]}</ErrorText>
                         </div>
                       </TableCell>
                     </TableRow>

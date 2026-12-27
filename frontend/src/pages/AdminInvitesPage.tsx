@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { issueInvite, listInvites, revokeInvite } from "@/api/invites"
 import type { InviteListItem, InviteMintResponse, InviteStatus } from "@/api/invites"
-import { isApiError } from "@/api/auth"
+import { errorMessage } from "@/api/client"
 import CopyButton from "@/components/CopyButton"
 import { Button } from "@/components/ui/button"
 import { Notice } from "@/components/ui/notice"
@@ -12,6 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Section } from "@/components/ui/section"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ErrorText } from "@/components/ui/error-text"
 import {
   Table,
   TableBody,
@@ -63,7 +64,7 @@ export const InviteManagementSection = () => {
     listInvites()
       .then((data) => setInvites(data))
       .catch((err: unknown) => {
-        setLoadError(isApiError(err) ? err.message : "Failed to load invites")
+        setLoadError(errorMessage(err, "Failed to load invites"))
       })
   }, [])
 
@@ -87,7 +88,7 @@ export const InviteManagementSection = () => {
       setSurname("")
       loadInvites()
     } catch (err) {
-      setIssueError(isApiError(err) ? err.message : "Failed to issue invite")
+      setIssueError(errorMessage(err, "Failed to issue invite"))
     } finally {
       setIssuing(false)
     }
@@ -104,7 +105,7 @@ export const InviteManagementSection = () => {
           : prev
       )
     } catch (err) {
-      setRevokeError(isApiError(err) ? err.message : "Failed to revoke invite")
+      setRevokeError(errorMessage(err, "Failed to revoke invite"))
     } finally {
       setRevokingId(null)
     }
@@ -169,11 +170,7 @@ export const InviteManagementSection = () => {
               {issuing ? "Issuing…" : "Issue invite"}
             </Button>
           </form>
-          {issueError !== null && (
-            <p className="text-sm text-destructive" role="alert">
-              {issueError}
-            </p>
-          )}
+          <ErrorText>{issueError}</ErrorText>
 
           {minted !== null && (
             <Notice className="space-y-2">
@@ -203,22 +200,14 @@ export const InviteManagementSection = () => {
           <CardTitle>Invites</CardTitle>
         </CardHeader>
         <CardContent>
-          {revokeError !== null && (
-            <p className="text-sm text-destructive mb-3" role="alert">
-              {revokeError}
-            </p>
-          )}
+          <ErrorText className="mb-3">{revokeError}</ErrorText>
           {invites === null && loadError === null && (
             <div className="space-y-2">
               <Skeleton className="h-9 w-full" />
               <Skeleton className="h-9 w-full" />
             </div>
           )}
-          {loadError !== null && (
-            <p className="text-sm text-destructive" role="alert">
-              {loadError}
-            </p>
-          )}
+          <ErrorText>{loadError}</ErrorText>
           {invites !== null && invites.length === 0 && (
             <EmptyState message="No invites issued yet." />
           )}

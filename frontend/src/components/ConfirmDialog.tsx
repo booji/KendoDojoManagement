@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { ErrorText } from "@/components/ui/error-text"
 
 type ConfirmDialogProps = {
   open: boolean
@@ -75,9 +76,7 @@ const ConfirmDialog = ({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        {error !== null && (
-          <p className="text-sm text-destructive" role="alert">{error}</p>
-        )}
+        <ErrorText>{error}</ErrorText>
         <DialogFooter>
           <Button ref={cancelRef} variant="outline" onClick={close} disabled={busy}>
             Cancel
