@@ -34,10 +34,12 @@ const CheckInButton = ({ sessionId, compact = false }: CheckInButtonProps) => {
     return (
       <div
         className={cn(
-          "text-sm font-medium text-success",
-          // No tinted fill: success text on one drops below AA in light mode.
-          !compact &&
-            "flex items-center justify-center w-full min-h-[48px] rounded-md border border-success",
+          // Foreground text: `success` on its own tint is about 4:1 in the light
+          // theme, below WCAG AA. Same pattern as `Notice`.
+          "rounded-md border border-success/50 bg-success/10 text-sm font-medium text-foreground",
+          compact
+            ? "w-fit px-2.5 py-0.5"
+            : "flex items-center justify-center w-full min-h-[48px]",
         )}
         role="status"
         aria-live="polite"
