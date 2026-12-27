@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
+import SessionTypeDot from "@/components/SessionTypeDot"
 import type { SessionInstance, SessionType } from "@/api/sessions"
 import CheckInButton from "@/components/CheckInButton"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -103,11 +104,7 @@ const SessionsTable = ({ sessions, typeMap, isAdmin }: SessionsTableProps) => {
                 <div className="flex items-center gap-2">
                   {distinctSessionTypes(session.segments, typeMap).map((t) => (
                     <span key={t.id} className="inline-flex items-center gap-1 text-xs">
-                      <span
-                        className="h-2 w-2 rounded-full shrink-0"
-                        style={{ backgroundColor: t.colour ?? "var(--muted-foreground)" }}
-                        aria-hidden="true"
-                      />
+                      <SessionTypeDot colour={t.colour} />
                       {t.name}
                     </span>
                   ))}
