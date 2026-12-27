@@ -1,12 +1,6 @@
 import { useState, useEffect } from "react"
 import { useNavigate } from "react-router-dom"
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-} from "@/components/ui/card"
+import { AuthCard } from "@/components/AuthCard"
 import { Button } from "@/components/ui/button"
 import { Notice } from "@/components/ui/notice"
 import { SuccessText } from "@/components/ui/success-text"
@@ -74,64 +68,60 @@ const PasskeyRegisterPage = () => {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-8">
-      <div className="w-full max-w-sm flex flex-col gap-4">
-        {/* Recovery session banner — always shown on this page */}
+    <AuthCard
+      title="Register your passkey"
+      description={
+        <>
+          Create a passkey for <strong>{email}</strong> to restore secure access to your
+          account.
+        </>
+      }
+      above={
+        /* Recovery session banner — always shown on this page */
         <Notice data-testid="recovery-session-banner" role="alert">
           You&apos;re using a recovery session &mdash; please register your passkey to restore full
           access.
         </Notice>
+      }
+    >
+      {pageState.status === "success" ? (
+        <>
+          <SuccessText>Passkey registered successfully.</SuccessText>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Register your passkey</CardTitle>
-            <CardDescription>
-              Create a passkey for <strong>{email}</strong> to restore secure access to your
-              account.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            {pageState.status === "success" ? (
-              <>
-                <SuccessText>Passkey registered successfully.</SuccessText>
+          {/* Stale passkey recommendation — shown after successful registration via recovery */}
+          <div
+            data-testid="stale-passkey-recommendation"
+            className="rounded-lg border border-border bg-muted px-4 py-3 text-sm text-muted-foreground"
+            role="note"
+          >
+            You may have stale passkeys from before. Consider reviewing your passkeys and
+            removing any you no longer need.
+          </div>
 
-                {/* Stale passkey recommendation — shown after successful registration via recovery */}
-                <div
-                  data-testid="stale-passkey-recommendation"
-                  className="rounded-lg border border-border bg-muted px-4 py-3 text-sm text-muted-foreground"
-                  role="note"
-                >
-                  You may have stale passkeys from before. Consider reviewing your passkeys and
-                  removing any you no longer need.
-                </div>
-
-                <Button size="lg" className="w-full" onClick={handleContinue}>
-                  Go to dashboard
-                </Button>
-              </>
-            ) : (
-              <>
-                {pageState.status === "error" && (
-                  <p className="text-sm text-destructive" role="alert">
-                    {pageState.message}
-                  </p>
-                )}
-                <Button
-                  size="lg"
-                  className="w-full"
-                  disabled={pageState.status === "registering"}
-                  onClick={() => void handleRegister()}
-                >
-                  {pageState.status === "registering"
-                    ? "Registering…"
-                    : "Register passkey"}
-                </Button>
-              </>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-    </div>
+          <Button size="lg" className="w-full" onClick={handleContinue}>
+            Go to dashboard
+          </Button>
+        </>
+      ) : (
+        <>
+          {pageState.status === "error" && (
+            <p className="text-sm text-destructive" role="alert">
+              {pageState.message}
+            </p>
+          )}
+          <Button
+            size="lg"
+            className="w-full"
+            disabled={pageState.status === "registering"}
+            onClick={() => void handleRegister()}
+          >
+            {pageState.status === "registering"
+              ? "Registering…"
+              : "Register passkey"}
+          </Button>
+        </>
+      )}
+    </AuthCard>
   )
 }
 

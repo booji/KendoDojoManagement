@@ -358,6 +358,13 @@ describe("issue #211 — whole-row click", () => {
     expect(screen.queryByTestId("session-detail-page")).not.toBeInTheDocument()
   })
 
+  it("sits in the frame every visible table shares", () => {
+    renderTable()
+
+    const table = screen.getByRole("table", { name: "Sessions" })
+    expect(table.closest('[data-slot="table-container"]')).not.toBeNull()
+  })
+
   it("exposes a focusable row link with an accessible name containing the date and title", () => {
     renderTable({ sessions: [upcomingSession] })
 

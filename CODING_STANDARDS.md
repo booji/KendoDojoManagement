@@ -14,6 +14,7 @@ Before writing markup in a page, look in `frontend/src/components/ui/` and
 | For | Use |
 |---|---|
 | Buttons, inputs, checkboxes, visible tables | `Button`, `Input`, `Checkbox`, `Table`, not the raw element |
+| The whole of a signed-out page | `AuthCard` |
 | Page title and its actions | `PageHeader` |
 | A headed block within a page | `Section` |
 | Nothing to show | `EmptyState` |
