@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
 
 import MembersPage from "@/pages/MembersPage"
 
@@ -74,6 +74,50 @@ describe("MembersPage current Grade", () => {
       "Shodan (1-dan)",
     )
     expect(within(cards).getByRole("button", { name: "View Ai Tanaka" })).toHaveTextContent("—")
+  })
+})
+
+describe("MembersPage table", () => {
+  it("sits in the frame every visible table shares", async () => {
+    stubFetch()
+    renderPage()
+
+    const table = await screen.findByRole("table", { name: "Members list" })
+    expect(table.closest('[data-slot="table-container"]')).not.toBeNull()
+  })
+
+  it.each(["{Enter}", " "])("opens the Member of the focused row on %j", async (key) => {
+    stubFetch()
+    render(
+      <MemoryRouter initialEntries={["/members"]}>
+        <Routes>
+          <Route path="/members" element={<MembersPage />} />
+          <Route path="/members/m-1" element={<p>Kenji's page</p>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    const row = await screen.findByRole("row", { name: "View Kenji Tanaka" })
+    row.focus()
+    expect(row).toHaveFocus()
+    await userEvent.keyboard(key)
+
+    expect(screen.getByText("Kenji's page")).toBeInTheDocument()
+  })
+})
+
+describe("MembersPage status selects", () => {
+  it("show the label of the chosen status, not its stored value", async () => {
+    stubFetch()
+    renderPage()
+
+    expect(screen.getByRole("combobox", { name: "Filter by status" })).toHaveTextContent(
+      "All statuses",
+    )
+    await userEvent.click(screen.getByRole("button", { name: "Add member" }))
+    expect(
+      await screen.findByRole("combobox", { name: "Membership status" }),
+    ).toHaveTextContent("Active")
   })
 })
 

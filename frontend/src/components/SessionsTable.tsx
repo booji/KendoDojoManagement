@@ -4,6 +4,14 @@ import SessionTypeDot from "@/components/SessionTypeDot"
 import type { SessionInstance, SessionType } from "@/api/sessions"
 import CheckInButton from "@/components/CheckInButton"
 import { Checkbox } from "@/components/ui/checkbox"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import { formatSessionDate } from "@/lib/date"
 import { distinctSessionTypes } from "@/lib/sessionTypes"
 
@@ -49,48 +57,30 @@ const SessionsTable = ({ sessions, typeMap, isAdmin }: SessionsTableProps) => {
         </label>
       </div>
 
-      <table className="w-full text-sm border-collapse">
-        <thead>
-          <tr>
-            <th className="text-left font-medium text-muted-foreground text-xs uppercase tracking-wider py-2 px-3">
-              Date
-            </th>
-            <th className="text-left font-medium text-muted-foreground text-xs uppercase tracking-wider py-2 px-3">
-              Title
-            </th>
-            <th className="text-left font-medium text-muted-foreground text-xs uppercase tracking-wider py-2 px-3">
-              Type
-            </th>
-            <th className="text-left font-medium text-muted-foreground text-xs uppercase tracking-wider py-2 px-3">
-              Time
-            </th>
-            <th className="text-left font-medium text-muted-foreground text-xs uppercase tracking-wider py-2 px-3">
-              Duration
-            </th>
-            <th className="text-left font-medium text-muted-foreground text-xs uppercase tracking-wider py-2 px-3">
-              Location
-            </th>
+      <Table aria-label="Sessions">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Date</TableHead>
+            <TableHead>Title</TableHead>
+            <TableHead>Type</TableHead>
+            <TableHead>Time</TableHead>
+            <TableHead>Duration</TableHead>
+            <TableHead>Location</TableHead>
             {isAdmin && (
-              <th className="text-left font-medium text-muted-foreground text-xs uppercase tracking-wider py-2 px-3">
-                Attendees
-              </th>
+              <TableHead>Attendees</TableHead>
             )}
-            <th className="text-left font-medium text-muted-foreground text-xs uppercase tracking-wider py-2 px-3">
-              Status
-            </th>
-            <th className="text-left font-medium text-muted-foreground text-xs uppercase tracking-wider py-2 px-3">
-              Actions
-            </th>
-          </tr>
-        </thead>
-        <tbody>
+            <TableHead>Status</TableHead>
+            <TableHead>Actions</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {filtered.map((session) => (
-            <tr
+            <TableRow
               key={session.id}
-              className={`relative cursor-pointer hover:bg-muted/50 border-t border-border${session.cancelled ? " opacity-60" : ""}`}
+              className={`relative cursor-pointer${session.cancelled ? " opacity-60" : ""}`}
               onClick={() => navigate(`/sessions/${session.id}`)}
             >
-              <td className="py-2 px-3">
+              <TableCell>
                 <Link
                   to={`/sessions/${session.id}`}
                   className="block after:absolute after:inset-0 after:content-['']"
@@ -98,10 +88,10 @@ const SessionsTable = ({ sessions, typeMap, isAdmin }: SessionsTableProps) => {
                 >
                   {formatDate(session.date)}
                 </Link>
-              </td>
-              <td className="py-2 px-3">{session.title}</td>
-              <td className="py-2 px-3">
-                <div className="flex items-center gap-2">
+              </TableCell>
+              <TableCell className="min-w-40 whitespace-normal">{session.title}</TableCell>
+              <TableCell>
+                <div className="flex flex-wrap items-center gap-x-2">
                   {distinctSessionTypes(session.segments, typeMap).map((t) => (
                     <span key={t.id} className="inline-flex items-center gap-1 text-xs">
                       <SessionTypeDot colour={t.colour} />
@@ -109,25 +99,25 @@ const SessionsTable = ({ sessions, typeMap, isAdmin }: SessionsTableProps) => {
                     </span>
                   ))}
                 </div>
-              </td>
-              <td className="py-2 px-3">{session.start_time}</td>
-              <td className="py-2 px-3">{session.duration_minutes} min</td>
-              <td className="py-2 px-3">{session.location ?? "—"}</td>
+              </TableCell>
+              <TableCell>{session.start_time}</TableCell>
+              <TableCell>{session.duration_minutes} min</TableCell>
+              <TableCell className="whitespace-normal">{session.location ?? "—"}</TableCell>
               {isAdmin && (
-                <td className="py-2 px-3">{session.attendance_count}</td>
+                <TableCell>{session.attendance_count}</TableCell>
               )}
-              <td className="py-2 px-3">
+              <TableCell>
                 {session.cancelled && <span>Cancelled</span>}
-              </td>
-              <td className="py-2 px-3">
+              </TableCell>
+              <TableCell>
                 <div className="relative z-10">
                   <CheckInCell session={session} />
                 </div>
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   )
 }

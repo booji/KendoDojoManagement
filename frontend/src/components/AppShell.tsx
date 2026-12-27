@@ -119,7 +119,8 @@ const AppShell = ({ role, children }: AppShellProps) => {
           </SidebarFooter>
         </Sidebar>
 
-        <SidebarInset>
+        {/* min-w-0: a wide table scrolls in its own frame, not the whole page. */}
+        <SidebarInset className="min-w-0">
           {/* Mobile top bar: the app has no other header on mobile. */}
           {showBell && (
             <header className="sticky top-0 z-40 flex h-11 items-center justify-end border-b bg-background px-2 md:hidden">

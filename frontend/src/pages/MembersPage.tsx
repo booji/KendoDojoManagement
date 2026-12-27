@@ -21,6 +21,14 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -124,33 +132,28 @@ type MemberRowProps = {
 }
 
 const MemberRow = ({ member, onClick }: MemberRowProps) => (
-  <tr
-    className="border-b last:border-0 hover:bg-muted/50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+  <TableRow
+    className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     onClick={onClick}
     onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") onClick() }}
     tabIndex={0}
-    role="row"
     aria-label={`View ${formatMemberName(member)}`}
   >
-    <td className="py-3 pl-4 pr-2 font-medium">
+    <TableCell className="font-medium whitespace-normal">
       <div className="flex flex-col gap-0.5">
         <span>{formatMemberName(member)}</span>
         <span className="text-xs text-muted-foreground">{member.email}</span>
       </div>
-    </td>
-    <td className="py-3 px-2">
+    </TableCell>
+    <TableCell>
       <StatusBadge status={member.membership_status} />
-    </td>
-    <td className="py-3 px-2 text-muted-foreground">
-      {member.current_grade_name ?? "—"}
-    </td>
-    <td className="py-3 px-2 hidden sm:table-cell">
+    </TableCell>
+    <TableCell className="text-muted-foreground">{member.current_grade_name ?? "—"}</TableCell>
+    <TableCell className="hidden sm:table-cell">
       <RoleBadges member={member} />
-    </td>
-    <td className="py-3 pl-2 pr-4 text-sm text-muted-foreground hidden md:table-cell">
-      {formatMemberDate(member.join_date)}
-    </td>
-  </tr>
+    </TableCell>
+    <TableCell className="text-muted-foreground hidden md:table-cell">{formatMemberDate(member.join_date)}</TableCell>
+  </TableRow>
 )
 
 // ── Member card (mobile) ──────────────────────────────────────────────────────
@@ -182,6 +185,9 @@ const MemberCard = ({ member, onClick }: MemberRowProps) => (
     </CardContent>
   </Card>
 )
+
+// `items` lets the closed Select show a label rather than the raw value.
+const STATUS_FILTERS = [{ value: "all", label: "All statuses" }, ...MEMBERSHIP_STATUSES]
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
@@ -281,6 +287,7 @@ const MembersPage = () => {
         </div>
 
         <Select
+          items={STATUS_FILTERS}
           value={statusFilter}
           onValueChange={(v) => setStatusFilter(v as MembershipStatus | "all")}
         >
@@ -288,8 +295,7 @@ const MembersPage = () => {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All statuses</SelectItem>
-            {MEMBERSHIP_STATUSES.map(({ value, label }) => (
+            {STATUS_FILTERS.map(({ value, label }) => (
               <SelectItem key={value} value={value}>
                 {label}
               </SelectItem>
@@ -331,22 +337,18 @@ const MembersPage = () => {
       {members !== null && members.length > 0 && (
         <>
           {/* Hidden on mobile */}
-          <div className="hidden sm:block rounded-xl ring-1 ring-foreground/10 overflow-hidden">
-            <table
-              className="w-full text-sm"
-              role="table"
-              aria-label="Members list"
-            >
-              <thead className="bg-muted/50">
-                <tr role="row">
-                  <th className="py-2.5 pl-4 pr-2 text-left font-medium text-muted-foreground" scope="col">Name</th>
-                  <th className="py-2.5 px-2 text-left font-medium text-muted-foreground" scope="col">Status</th>
-                  <th className="py-2.5 px-2 text-left font-medium text-muted-foreground" scope="col">Current Grade</th>
-                  <th className="py-2.5 px-2 text-left font-medium text-muted-foreground hidden sm:table-cell" scope="col">Roles</th>
-                  <th className="py-2.5 pl-2 pr-4 text-left font-medium text-muted-foreground hidden md:table-cell" scope="col">Joined</th>
-                </tr>
-              </thead>
-              <tbody>
+          <div className="hidden sm:block">
+            <Table aria-label="Members list">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Current Grade</TableHead>
+                  <TableHead className="hidden sm:table-cell">Roles</TableHead>
+                  <TableHead className="hidden md:table-cell">Joined</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {members.map((m) => (
                   <MemberRow
                     key={m.id}
@@ -354,8 +356,8 @@ const MembersPage = () => {
                     onClick={() => navigate(`/members/${m.id}`)}
                   />
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
 
           {/* Mobile cards */}

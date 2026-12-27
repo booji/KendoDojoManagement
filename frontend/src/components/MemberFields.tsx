@@ -110,6 +110,7 @@ const MemberFields = ({ mode, form, onChange }: MemberFieldsProps) => {
         <div className="space-y-1">
           <Label htmlFor="member_status_trigger">Status</Label>
           <Select
+            items={statuses}
             value={form.membership_status}
             onValueChange={(v) => onChange("membership_status", v as MembershipStatus)}
           >
