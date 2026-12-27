@@ -19,6 +19,7 @@ Before writing markup in a page, look in `frontend/src/components/ui/` and
 | Nothing to show | `EmptyState` |
 | Status and tags | `Badge` |
 | Copy to clipboard | `CopyButton` |
+| The Add Member and Edit Member fields | `MemberFields` |
 | A boxed warning | `Notice` |
 | Inline "Saved!" or similar | `SuccessText` |
 
