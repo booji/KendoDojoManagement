@@ -10,6 +10,7 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ErrorText } from "@/components/ui/error-text"
 import { Section } from "@/components/ui/section"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useReport } from "@/hooks/useReport"
@@ -56,9 +57,7 @@ const AttendanceRatesChart = ({
         with 4 or more held Sessions since joining.
       </p>
       {error !== null ? (
-        <p className="text-sm text-destructive" role="alert">
-          {error}
-        </p>
+        <ErrorText>{error}</ErrorText>
       ) : rates === null ? (
         <Skeleton className="h-64 w-full rounded-lg" />
       ) : rates.length === 0 ? (

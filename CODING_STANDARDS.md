@@ -28,6 +28,7 @@ Before writing markup in a page, look in `frontend/src/components/ui/` and
 | The Add Member and Edit Member fields | `MemberFields` |
 | A boxed warning | `Notice` |
 | Inline "Saved!" or similar | `SuccessText` |
+| An error message | `ErrorText` (`size="sm"` for inline use) |
 
 A raw element is fine where the shared one does not fit, such as a calendar
 cell or the visually hidden table behind a chart.
@@ -37,15 +38,14 @@ When a second page needs the same piece of UI, move it to
 Copies drift: one of three check-in buttons lost its error message (#670).
 Forms that only look alike but follow different rules stay separate.
 
-Older pages still hold copies, tracked in #674 to #678. Do not
-add to them. The change that adds a shared component also adds it to the table
-above.
+The change that adds a shared component also adds it to the table above.
 
 ### Error Messages
 Get the text of a caught error from `errorMessage(err, fallback)` in
 `frontend/src/api/client.ts`; do not hand-roll a `"message" in err` check.
-Code that branches on the HTTP status narrows with `isApiError` instead. An
-error shown on the page carries `role="alert"`, so screen readers announce it.
+Code that branches on the HTTP status narrows with `isApiError` instead. Show
+an error on the page with `ErrorText`, which carries `role="alert"` so screen
+readers announce it; do not write the paragraph by hand.
 
 ### Status Colours
 Success, warning, info and error use the `success`, `warning`, `info` and

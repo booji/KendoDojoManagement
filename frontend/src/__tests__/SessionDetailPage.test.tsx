@@ -688,3 +688,20 @@ describe("Reinstate (#579)", () => {
     expect(screen.queryByRole("button", { name: "Reinstate Session" })).not.toBeInTheDocument()
   })
 })
+
+describe("load failure", () => {
+  it("is announced to screen readers (#675)", async () => {
+    vi.spyOn(global, "fetch").mockImplementation(
+      async () => new Response(JSON.stringify({ detail: "Boom" }), { status: 500 }),
+    )
+    render(
+      <MemoryRouter initialEntries={[`/sessions/${SESSION_ID}`]}>
+        <Routes>
+          <Route path="/sessions/:id" element={<SessionDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Failed to load session.")
+  })
+})

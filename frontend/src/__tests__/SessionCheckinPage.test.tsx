@@ -124,3 +124,12 @@ describe("unauthenticated (401)", () => {
     })
   })
 })
+
+describe("error state", () => {
+  it("is announced to screen readers (#675)", async () => {
+    mockCheckinResponse(500, { detail: "Boom" })
+    renderCheckinPage()
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/something went wrong/i)
+  })
+})

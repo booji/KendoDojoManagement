@@ -10,6 +10,7 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ErrorText } from "@/components/ui/error-text"
 import { Section } from "@/components/ui/section"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useReport } from "@/hooks/useReport"
@@ -39,9 +40,7 @@ const GradeDistributionChart = ({ statuses }: { statuses: MembershipStatus[] }) 
         Members by current Grade, as of today.
       </p>
       {error !== null ? (
-        <p className="text-sm text-destructive" role="alert">
-          {error}
-        </p>
+        <ErrorText>{error}</ErrorText>
       ) : grades === null ? (
         <Skeleton className="h-64 w-full rounded-lg" />
       ) : grades.length === 0 ? (

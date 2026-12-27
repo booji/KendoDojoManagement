@@ -5,6 +5,7 @@ import {
   createSessionType,
   deleteSessionType,
 } from "@/api/sessions"
+import { errorMessage } from "@/api/client"
 import type { SessionType } from "@/api/sessions"
 import ConfirmDialog from "@/components/ConfirmDialog"
 import { Button } from "@/components/ui/button"
@@ -14,6 +15,7 @@ import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Section } from "@/components/ui/section"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ErrorText } from "@/components/ui/error-text"
 import { Trash2 } from "lucide-react"
 
 type SaveStatus = "idle" | "saving" | "saved" | "error"
@@ -38,11 +40,7 @@ export const SessionTypesSection = () => {
         setSessionTypes(types)
       })
       .catch((err: unknown) => {
-        const msg =
-          typeof err === "object" && err !== null && "message" in err
-            ? String((err as { message: unknown }).message)
-            : "Failed to load session types"
-        setLoadError(msg)
+        setLoadError(errorMessage(err, "Failed to load session types"))
       })
   }, [])
 
@@ -58,11 +56,7 @@ export const SessionTypesSection = () => {
       setNewName("")
       setAddStatus("idle")
     } catch (err: unknown) {
-      const msg =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to add session type"
-      setAddError(msg)
+      setAddError(errorMessage(err, "Failed to add session type"))
       setAddStatus("error")
     }
   }
@@ -78,10 +72,7 @@ export const SessionTypesSection = () => {
       setSaveStatuses((prev) => ({ ...prev, [id]: "saved" }))
       setTimeout(() => setSaveStatuses((prev) => ({ ...prev, [id]: "idle" })), 2000)
     } catch (err: unknown) {
-      const msg =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to save"
+      const msg = errorMessage(err, "Failed to save")
       setSaveErrors((prev) => ({ ...prev, [id]: msg }))
       setSaveStatuses((prev) => ({ ...prev, [id]: "error" }))
     }
@@ -108,9 +99,7 @@ export const SessionTypesSection = () => {
 
   if (loadError !== null) {
     return (
-      <p className="text-sm text-destructive" role="alert">
-        {loadError}
-      </p>
+      <ErrorText>{loadError}</ErrorText>
     )
   }
 
@@ -127,9 +116,7 @@ export const SessionTypesSection = () => {
       <Button type="submit" disabled={addStatus === "saving" || newName.trim() === ""}>
         {addStatus === "saving" ? "Adding…" : "Add"}
       </Button>
-      {addError !== null && (
-        <p className="text-sm text-destructive" role="alert">{addError}</p>
-      )}
+      <ErrorText>{addError}</ErrorText>
     </form>
   )
 
@@ -183,11 +170,7 @@ export const SessionTypesSection = () => {
                 </Button>
               </div>
             </div>
-            {error !== null && (
-              <p className="text-sm text-destructive" role="alert">
-                {error}
-              </p>
-            )}
+            <ErrorText>{error}</ErrorText>
           </div>
         )
       })}

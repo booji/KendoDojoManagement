@@ -5,9 +5,10 @@
  */
 
 import { describe, it, expect, vi } from "vitest"
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 
+import { putMyMember } from "@/api/accounts"
 import OnboardingPage from "@/pages/OnboardingPage"
 
 vi.mock("@/api/accounts", () => ({
@@ -51,5 +52,26 @@ describe("OnboardingPage", () => {
 
     expect(await screen.findByDisplayValue("Hanako Sato")).toBeInTheDocument()
     expect(screen.getByDisplayValue("+447700900000")).toBeInTheDocument()
+  })
+
+  it("shows the backend's own message when saving fails (#675)", async () => {
+    vi.mocked(putMyMember).mockRejectedValueOnce({
+      status: 422,
+      message: "Date of birth is in the future",
+    })
+    render(
+      <MemoryRouter>
+        <OnboardingPage />
+      </MemoryRouter>
+    )
+    await screen.findByDisplayValue("Ai")
+    fireEvent.change(screen.getByLabelText(/date of birth/i), {
+      target: { value: "2999-01-01" },
+    })
+    fireEvent.submit(screen.getByLabelText(/date of birth/i).closest("form")!)
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Date of birth is in the future",
+    )
   })
 })
