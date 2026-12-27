@@ -18,6 +18,8 @@ import { getDojoSettings } from "@/api/settings"
 import type { DojoSettings } from "@/api/settings"
 import { errorMessage } from "@/api/client"
 import CopyButton from "@/components/CopyButton"
+import SessionTypeDot from "@/components/SessionTypeDot"
+import MarkdownField from "@/components/MarkdownField"
 import SegmentEditor from "@/components/SegmentEditor"
 import { getMe } from "@/api/auth"
 import { checkIn, getSessionAttendance } from "@/api/attendance"
@@ -25,7 +27,6 @@ import type { AttendanceRecord } from "@/api/attendance"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent } from "@/components/ui/card"
 import {
   Dialog,
@@ -104,58 +105,6 @@ const ExtendSeriesControl = ({ templateId, currentEndDate, onExtended }: ExtendS
     </Popover>
   )
 }
-
-// ── MarkdownField ─────────────────────────────────────────────────────────────
-
-type MarkdownFieldProps = {
-  id: string
-  label: string
-  value: string
-  onChange: (v: string) => void
-  preview: boolean
-  onTogglePreview: () => void
-  placeholder?: string
-}
-
-const MarkdownField = ({
-  id,
-  label,
-  value,
-  onChange,
-  preview,
-  onTogglePreview,
-  placeholder,
-}: MarkdownFieldProps) => (
-  <div className="space-y-1.5">
-    <div className="flex items-center justify-between gap-2">
-      <Label htmlFor={id}>{label}</Label>
-      <button
-        type="button"
-        className="text-xs text-muted-foreground hover:text-foreground transition-colors underline-offset-2 hover:underline"
-        onClick={onTogglePreview}
-      >
-        {preview ? "Edit" : "Preview"}
-      </button>
-    </div>
-    {preview ? (
-      <div className="min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm prose prose-sm max-w-none">
-        {value.trim() ? (
-          <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>{value}</ReactMarkdown>
-        ) : (
-          <span className="text-muted-foreground italic">Nothing to preview</span>
-        )}
-      </div>
-    ) : (
-      <Textarea
-        id={id}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        className="min-h-[80px]"
-      />
-    )}
-  </div>
-)
 
 const CHECKIN_WINDOW_MAX_MINUTES = 1440
 
@@ -645,11 +594,7 @@ const SessionDetailPage = () => {
                         <span className="flex items-center gap-1.5 flex-wrap">
                           {types.map((t) => (
                             <span key={t.id} className="inline-flex items-center gap-1">
-                              <span
-                                className="h-2 w-2 rounded-full shrink-0"
-                                style={{ backgroundColor: t.colour ?? "var(--muted-foreground)" }}
-                                aria-hidden="true"
-                              />
+                              <SessionTypeDot colour={t.colour} />
                               {t.name}
                             </span>
                           ))}

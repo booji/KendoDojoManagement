@@ -1,7 +1,4 @@
 import { useEffect, useState } from "react"
-import ReactMarkdown from "react-markdown"
-import remarkGfm from "remark-gfm"
-import rehypeSanitize from "rehype-sanitize"
 import {
   getSessions,
   getSessionTypes,
@@ -10,6 +7,7 @@ import {
 } from "@/api/sessions"
 import type { SessionInstance, SessionType, SegmentInput } from "@/api/sessions"
 import CopyButton from "@/components/CopyButton"
+import MarkdownField from "@/components/MarkdownField"
 import SegmentEditor from "@/components/SegmentEditor"
 import { getMe } from "@/api/auth"
 import {
@@ -30,7 +28,6 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Textarea } from "@/components/ui/textarea"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Popover,
@@ -44,58 +41,6 @@ import SessionsTable from "@/components/SessionsTable"
 import { PageHeader } from "@/components/ui/page-header"
 import { useDojoSettings } from "@/contexts/DojoSettingsProvider"
 import { calendarFeedUrl } from "@/lib/calendarFeed"
-
-// ── Markdown preview field ─────────────────────────────────────────────────────
-
-type MarkdownFieldProps = {
-  id: string
-  label: string
-  value: string
-  onChange: (v: string) => void
-  preview: boolean
-  onTogglePreview: () => void
-  placeholder?: string
-}
-
-const MarkdownField = ({
-  id,
-  label,
-  value,
-  onChange,
-  preview,
-  onTogglePreview,
-  placeholder,
-}: MarkdownFieldProps) => (
-  <div className="space-y-1.5">
-    <div className="flex items-center justify-between gap-2">
-      <Label htmlFor={id}>{label}</Label>
-      <button
-        type="button"
-        className="text-xs text-muted-foreground hover:text-foreground transition-colors underline-offset-2 hover:underline"
-        onClick={onTogglePreview}
-      >
-        {preview ? "Edit" : "Preview"}
-      </button>
-    </div>
-    {preview ? (
-      <div className="min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm prose prose-sm max-w-none">
-        {value.trim() ? (
-          <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>{value}</ReactMarkdown>
-        ) : (
-          <span className="text-muted-foreground italic">Nothing to preview</span>
-        )}
-      </div>
-    ) : (
-      <Textarea
-        id={id}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        className="min-h-[80px]"
-      />
-    )}
-  </div>
-)
 
 // ── Day-of-week selector ───────────────────────────────────────────────────────
 
