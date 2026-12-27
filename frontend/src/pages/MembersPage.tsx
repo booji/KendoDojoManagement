@@ -5,13 +5,13 @@ import type { MemberListItem, MemberResponse, MembershipStatus } from "@/api/mem
 import { downloadMembersCsv } from "@/api/reports"
 import { isApiError } from "@/api/auth"
 import { formatMemberDate, formatShortDate } from "@/lib/date"
+import { RoleBadges, StatusBadge } from "@/components/MemberBadges"
 import { memberFormToRequest } from "@/lib/memberForm"
 import type { MemberFormState } from "@/lib/memberForm"
 import MemberFields from "@/components/MemberFields"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   Select,
@@ -30,38 +30,6 @@ import {
 import { DownloadIcon, PlusIcon, SearchIcon } from "lucide-react"
 import { PageHeader } from "@/components/ui/page-header"
 import { EmptyState } from "@/components/ui/empty-state"
-
-// ── Status badge ──────────────────────────────────────────────────────────────
-
-const STATUS_VARIANTS: Record<MembershipStatus, "success" | "secondary" | "destructive" | "outline"> = {
-  active: "success",
-  inactive: "secondary",
-  suspended: "destructive",
-  archived: "outline",
-}
-
-const StatusBadge = ({ status }: { status: MembershipStatus }) => (
-  <Badge variant={STATUS_VARIANTS[status]} aria-label={`Status: ${status}`}>
-    {status.charAt(0).toUpperCase() + status.slice(1)}
-  </Badge>
-)
-
-// ── Role badges ───────────────────────────────────────────────────────────────
-
-const RoleBadges = ({ member }: { member: MemberResponse }) => (
-  <div className="flex flex-wrap gap-1">
-    {member.is_coach && (
-      <Badge variant="secondary" aria-label="Coach">
-        Coach
-      </Badge>
-    )}
-    {member.is_first_aider && (
-      <Badge variant="outline" aria-label="First Aider">
-        First Aider
-      </Badge>
-    )}
-  </div>
-)
 
 // ── Add Member modal ──────────────────────────────────────────────────────────
 

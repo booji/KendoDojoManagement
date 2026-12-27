@@ -10,6 +10,7 @@ import {
 import type { AttendanceRecord } from "@/api/attendance"
 import type { SessionInstance, SessionType } from "@/api/sessions"
 import CopyButton from "@/components/CopyButton"
+import SessionTypeDot from "@/components/SessionTypeDot"
 import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
@@ -411,12 +412,7 @@ const TypePips = ({ segments, typeMap }: TypePipsProps) => {
   return (
     <div className="flex items-center gap-1 mt-1" aria-label="Session types">
       {types.map((t) => (
-        <span
-          key={t.id}
-          className="h-2 w-2 rounded-full shrink-0"
-          style={{ backgroundColor: t.colour ?? "var(--muted-foreground)" }}
-          title={t.name}
-        />
+        <SessionTypeDot key={t.id} colour={t.colour} title={t.name} />
       ))}
     </div>
   )

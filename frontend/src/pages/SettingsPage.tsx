@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { formatMemberName, getMyMember, updateMyMember } from "@/api/members"
@@ -16,9 +17,9 @@ import type { RecoveryStatus } from "@/api/recovery"
 import { myFederationMemberships } from "@/api/federations"
 import ConfirmDialog from "@/components/ConfirmDialog"
 import FederationMembershipsCard from "@/components/FederationMembershipsCard"
+import { RoleBadges, StatusBadge } from "@/components/MemberBadges"
 import { useThemeContext } from "@/contexts/ThemeProvider"
 import type { Theme } from "@/contexts/ThemeProvider"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -68,7 +69,7 @@ const memberToForm = (m: MemberResponse): FormState => ({
 
 // ── Profile summary (read-only) ───────────────────────────────────────────────
 
-const Field = ({ label, value }: { label: string; value: string | null | undefined }) => (
+const Field = ({ label, value }: { label: string; value: ReactNode }) => (
   <div className="space-y-0.5">
     <dt className="text-xs text-muted-foreground">{label}</dt>
     <dd className="text-sm">{value ?? "—"}</dd>
@@ -117,16 +118,11 @@ const ProfileSummary = ({
           <Field label="Email" value={member.email} />
           <Field label="Date of birth" value={member.dob} />
           <Field label="Join date" value={member.join_date} />
-          <Field label="Membership status" value={member.membership_status} />
+          <Field label="Membership status" value={<StatusBadge status={member.membership_status} />} />
           <Field label="Emergency contact" value={member.emergency_contact_name} />
           <Field label="Emergency contact phone" value={member.emergency_contact_phone} />
         </dl>
-        {(member.is_coach || member.is_first_aider) && (
-          <div className="flex gap-2 flex-wrap mt-4">
-            {member.is_coach && <Badge>Coach</Badge>}
-            {member.is_first_aider && <Badge>First aider</Badge>}
-          </div>
-        )}
+        <RoleBadges member={member} className="mt-4" />
       </CardContent>
     </Card>
   )

@@ -7,7 +7,7 @@ import {
   eraseMember,
   formatMemberName,
 } from "@/api/members"
-import type { MemberResponse, MembershipStatus } from "@/api/members"
+import type { MemberResponse } from "@/api/members"
 import { getMe, isApiError } from "@/api/auth"
 import type { AccountClaims } from "@/api/auth"
 import { setMemberGrade, proposeGrade, getGradeHistory, getCurrentGrade, approveGrade, rejectGrade, ASSIGNABLE_GRADES } from "@/api/grades"
@@ -20,6 +20,7 @@ import ConfirmDialog from "@/components/ConfirmDialog"
 import CopyButton from "@/components/CopyButton"
 import AttendanceHistoryCard from "@/components/AttendanceHistoryCard"
 import FederationMembershipsCard from "@/components/FederationMembershipsCard"
+import { RoleBadges, StatusBadge } from "@/components/MemberBadges"
 import MemberFields from "@/components/MemberFields"
 import type { MemberFieldsProps } from "@/components/MemberFields"
 import { Button } from "@/components/ui/button"
@@ -47,24 +48,6 @@ import {
 } from "@/components/ui/dialog"
 import { ArrowLeftIcon, PencilIcon, ChevronDownIcon, ChevronUpIcon, Trash2Icon } from "lucide-react"
 import { generateAdminRecoveryToken } from "@/api/recovery"
-
-// ── Status badge ──────────────────────────────────────────────────────────────
-
-const STATUS_VARIANTS: Record<MembershipStatus, "success" | "secondary" | "destructive" | "outline"> = {
-  active: "success",
-  inactive: "secondary",
-  suspended: "destructive",
-  archived: "outline",
-}
-
-const StatusBadge = ({ status }: { status: MembershipStatus }) => (
-  <Badge
-    variant={STATUS_VARIANTS[status]}
-    aria-label={`Membership status: ${status}`}
-  >
-    {status.charAt(0).toUpperCase() + status.slice(1)}
-  </Badge>
-)
 
 // ── Read-only field ───────────────────────────────────────────────────────────
 
@@ -778,8 +761,7 @@ const MemberDetailPage = () => {
       />
       <div className="flex flex-wrap gap-2 -mt-4">
         <StatusBadge status={member.membership_status} />
-        {member.is_coach && <Badge variant="secondary">Coach</Badge>}
-        {member.is_first_aider && <Badge variant="outline">First Aider</Badge>}
+        <RoleBadges member={member} />
       </div>
 
       {isErased && (
