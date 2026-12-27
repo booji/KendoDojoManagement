@@ -214,6 +214,28 @@ def test_admin_action_buttons_are_right_aligned(page: Page) -> None:
     assert edit_x > cancel_x, "Edit button should be to the right of Cancel Session"
 
 
+def test_edit_form_buttons_are_right_aligned(page: Page) -> None:
+    """Cancel | Save, with Save flush to the form's right edge (#673)."""
+    admin_token = _make_token("admin")
+    session_id = _create_session(page, admin_token)
+
+    page.set_viewport_size({"width": 1280, "height": 800})
+    _set_cookie(page, admin_token)
+    page.goto(f"{BASE_URL}/sessions/{session_id}")
+    page.get_by_role("button", name="Edit").click()
+
+    save_btn = page.get_by_role("button", name="Save", exact=True)
+    cancel_btn = page.get_by_role("button", name="Cancel", exact=True)
+    expect(save_btn).to_be_visible()
+
+    form = page.locator("form", has=save_btn).bounding_box()
+    save = save_btn.bounding_box()
+    cancel = cancel_btn.bounding_box()
+    assert cancel["x"] + cancel["width"] <= save["x"]
+    # The edge of the button row is the form's edge, less any padding.
+    assert form["x"] + form["width"] - (save["x"] + save["width"]) <= 32
+
+
 # ---------------------------------------------------------------------------
 # Issue #429 — changing the Date in the edit form moves the session
 # ---------------------------------------------------------------------------

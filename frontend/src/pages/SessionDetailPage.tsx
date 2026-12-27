@@ -385,12 +385,12 @@ const EditForm = ({ session, sessionTypes, onSave, onCancel }: EditFormProps) =>
       {error !== null && (
         <p className="text-sm text-destructive" role="alert">{error}</p>
       )}
-      <div className="flex gap-2">
-        <Button type="submit" disabled={submitting} className="min-h-[44px]">
-          {submitting ? "Saving…" : "Save"}
-        </Button>
+      <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={onCancel} className="min-h-[44px]">
           Cancel
+        </Button>
+        <Button type="submit" disabled={submitting} className="min-h-[44px]">
+          {submitting ? "Saving…" : "Save"}
         </Button>
       </div>
     </form>

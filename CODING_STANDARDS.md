@@ -20,6 +20,8 @@ Before writing markup in a page, look in `frontend/src/components/ui/` and
 | Status and tags | `Badge` |
 | Copy to clipboard | `CopyButton` |
 | Check in to a Session | `CheckInButton` (`compact` in a table row) |
+| A boxed warning | `Notice` |
+| Inline "Saved!" or similar | `SuccessText` |
 
 A raw element is fine where the shared one does not fit, such as a calendar
 cell or the visually hidden table behind a chart.
