@@ -7,11 +7,41 @@ Read at review time, and before writing UI.
 ### Desktop Layout
 Pages use full-width layout with `px-4` padding. No `max-w-*` constraint on page wrappers — content fills the available space beside the sidebar. Use responsive grid (`md:grid-cols-2`, `md:grid-cols-4` etc.) to structure content on wider screens rather than capping width.
 
-### Copy to Clipboard
-Clipboard copying goes through `frontend/src/components/CopyButton.tsx` — do
-not hand-roll `navigator.clipboard.writeText` with its own `copied` state. Four
-pages predate the component and still do (issue #367); if you are editing one
-of them anyway, migrate it.
+### Shared Components
+Before writing markup in a page, look in `frontend/src/components/ui/` and
+`frontend/src/components/`, and use what is there:
+
+| For | Use |
+|---|---|
+| Buttons, inputs, checkboxes, visible tables | `Button`, `Input`, `Checkbox`, `Table`, not the raw element |
+| Page title and its actions | `PageHeader` |
+| A headed block within a page | `Section` |
+| Nothing to show | `EmptyState` |
+| Status and tags | `Badge` |
+| Copy to clipboard | `CopyButton` |
+
+A raw element is fine where the shared one does not fit, such as a calendar
+cell or the visually hidden table behind a chart.
+
+When a second page needs the same piece of UI, move it to
+`frontend/src/components/` and use it from both, rather than copying it.
+Copies drift: one of three check-in buttons lost its error message (#670).
+Forms that only look alike but follow different rules stay separate.
+
+Older pages still hold copies, tracked in #670, #671 and #674 to #678. Do not
+add to them. The change that adds a shared component also adds it to the table
+above.
+
+### Error Messages
+Get the text of a caught error from `errorMessage(err, fallback)` in
+`frontend/src/api/client.ts`; do not hand-roll a `"message" in err` check.
+Code that branches on the HTTP status narrows with `isApiError` instead. An
+error shown on the page carries `role="alert"`, so screen readers announce it.
+
+### Status Colours
+Success, warning, info and error use the `success`, `warning`, `info` and
+`destructive` tokens (#214), never a Tailwind palette class such as
+`text-green-600`. The tokens carry their own light and dark values.
 
 ### Dismissing Dialogs
 Dialogs do not close on an outside click; menus and sheets do. A stray click
