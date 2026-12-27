@@ -600,6 +600,36 @@ describe("AC8 — cancel controls", () => {
   })
 })
 
+describe("Cancel confirms (#671)", () => {
+  it.each([
+    ["Cancel Session", "Cancel session"],
+    ["Cancel Series", "Cancel series"],
+  ])("%s sends one request however often it is clicked, and shows a failure in the dialog", async (open, action) => {
+    const user = userEvent.setup()
+    mockAdminServer()
+    const serve = vi.mocked(global.fetch).getMockImplementation()!
+    let writes = 0
+    let respond = () => {}
+    vi.mocked(global.fetch).mockImplementation((input, init) => {
+      if ((init?.method ?? "GET") === "GET") return serve(input, init)
+      writes += 1
+      return new Promise((resolve) => {
+        respond = () => resolve(new Response(JSON.stringify({ detail: "Not now" }), { status: 409 }))
+      })
+    })
+    renderDetailPage()
+
+    await user.click(await screen.findByRole("button", { name: open }))
+    const dialog = await screen.findByRole("dialog")
+    await user.dblClick(within(dialog).getByRole("button", { name: action }))
+
+    expect(writes).toBe(1)
+    expect(within(dialog).getByRole("button", { name: "Cancelling…" })).toBeDisabled()
+    respond()
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Not now")
+  })
+})
+
 describe("After Cancel Series (#578)", () => {
   async function cancelSeries(user: ReturnType<typeof userEvent.setup>) {
     await user.click(await screen.findByRole("button", { name: "Cancel Series" }))

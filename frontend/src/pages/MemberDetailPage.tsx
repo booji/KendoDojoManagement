@@ -15,6 +15,7 @@ import { setMemberGrade, proposeGrade, getGradeHistory, getCurrentGrade, approve
 import type { GradeHistoryEntry } from "@/api/grades"
 import { formatMemberDate } from "@/lib/date"
 import { memberFederationMemberships } from "@/api/federations"
+import ConfirmDialog from "@/components/ConfirmDialog"
 import CopyButton from "@/components/CopyButton"
 import AttendanceHistoryCard from "@/components/AttendanceHistoryCard"
 import FederationMembershipsCard from "@/components/FederationMembershipsCard"
@@ -652,22 +653,11 @@ const RecoveryTokenCard = ({ memberId, memberName }: RecoveryTokenCardProps) => 
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [tokenOpen, setTokenOpen] = useState(false)
   const [token, setToken] = useState<string | null>(null)
-  const [generating, setGenerating] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+
   const handleConfirm = async () => {
-    setError(null)
-    setGenerating(true)
-    try {
-      const result = await generateAdminRecoveryToken(memberId)
-      setToken(result.token)
-      setConfirmOpen(false)
-      setTokenOpen(true)
-    } catch (err) {
-      setError(isApiError(err) ? err.message : "Failed to generate recovery token")
-      setConfirmOpen(false)
-    } finally {
-      setGenerating(false)
-    }
+    const result = await generateAdminRecoveryToken(memberId)
+    setToken(result.token)
+    setTokenOpen(true)
   }
 
   const handleTokenClose = () => {
@@ -685,13 +675,10 @@ const RecoveryTokenCard = ({ memberId, memberName }: RecoveryTokenCardProps) => 
           <p className="text-sm text-muted-foreground">
             Generate a one-time recovery token to give to {memberName} if they are locked out of their account.
           </p>
-          {error !== null && (
-            <p className="text-sm text-destructive" role="alert">{error}</p>
-          )}
           <Button
             variant="outline"
             size="sm"
-            onClick={() => { setError(null); setConfirmOpen(true) }}
+            onClick={() => setConfirmOpen(true)}
             aria-label={`Generate recovery token for ${memberName}`}
           >
             Generate recovery token
@@ -699,24 +686,16 @@ const RecoveryTokenCard = ({ memberId, memberName }: RecoveryTokenCardProps) => 
         </CardContent>
       </Card>
 
-      <Dialog open={confirmOpen} onOpenChange={(o) => { if (!o) setConfirmOpen(false) }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Generate recovery token?</DialogTitle>
-            <DialogDescription>
-              This will create a one-time recovery token for {memberName}. The token will only be shown once — share it with the member in person.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirmOpen(false)} disabled={generating} aria-label="Cancel">
-              Cancel
-            </Button>
-            <Button onClick={handleConfirm} disabled={generating} aria-label="Generate token">
-              {generating ? "Generating…" : "Generate token"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        title="Generate recovery token?"
+        description={`This will create a one-time recovery token for ${memberName}. The token will only be shown once — share it with the member in person.`}
+        actionLabel="Generate token"
+        busyLabel="Generating…"
+        errorFallback="Failed to generate recovery token"
+        onConfirm={handleConfirm}
+      />
 
       <Dialog open={tokenOpen} onOpenChange={(o) => { if (!o) handleTokenClose() }}>
         <DialogContent>
