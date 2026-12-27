@@ -41,11 +41,11 @@ describe.each([
 
   it("shows why check-in failed, and clears it on a successful retry", async () => {
     const user = userEvent.setup()
-    mockCheckIn.mockRejectedValueOnce({ status: 403, message: "Check-in window is not open" })
+    mockCheckIn.mockRejectedValueOnce({ status: 403, message: "Check-in is not open yet" })
     render(<CheckInButton sessionId="s1" compact={compact} />)
 
     await user.click(screen.getByRole("button", { name: /check in/i }))
-    expect(await screen.findByRole("alert")).toHaveTextContent("Check-in window is not open")
+    expect(await screen.findByRole("alert")).toHaveTextContent("Check-in is not open yet")
 
     mockCheckIn.mockResolvedValueOnce({})
     await user.click(screen.getByRole("button", { name: /check in/i }))

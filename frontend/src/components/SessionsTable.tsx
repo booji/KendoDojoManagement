@@ -32,7 +32,7 @@ const CheckInCell = ({ session }: { session: SessionInstance }) => {
   // Stopped here rather than on the button: while disabled it takes no pointer
   // events, so a second click would reach the row and open the Session.
   return (
-    <div className="w-fit" onClick={(e) => e.stopPropagation()}>
+    <div className="w-fit max-w-48" onClick={(e) => e.stopPropagation()}>
       <CheckInButton sessionId={session.id} compact />
     </div>
   )
@@ -109,7 +109,8 @@ const SessionsTable = ({ sessions, typeMap, isAdmin }: SessionsTableProps) => {
               <TableCell>
                 {session.cancelled && <span>Cancelled</span>}
               </TableCell>
-              <TableCell>
+              {/* Wraps, so a check-in error does not widen the column. */}
+              <TableCell className="whitespace-normal">
                 <div className="relative z-10">
                   <CheckInCell session={session} />
                 </div>

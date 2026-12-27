@@ -7,17 +7,7 @@ import MarkdownField from "@/components/MarkdownField"
 
 const Harness = () => {
   const [value, setValue] = useState("")
-  const [preview, setPreview] = useState(false)
-  return (
-    <MarkdownField
-      id="info"
-      label="Info"
-      value={value}
-      onChange={setValue}
-      preview={preview}
-      onTogglePreview={() => setPreview((p) => !p)}
-    />
-  )
+  return <MarkdownField id="info" label="Info" value={value} onChange={setValue} />
 }
 
 describe("MarkdownField", () => {

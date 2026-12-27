@@ -110,51 +110,49 @@ const GradesPage = () => {
           )}
 
           {!loading && error === null && entries.length > 0 && (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Member</TableHead>
-                    <TableHead>Proposed grade</TableHead>
-                    <TableHead>Proposed date</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {entries.map((entry) => (
-                    <TableRow key={entry.id}>
-                      <TableCell className="font-medium">{entry.member_name}</TableCell>
-                      <TableCell>{entry.display_name}</TableCell>
-                      <TableCell>{formatDate(entry.promoted_at)}</TableCell>
-                      <TableCell>
-                        <div className="flex flex-col items-end gap-1">
-                          <div className="flex items-center justify-end gap-2">
-                            <Button
-                              variant="destructive"
-                              size="sm"
-                              disabled={busy[entry.id] === true}
-                              onClick={() => handleReject(entry)}
-                              aria-label={`Reject grade submission for ${entry.member_name}`}
-                            >
-                              Reject
-                            </Button>
-                            <Button
-                              size="sm"
-                              disabled={busy[entry.id] === true}
-                              onClick={() => handleApprove(entry)}
-                              aria-label={`Approve grade submission for ${entry.member_name}`}
-                            >
-                              Approve
-                            </Button>
-                          </div>
-                          <ErrorText size="sm">{actionErrors[entry.id]}</ErrorText>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Member</TableHead>
+                  <TableHead>Proposed grade</TableHead>
+                  <TableHead>Proposed date</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {entries.map((entry) => (
+                  <TableRow key={entry.id}>
+                    <TableCell className="font-medium">{entry.member_name}</TableCell>
+                    <TableCell>{entry.display_name}</TableCell>
+                    <TableCell>{formatDate(entry.promoted_at)}</TableCell>
+                    <TableCell>
+                      <div className="flex flex-col items-end gap-1">
+                        <div className="flex items-center justify-end gap-2">
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            disabled={busy[entry.id] === true}
+                            onClick={() => handleReject(entry)}
+                            aria-label={`Reject grade submission for ${entry.member_name}`}
+                          >
+                            Reject
+                          </Button>
+                          <Button
+                            size="sm"
+                            disabled={busy[entry.id] === true}
+                            onClick={() => handleApprove(entry)}
+                            aria-label={`Approve grade submission for ${entry.member_name}`}
+                          >
+                            Approve
+                          </Button>
                         </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+                        <ErrorText size="sm">{actionErrors[entry.id]}</ErrorText>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           )}
         </CardContent>
       </Card>

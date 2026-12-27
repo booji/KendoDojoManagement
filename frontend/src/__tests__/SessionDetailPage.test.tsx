@@ -669,7 +669,9 @@ describe("After Cancel Series (#578)", () => {
 
     await cancelSeries(user)
 
-    expect(await screen.findByRole("alert")).not.toHaveTextContent("Failed to cancel series")
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The series was cancelled, but this session could not be refreshed. Reload the page to see its current status.",
+    )
     expect(screen.queryByRole("button", { name: "Extend Series" })).not.toBeInTheDocument()
   })
 })
