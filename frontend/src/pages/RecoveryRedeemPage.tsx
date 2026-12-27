@@ -4,6 +4,7 @@ import { AuthCard } from "@/components/AuthCard"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
+import { ErrorText } from "@/components/ui/error-text"
 import { redeemRecoveryCode } from "@/api/auth"
 import { errorMessage } from "@/api/client"
 import { storeRecoveryToken } from "@/lib/recoverySession"
@@ -63,11 +64,7 @@ const RecoveryRedeemPage = () => {
             autoComplete="off"
           />
         </div>
-        {error !== null && (
-          <p className="text-sm text-destructive" role="alert">
-            {error}
-          </p>
-        )}
+        <ErrorText>{error}</ErrorText>
         <Button
           type="submit"
           size="lg"

@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import { AuthCard } from "@/components/AuthCard"
 import { Button } from "@/components/ui/button"
+import { ErrorText } from "@/components/ui/error-text"
 import { SuccessText } from "@/components/ui/success-text"
 import { performInviteRedemption } from "@/api/invites"
 
@@ -62,13 +63,7 @@ const InviteLandingPage = () => {
       )}
 
       {pageState.status === "invalid" && (
-        <p
-          data-testid="invite-invalid"
-          className="text-sm text-destructive"
-          role="alert"
-        >
-          {GENERIC_FAILURE_MESSAGE}
-        </p>
+        <ErrorText data-testid="invite-invalid">{GENERIC_FAILURE_MESSAGE}</ErrorText>
       )}
 
       {(pageState.status === "idle" || pageState.status === "registering") && (

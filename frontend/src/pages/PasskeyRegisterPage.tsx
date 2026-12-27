@@ -2,6 +2,7 @@ import { useState, useEffect } from "react"
 import { useNavigate } from "react-router-dom"
 import { AuthCard } from "@/components/AuthCard"
 import { Button } from "@/components/ui/button"
+import { ErrorText } from "@/components/ui/error-text"
 import { Notice } from "@/components/ui/notice"
 import { SuccessText } from "@/components/ui/success-text"
 import { performPasskeyAdd } from "@/api/auth"
@@ -105,9 +106,7 @@ const PasskeyRegisterPage = () => {
       ) : (
         <>
           {pageState.status === "error" && (
-            <p className="text-sm text-destructive" role="alert">
-              {pageState.message}
-            </p>
+            <ErrorText>{pageState.message}</ErrorText>
           )}
           <Button
             size="lg"

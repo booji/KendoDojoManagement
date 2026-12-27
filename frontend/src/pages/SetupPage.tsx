@@ -5,6 +5,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
+import { ErrorText } from "@/components/ui/error-text"
 import { checkSetupAvailable, performSetupPasskeyRegistration } from "@/api/setup"
 import { errorMessage } from "@/api/client"
 import { generateRecoveryCodes } from "@/api/recovery"
@@ -90,11 +91,7 @@ const SetupPage = () => {
       >
         {codes.length === 0 ? (
           <>
-            {generateError !== null && (
-              <p className="text-sm text-destructive" role="alert">
-                {generateError}
-              </p>
-            )}
+            <ErrorText>{generateError}</ErrorText>
             <Button onClick={handleGenerate} disabled={generating} className="w-full">
               {generating ? "Generating…" : "Generate recovery codes"}
             </Button>
@@ -197,11 +194,7 @@ const SetupPage = () => {
             started.
           </p>
         </div>
-        {error !== null && (
-          <p className="text-sm text-destructive" role="alert">
-            {error}
-          </p>
-        )}
+        <ErrorText>{error}</ErrorText>
         <Button type="submit" size="lg" disabled={loading} className="w-full">
           {loading ? "Setting up…" : "Create admin passkey"}
         </Button>
