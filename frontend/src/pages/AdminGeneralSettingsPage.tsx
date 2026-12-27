@@ -9,6 +9,7 @@ import type { DojoSettings } from "@/api/settings"
 import { useDojoSettings } from "@/contexts/DojoSettingsProvider"
 import { applyPrimaryColour } from "@/lib/primaryColour"
 import { Button } from "@/components/ui/button"
+import { SuccessText } from "@/components/ui/success-text"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -314,9 +315,7 @@ const DojoBrandingSection = () => {
             </span>
           )}
           {logoSaveStatus === "saved" && (
-            <span className="text-sm text-green-600 dark:text-green-400" aria-live="polite">
-              Uploaded!
-            </span>
+            <SuccessText>Uploaded!</SuccessText>
           )}
         </div>
         {logoError !== null && (
@@ -407,9 +406,7 @@ const DojoBrandingSection = () => {
               </span>
             )}
             {backgroundSaveStatus === "saved" && (
-              <span className="text-sm text-green-600 dark:text-green-400" aria-live="polite">
-                Saved!
-              </span>
+              <SuccessText>Saved!</SuccessText>
             )}
           </div>
           {backgroundError !== null && (
