@@ -438,6 +438,20 @@ describe("AC7 — edit form", () => {
     expect(screen.queryByLabelText(/^notes$/i)).not.toBeInTheDocument()
   })
 
+  it("ends the form with Cancel, then Save (#673)", async () => {
+    const user = userEvent.setup()
+    mockFetch({
+      [`/sessions/${SESSION_ID}`]: { status: 200, body: ADMIN_SESSION },
+      [`/auth/me`]: { status: 200, body: { role: "admin", sub: "a1", email: "a@t.com", theme: "system" } },
+    })
+    renderDetailPage()
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }))
+
+    const buttons = screen.getAllByRole("button").map((b) => b.textContent)
+    expect(buttons.slice(-2)).toEqual(["Cancel", "Save"])
+  })
+
   it("submits PUT /sessions/{id} when the edit form is saved", async () => {
     const user = userEvent.setup()
     let putCalled = false
