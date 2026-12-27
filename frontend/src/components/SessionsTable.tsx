@@ -2,6 +2,7 @@ import { useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import type { SessionInstance, SessionType } from "@/api/sessions"
 import CheckInButton from "@/components/CheckInButton"
+import { Checkbox } from "@/components/ui/checkbox"
 import { formatSessionDate } from "@/lib/date"
 import { distinctSessionTypes } from "@/lib/sessionTypes"
 
@@ -38,11 +39,9 @@ const SessionsTable = ({ sessions, typeMap, isAdmin }: SessionsTableProps) => {
     <div data-testid="sessions-table">
       <div className="flex items-center justify-end mb-3">
         <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={showPast}
-            onChange={(e) => setShowPast(e.target.checked)}
-            className="cursor-pointer"
+            onCheckedChange={setShowPast}
             aria-label="Show past sessions"
           />
           Show past sessions

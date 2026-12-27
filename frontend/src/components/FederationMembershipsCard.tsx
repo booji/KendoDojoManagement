@@ -29,13 +29,13 @@ import {
   type RenewalStatus,
 } from "@/api/federations"
 import { isApiError } from "@/api/client"
+import ConfirmDialog from "@/components/ConfirmDialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -86,10 +86,6 @@ const FederationMembershipsCard = ({ store }: FederationMembershipsCardProps) =>
 
   // Remove confirm dialog
   const [removeId, setRemoveId] = useState<string | null>(null)
-  const [removing, setRemoving] = useState(false)
-  const [removeError, setRemoveError] = useState<string | null>(null)
-  // The safe choice takes focus, so Enter on open never removes anything.
-  const removeCancelRef = useRef<HTMLButtonElement>(null)
 
   const searchRef = useRef<HTMLInputElement>(null)
 
@@ -172,17 +168,8 @@ const FederationMembershipsCard = ({ store }: FederationMembershipsCardProps) =>
 
   const handleRemove = async () => {
     if (removeId === null) return
-    setRemoving(true)
-    setRemoveError(null)
-    try {
-      await store.remove(removeId)
-      setMemberships((prev) => (prev !== null ? prev.filter((m) => m.id !== removeId) : []))
-      setRemoveId(null)
-    } catch (err) {
-      setRemoveError(isApiError(err) ? err.message : "Failed to remove")
-    } finally {
-      setRemoving(false)
-    }
+    await store.remove(removeId)
+    setMemberships((prev) => (prev !== null ? prev.filter((m) => m.id !== removeId) : []))
   }
 
   return (
@@ -234,7 +221,7 @@ const FederationMembershipsCard = ({ store }: FederationMembershipsCardProps) =>
                         variant="ghost"
                         size="sm"
                         className="h-8 w-8 p-0 text-destructive hover:text-destructive"
-                        onClick={() => { setRemoveError(null); setRemoveId(mf.id) }}
+                        onClick={() => setRemoveId(mf.id)}
                         aria-label={`Remove ${fed?.name ?? "federation"} membership`}
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -354,36 +341,17 @@ const FederationMembershipsCard = ({ store }: FederationMembershipsCardProps) =>
       </Dialog>
 
       {/* Remove confirm dialog */}
-      <Dialog open={removeId !== null} onOpenChange={(o) => { if (!o) setRemoveId(null) }}>
-        <DialogContent initialFocus={removeCancelRef}>
-          <DialogHeader>
-            <DialogTitle>Remove federation membership</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to remove this federation membership? This cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          {removeError !== null && (
-            <p className="text-sm text-destructive" role="alert">{removeError}</p>
-          )}
-          <DialogFooter>
-            <Button
-              ref={removeCancelRef}
-              variant="outline"
-              onClick={() => setRemoveId(null)}
-              disabled={removing}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => void handleRemove()}
-              disabled={removing}
-            >
-              {removing ? "Removing…" : "Remove"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={removeId !== null}
+        onClose={() => setRemoveId(null)}
+        title="Remove federation membership"
+        description="Are you sure you want to remove this federation membership? This cannot be undone."
+        actionLabel="Remove"
+        busyLabel="Removing…"
+        errorFallback="Failed to remove"
+        destructive
+        onConfirm={handleRemove}
+      />
     </>
   )
 }
