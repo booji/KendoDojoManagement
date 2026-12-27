@@ -17,13 +17,14 @@ import type { SessionInstance, SessionInstanceUpdate, SessionType, SegmentInput,
 import { getDojoSettings } from "@/api/settings"
 import type { DojoSettings } from "@/api/settings"
 import { errorMessage } from "@/api/client"
+import CheckInButton from "@/components/CheckInButton"
 import ConfirmDialog from "@/components/ConfirmDialog"
 import CopyButton from "@/components/CopyButton"
 import SessionTypeDot from "@/components/SessionTypeDot"
 import MarkdownField from "@/components/MarkdownField"
 import SegmentEditor from "@/components/SegmentEditor"
 import { getMe } from "@/api/auth"
-import { checkIn, getSessionAttendance } from "@/api/attendance"
+import { getSessionAttendance } from "@/api/attendance"
 import type { AttendanceRecord } from "@/api/attendance"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -357,8 +358,6 @@ const SessionDetailPage = () => {
   const [editing, setEditing] = useState(false)
   const [showSeriesCancel, setShowSeriesCancel] = useState(false)
   const [template, setTemplate] = useState<SessionTemplate | null>(null)
-  const [checkinState, setCheckinState] = useState<"idle" | "loading" | "success" | "error">("idle")
-  const [checkinError, setCheckinError] = useState<string | null>(null)
   const [cancelError, setCancelError] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<"session" | "series" | null>(null)
   const [attendanceOpen, setAttendanceOpen] = useState(false)
@@ -392,23 +391,6 @@ const SessionDetailPage = () => {
         setState({ kind: "error", message: "Failed to load session." })
       })
   }, [id])
-
-  const handleCheckIn = async () => {
-    if (!id) return
-    setCheckinState("loading")
-    setCheckinError(null)
-    try {
-      await checkIn(id)
-      setCheckinState("success")
-    } catch (err) {
-      const message =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to check in"
-      setCheckinState("error")
-      setCheckinError(message)
-    }
-  }
 
   const handleCancelInstance = async () => {
     if (!id || state.kind !== "loaded") return
@@ -575,33 +557,7 @@ const SessionDetailPage = () => {
             </div>
           )}
 
-          {/* Check-in button */}
-          {!session.cancelled && (
-            <div className="space-y-2">
-              {checkinState === "success" ? (
-                <div
-                  className="flex items-center justify-center w-full min-h-[48px] rounded-md bg-green-100 text-green-800 font-medium text-sm"
-                  role="status"
-                  aria-live="polite"
-                >
-                  Checked in!
-                </div>
-              ) : (
-                <Button
-                  size="lg"
-                  className="w-full min-h-[48px]"
-                  onClick={() => void handleCheckIn()}
-                  disabled={checkinState === "loading"}
-                  aria-label="Check in to this session"
-                >
-                  {checkinState === "loading" ? "Checking in…" : "Check In"}
-                </Button>
-              )}
-              {checkinState === "error" && checkinError !== null && (
-                <p className="text-xs text-destructive" role="alert">{checkinError}</p>
-              )}
-            </div>
-          )}
+          {!session.cancelled && <CheckInButton sessionId={session.id} />}
         </CardContent>
       </Card>
 

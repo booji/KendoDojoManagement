@@ -19,6 +19,7 @@ Before writing markup in a page, look in `frontend/src/components/ui/` and
 | Nothing to show | `EmptyState` |
 | Status and tags | `Badge` |
 | Copy to clipboard | `CopyButton` |
+| Check in to a Session | `CheckInButton` (`compact` in a table row) |
 | A Member's Membership Status, Coach and First Aider | `StatusBadge`, `RoleBadges` (`MemberBadges.tsx`) |
 | The colour of a Session Type | `SessionTypeDot` |
 | A Markdown text field with a preview | `MarkdownField` |
@@ -35,7 +36,7 @@ When a second page needs the same piece of UI, move it to
 Copies drift: one of three check-in buttons lost its error message (#670).
 Forms that only look alike but follow different rules stay separate.
 
-Older pages still hold copies, tracked in #670 and #674 to #678. Do not
+Older pages still hold copies, tracked in #674 to #678. Do not
 add to them. The change that adds a shared component also adds it to the table
 above.
 

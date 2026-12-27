@@ -2,8 +2,7 @@ import { useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import SessionTypeDot from "@/components/SessionTypeDot"
 import type { SessionInstance, SessionType } from "@/api/sessions"
-import { checkIn } from "@/api/attendance"
-import { Button } from "@/components/ui/button"
+import CheckInButton from "@/components/CheckInButton"
 import { Checkbox } from "@/components/ui/checkbox"
 import { formatSessionDate } from "@/lib/date"
 import { distinctSessionTypes } from "@/lib/sessionTypes"
@@ -20,25 +19,14 @@ const isUpcoming = (s: SessionInstance): boolean =>
   new Date(`${s.date}T${s.start_time}`) >= new Date()
 
 const CheckInCell = ({ session }: { session: SessionInstance }) => {
-  const [checkedIn, setCheckedIn] = useState(false)
-
   if (session.cancelled || !isUpcoming(session)) return null
 
-  if (checkedIn) {
-    return <span className="text-sm text-muted-foreground">Checked in!</span>
-  }
-
+  // Stopped here rather than on the button: while disabled it takes no pointer
+  // events, so a second click would reach the row and open the Session.
   return (
-    <Button
-      size="sm"
-      onClick={(e) => {
-        e.stopPropagation()
-        e.preventDefault()
-        void checkIn(session.id).then(() => setCheckedIn(true))
-      }}
-    >
-      Check In
-    </Button>
+    <div className="w-fit" onClick={(e) => e.stopPropagation()}>
+      <CheckInButton sessionId={session.id} compact />
+    </div>
   )
 }
 
