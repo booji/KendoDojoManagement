@@ -136,9 +136,7 @@ const EditForm = ({ session, sessionTypes, onSave, onCancel }: EditFormProps) =>
   )
   const [location, setLocation] = useState(session.location ?? "")
   const [info, setInfo] = useState(session.info ?? "")
-  const [infoPreview, setInfoPreview] = useState(false)
   const [coachNotes, setCoachNotes] = useState(session.coach_notes ?? "")
-  const [coachNotesPreview, setCoachNotesPreview] = useState(false)
   const [checkinBefore, setCheckinBefore] = useState(
     session.checkin_window_before_minutes != null
       ? String(session.checkin_window_before_minutes)
@@ -270,8 +268,6 @@ const EditForm = ({ session, sessionTypes, onSave, onCancel }: EditFormProps) =>
         label="Info (optional, markdown)"
         value={info}
         onChange={setInfo}
-        preview={infoPreview}
-        onTogglePreview={() => setInfoPreview(p => !p)}
         placeholder="Session info visible to members…"
       />
       <MarkdownField
@@ -279,8 +275,6 @@ const EditForm = ({ session, sessionTypes, onSave, onCancel }: EditFormProps) =>
         label="Coach notes (optional, markdown)"
         value={coachNotes}
         onChange={setCoachNotes}
-        preview={coachNotesPreview}
-        onTogglePreview={() => setCoachNotesPreview(p => !p)}
         placeholder="Internal notes for coaches…"
       />
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -347,7 +341,7 @@ const SessionDetailPage = () => {
   const [editing, setEditing] = useState(false)
   const [showSeriesCancel, setShowSeriesCancel] = useState(false)
   const [template, setTemplate] = useState<SessionTemplate | null>(null)
-  const [cancelError, setCancelError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<"session" | "series" | null>(null)
   const [attendanceOpen, setAttendanceOpen] = useState(false)
 
@@ -383,13 +377,13 @@ const SessionDetailPage = () => {
 
   const handleCancelInstance = async () => {
     if (!id || state.kind !== "loaded") return
-    setCancelError(null)
+    setActionError(null)
     setState({ ...state, session: await cancelSession(id) })
   }
 
   const handleCancelSeries = async () => {
     if (!id || state.kind !== "loaded" || state.session.template_id === null) return
-    setCancelError(null)
+    setActionError(null)
     setTemplate(await deleteTemplate(state.session.template_id))
     // The series cancel answers with the template; refetch to show what it did
     // to this Session (a past one is left alone). The cancel itself succeeded,
@@ -397,17 +391,19 @@ const SessionDetailPage = () => {
     try {
       setState({ ...state, session: await getSession(id) })
     } catch {
-      setCancelError("Series cancelled. Reload the page to see this session.")
+      setActionError(
+        "The series was cancelled, but this session could not be refreshed. Reload the page to see its current status.",
+      )
     }
   }
 
   const handleReinstate = async () => {
     if (!id || state.kind !== "loaded") return
-    setCancelError(null)
+    setActionError(null)
     try {
       setState({ ...state, session: await reinstateSession(id) })
     } catch (err) {
-      setCancelError(errorMessage(err, "Failed to reinstate session"))
+      setActionError(errorMessage(err, "Failed to reinstate session"))
     }
   }
 
@@ -617,7 +613,7 @@ const SessionDetailPage = () => {
               Edit
             </Button>
           </div>
-          <ErrorText>{cancelError}</ErrorText>
+          <ErrorText>{actionError}</ErrorText>
 
           <ConfirmDialog
             open={confirming === "session"}

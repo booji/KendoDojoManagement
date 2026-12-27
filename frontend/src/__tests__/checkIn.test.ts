@@ -22,13 +22,18 @@ describe("checkIn on a 403", () => {
   })
 
   it.each([
-    ["too_early", "opens_at"],
-    ["closed", "closes_at"],
-  ])("keeps the reason and boundary of a %s refusal", async (reason, field) => {
+    ["too_early", "opens_at", "Check-in is not open yet"],
+    ["closed", "closes_at", "Check-in has closed"],
+  ])("keeps the reason and boundary of a %s refusal, and says which it was", async (reason, field, message) => {
     const boundary = "2026-04-20T18:00:00+00:00"
     refuseWith(JSON.stringify({ detail: { reason, [field]: boundary } }))
 
-    await expect(checkIn("s1")).rejects.toMatchObject({ status: 403, reason, boundary })
+    await expect(checkIn("s1")).rejects.toEqual({
+      status: 403,
+      reason,
+      boundary,
+      message,
+    })
   })
 
   it("falls back to a generic message when the body has none", async () => {

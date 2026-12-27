@@ -107,8 +107,6 @@ const CreateSessionDialog = ({ sessionTypes, onCreated, onRefresh }: CreateDialo
   const [location, setLocation] = useState("")
   const [info, setInfo] = useState("")
   const [coachNotes, setCoachNotes] = useState("")
-  const [infoPreview, setInfoPreview] = useState(false)
-  const [coachNotesPreview, setCoachNotesPreview] = useState(false)
 
   // One-off
   const [date, setDate] = useState("")
@@ -130,8 +128,6 @@ const CreateSessionDialog = ({ sessionTypes, onCreated, onRefresh }: CreateDialo
     setLocation("")
     setInfo("")
     setCoachNotes("")
-    setInfoPreview(false)
-    setCoachNotesPreview(false)
     setDate("")
     setStartDate("")
     setEndDate("")
@@ -357,8 +353,6 @@ const CreateSessionDialog = ({ sessionTypes, onCreated, onRefresh }: CreateDialo
             label="Info (optional, markdown)"
             value={info}
             onChange={setInfo}
-            preview={infoPreview}
-            onTogglePreview={() => setInfoPreview((p) => !p)}
             placeholder="Session info visible to members…"
           />
 
@@ -368,8 +362,6 @@ const CreateSessionDialog = ({ sessionTypes, onCreated, onRefresh }: CreateDialo
             label="Coach notes (optional, markdown)"
             value={coachNotes}
             onChange={setCoachNotes}
-            preview={coachNotesPreview}
-            onTogglePreview={() => setCoachNotesPreview((p) => !p)}
             placeholder="Internal notes for coaches…"
           />
 

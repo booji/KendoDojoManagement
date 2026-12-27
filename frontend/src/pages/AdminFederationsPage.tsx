@@ -302,92 +302,90 @@ export const AdminFederationCatalogue = () => {
                 <EmptyState message="No federations found." />
               )
             ) : (
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Name</TableHead>
-                      <TableHead>Abbr.</TableHead>
-                      <TableHead>Type</TableHead>
-                      <TableHead>Region</TableHead>
-                      <TableHead>Website</TableHead>
-                      <TableHead className="text-center">Pinned</TableHead>
-                      <TableHead className="text-center">Active</TableHead>
-                      <TableHead className="w-10" />
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {catState.federations.map((fed) => (
-                      <TableRow
-                        key={fed.id}
-                        className={!fed.is_active ? "opacity-50" : undefined}
-                      >
-                        <TableCell className="font-medium max-w-48 truncate">
-                          <span className="flex items-center gap-1.5">
-                            {fed.name}
-                            {!fed.is_active && (
-                              <Badge variant="secondary" className="text-xs">Inactive</Badge>
-                            )}
-                          </span>
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          {fed.abbreviation ?? "—"}
-                        </TableCell>
-                        <TableCell>{fed.type ?? "—"}</TableCell>
-                        <TableCell>{fed.continental_grouping ?? "—"}</TableCell>
-                        <TableCell className="max-w-40">
-                          {fed.website !== null && /^https?:\/\//i.test(fed.website) ? (
-                            <a
-                              href={fed.website}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-primary underline-offset-4 hover:underline truncate block max-w-36"
-                              title={fed.website}
-                            >
-                              {fed.website.replace(/^https?:\/\//, "").replace(/\/$/, "")}
-                            </a>
-                          ) : (
-                            <span className="text-muted-foreground">—</span>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Name</TableHead>
+                    <TableHead>Abbr.</TableHead>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Region</TableHead>
+                    <TableHead>Website</TableHead>
+                    <TableHead className="text-center">Pinned</TableHead>
+                    <TableHead className="text-center">Active</TableHead>
+                    <TableHead className="w-10" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {catState.federations.map((fed) => (
+                    <TableRow
+                      key={fed.id}
+                      className={!fed.is_active ? "opacity-50" : undefined}
+                    >
+                      <TableCell className="font-medium max-w-48 truncate">
+                        <span className="flex items-center gap-1.5">
+                          {fed.name}
+                          {!fed.is_active && (
+                            <Badge variant="secondary" className="text-xs">Inactive</Badge>
                           )}
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <button
-                            type="button"
-                            onClick={() => void handleTogglePin(fed)}
-                            aria-label={fed.is_pinned ? "Unpin federation" : "Pin federation"}
-                            className={[
-                              "inline-flex items-center justify-center rounded p-1 transition-colors hover:bg-accent",
-                              fed.is_pinned
-                                ? "text-primary"
-                                : "text-muted-foreground",
-                            ].join(" ")}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {fed.abbreviation ?? "—"}
+                      </TableCell>
+                      <TableCell>{fed.type ?? "—"}</TableCell>
+                      <TableCell>{fed.continental_grouping ?? "—"}</TableCell>
+                      <TableCell className="max-w-40">
+                        {fed.website !== null && /^https?:\/\//i.test(fed.website) ? (
+                          <a
+                            href={fed.website}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-primary underline-offset-4 hover:underline truncate block max-w-36"
+                            title={fed.website}
                           >
-                            <Pin className="h-4 w-4" aria-hidden="true" />
-                          </button>
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <Switch
-                            checked={fed.is_active}
-                            onCheckedChange={() => void handleToggleActive(fed)}
-                            aria-label={fed.is_active ? "Deactivate federation" : "Reactivate federation"}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-8 w-8 p-0"
-                            onClick={() => openEdit(fed)}
-                            aria-label={`Edit ${fed.name}`}
-                          >
-                            <Pencil className="h-4 w-4" aria-hidden="true" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+                            {fed.website.replace(/^https?:\/\//, "").replace(/\/$/, "")}
+                          </a>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <button
+                          type="button"
+                          onClick={() => void handleTogglePin(fed)}
+                          aria-label={fed.is_pinned ? "Unpin federation" : "Pin federation"}
+                          className={[
+                            "inline-flex items-center justify-center rounded p-1 transition-colors hover:bg-accent",
+                            fed.is_pinned
+                              ? "text-primary"
+                              : "text-muted-foreground",
+                          ].join(" ")}
+                        >
+                          <Pin className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <Switch
+                          checked={fed.is_active}
+                          onCheckedChange={() => void handleToggleActive(fed)}
+                          aria-label={fed.is_active ? "Deactivate federation" : "Reactivate federation"}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 w-8 p-0"
+                          onClick={() => openEdit(fed)}
+                          aria-label={`Edit ${fed.name}`}
+                        >
+                          <Pencil className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             )
           )}
         </CardContent>

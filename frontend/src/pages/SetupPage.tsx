@@ -95,13 +95,13 @@ const SetupPage = () => {
             <Button onClick={handleGenerate} disabled={generating} className="w-full">
               {generating ? "Generating…" : "Generate recovery codes"}
             </Button>
-            <button
-              type="button"
+            <Button
+              variant="link"
               onClick={() => navigate("/", { replace: true })}
-              className="text-sm text-muted-foreground underline underline-offset-4 text-center"
+              className="w-full text-muted-foreground underline"
             >
               Skip for now
-            </button>
+            </Button>
           </>
         ) : (
           <>

@@ -1,4 +1,4 @@
-import { apiFetch, request } from "@/api/client"
+import { apiFetch, isApiError, request } from "@/api/client"
 
 export type AttendanceRecord = {
   id: string
@@ -25,6 +25,12 @@ export type CheckinWindowError = {
   message: string
 }
 
+export const isCheckinWindowError = (e: unknown): e is CheckinWindowError =>
+  isApiError(e) &&
+  e.status === 403 &&
+  "reason" in e &&
+  (e.reason === "too_early" || e.reason === "closed")
+
 export const checkIn = async (sessionId: string): Promise<AttendanceRecord> => {
   const res = await apiFetch(`/api/sessions/${sessionId}/checkin`, { method: "POST" })
   if (!res.ok) {
@@ -40,12 +46,13 @@ export const checkIn = async (sessionId: string): Promise<AttendanceRecord> => {
         (detail.reason === "too_early" || detail.reason === "closed")
       ) {
         const { opens_at, closes_at } = detail as { opens_at?: unknown; closes_at?: unknown }
-        const boundary = detail.reason === "too_early" ? opens_at : closes_at
+        const tooEarly = detail.reason === "too_early"
+        const boundary = tooEarly ? opens_at : closes_at
         throw {
           status,
           reason: detail.reason,
           boundary: typeof boundary === "string" ? boundary : "",
-          message: "Check-in window is not open",
+          message: tooEarly ? "Check-in is not open yet" : "Check-in has closed",
         } satisfies CheckinWindowError
       }
       throw {

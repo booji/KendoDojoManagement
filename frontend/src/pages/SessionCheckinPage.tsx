@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useParams, useNavigate } from "react-router-dom"
-import { checkIn } from "@/api/attendance"
-import { errorMessage } from "@/api/client"
+import { checkIn, isCheckinWindowError } from "@/api/attendance"
+import { errorMessage, isApiError } from "@/api/client"
 import { Button } from "@/components/ui/button"
 import { ErrorText } from "@/components/ui/error-text"
 
@@ -57,30 +57,17 @@ const SessionCheckinPage = () => {
         setState({ kind: "success" })
       })
       .catch((err: unknown) => {
-        const status =
-          typeof err === "object" && err !== null && "status" in err
-            ? (err as { status: number }).status
-            : 0
-        const message = errorMessage(err, "")
-
-        const reason =
-          typeof err === "object" && err !== null && "reason" in err
-            ? String((err as { reason: unknown }).reason)
-            : ""
-        const boundary =
-          typeof err === "object" && err !== null && "boundary" in err
-            ? String((err as { boundary: unknown }).boundary)
-            : ""
+        const status = isApiError(err) ? err.status : 0
 
         if (status === 401) {
           navigate("/login", { replace: true })
         } else if (status === 404) {
           setState({ kind: "not-found" })
-        } else if (status === 403 && reason === "too_early") {
-          setState({ kind: "too-early", opensAt: boundary })
-        } else if (status === 403 && reason === "closed") {
-          setState({ kind: "closed", closesAt: boundary })
-        } else if (status === 409 && message === "Already checked in") {
+        } else if (isCheckinWindowError(err) && err.reason === "too_early") {
+          setState({ kind: "too-early", opensAt: err.boundary })
+        } else if (isCheckinWindowError(err)) {
+          setState({ kind: "closed", closesAt: err.boundary })
+        } else if (status === 409 && errorMessage(err, "") === "Already checked in") {
           setState({ kind: "already-checked-in" })
         } else if (status === 409) {
           setState({ kind: "cancelled" })
