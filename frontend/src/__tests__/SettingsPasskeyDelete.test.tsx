@@ -43,8 +43,10 @@ const renderSettings = async (passkeys: ReturnType<typeof passkey>[]) => {
       if (url.endsWith("/recovery/codes/status")) {
         return json({ unused_count: 8, has_set: true })
       }
-      if (url.endsWith("/auth/me")) return json({})
-      if (url.endsWith("/members/me")) return json({ detail: "None" }, 404)
+      if (url.endsWith("/auth/me")) {
+        return json({ sub: "acc-1", email: "a@dojo.test", role: "member" })
+      }
+      if (url.endsWith("/accounts/me/member")) return json({ detail: "None" }, 404)
       return json([])
     }),
   )
