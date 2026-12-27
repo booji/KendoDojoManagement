@@ -6,7 +6,7 @@ import {
   deactivateFederation,
 } from "@/api/federations"
 import type { FederationResponse, FederationCreateRequest } from "@/api/federations"
-import { isApiError } from "@/api/auth"
+import { errorMessage } from "@/api/client"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -22,6 +22,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog"
+import { ErrorText } from "@/components/ui/error-text"
 import { Switch } from "@/components/ui/switch"
 import {
   Table,
@@ -125,7 +126,7 @@ export const AdminFederationCatalogue = () => {
       .catch((err: unknown) => {
         setCatResult({
           status: "error",
-          message: isApiError(err) ? err.message : "Failed to load federations",
+          message: errorMessage(err, "Failed to load federations"),
           filters: filterKey,
         })
       })
@@ -190,7 +191,7 @@ export const AdminFederationCatalogue = () => {
       setModalOpen(false)
       loadFederations()
     } catch (err) {
-      setFormError(isApiError(err) ? err.message : "Failed to save")
+      setFormError(errorMessage(err, "Failed to save"))
     } finally {
       setFormSaving(false)
     }
@@ -202,7 +203,7 @@ export const AdminFederationCatalogue = () => {
       await updateFederation(fed.id, { is_pinned: !fed.is_pinned })
       loadFederations()
     } catch (err) {
-      setToggleError(isApiError(err) ? err.message : "Failed to update pin")
+      setToggleError(errorMessage(err, "Failed to update pin"))
     }
   }
 
@@ -216,7 +217,7 @@ export const AdminFederationCatalogue = () => {
       }
       loadFederations()
     } catch (err) {
-      setToggleError(isApiError(err) ? err.message : "Failed to update status")
+      setToggleError(errorMessage(err, "Failed to update status"))
     }
   }
 
@@ -262,9 +263,7 @@ export const AdminFederationCatalogue = () => {
             </Select>
           </div>
 
-          {toggleError !== null && (
-            <p className="text-sm text-destructive" role="alert">{toggleError}</p>
-          )}
+          <ErrorText>{toggleError}</ErrorText>
 
           {catState.status === "loading" && (
             <div className="space-y-2">
@@ -275,7 +274,7 @@ export const AdminFederationCatalogue = () => {
           )}
 
           {catState.status === "error" && (
-            <p className="text-sm text-destructive" role="alert">{catState.message}</p>
+            <ErrorText>{catState.message}</ErrorText>
           )}
 
           {catState.status === "ready" && (
@@ -495,9 +494,7 @@ export const AdminFederationCatalogue = () => {
                 <Label htmlFor="cat_fed_active">Active</Label>
               </div>
             </div>
-            {formError !== null && (
-              <p className="text-sm text-destructive" role="alert">{formError}</p>
-            )}
+            <ErrorText>{formError}</ErrorText>
           </div>
           <DialogFooter>
             <Button

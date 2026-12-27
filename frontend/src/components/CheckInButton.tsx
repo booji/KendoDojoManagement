@@ -2,6 +2,7 @@ import { useState } from "react"
 import { checkIn } from "@/api/attendance"
 import { errorMessage } from "@/api/client"
 import { Button } from "@/components/ui/button"
+import { ErrorText } from "@/components/ui/error-text"
 import { cn } from "@/lib/utils"
 
 type CheckInState =
@@ -61,9 +62,7 @@ const CheckInButton = ({ sessionId, compact = false }: CheckInButtonProps) => {
         {state.kind === "loading" ? "Checking in…" : "Check In"}
       </Button>
       {state.kind === "error" && (
-        <p className="text-xs text-destructive" role="alert">
-          {state.message}
-        </p>
+        <ErrorText size="sm">{state.message}</ErrorText>
       )}
     </div>
   )

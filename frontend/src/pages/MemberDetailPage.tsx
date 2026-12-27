@@ -8,8 +8,9 @@ import {
   formatMemberName,
 } from "@/api/members"
 import type { MemberResponse } from "@/api/members"
-import { getMe, isApiError } from "@/api/auth"
+import { getMe } from "@/api/auth"
 import type { AccountClaims } from "@/api/auth"
+import { errorMessage } from "@/api/client"
 import { setMemberGrade, proposeGrade, getGradeHistory, getCurrentGrade, approveGrade, rejectGrade, ASSIGNABLE_GRADES } from "@/api/grades"
 import type { GradeHistoryEntry } from "@/api/grades"
 import { formatMemberDate } from "@/lib/date"
@@ -46,6 +47,7 @@ import {
   DialogFooter,
   DialogDescription,
 } from "@/components/ui/dialog"
+import { ErrorText } from "@/components/ui/error-text"
 import { ArrowLeftIcon, PencilIcon, ChevronDownIcon, ChevronUpIcon, Trash2Icon } from "lucide-react"
 import { generateAdminRecoveryToken } from "@/api/recovery"
 
@@ -98,11 +100,7 @@ const EditForm = ({ form, saving, error, onSubmit, onChange, onCancel }: EditFor
   <form onSubmit={onSubmit} className="space-y-4" aria-label="Edit member form">
     <MemberFields mode="edit" form={form} onChange={onChange} />
 
-    {error !== null && (
-      <p className="text-sm text-destructive" role="alert">
-        {error}
-      </p>
-    )}
+    <ErrorText>{error}</ErrorText>
 
     <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end pt-2">
       <Button
@@ -169,7 +167,7 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
         setCurrentGrade(current?.display_name ?? "Mukyū")
       })
       .catch((err: unknown) => {
-        setHistoryError(isApiError(err) ? err.message : "Failed to load grade history")
+        setHistoryError(errorMessage(err, "Failed to load grade history"))
       })
   }, [memberId])
 
@@ -203,7 +201,7 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
       void result
       setEditOpen(false)
     } catch (err) {
-      setSaveError(isApiError(err) ? err.message : "Failed to set grade")
+      setSaveError(errorMessage(err, "Failed to set grade"))
     } finally {
       setSaving(false)
     }
@@ -222,7 +220,7 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
       setHistory(updated)
       setProposeOpen(false)
     } catch (err) {
-      setProposeError(isApiError(err) ? err.message : "Failed to propose grade")
+      setProposeError(errorMessage(err, "Failed to propose grade"))
     } finally {
       setProposing(false)
     }
@@ -288,7 +286,7 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
         </CardHeader>
         <CardContent className="space-y-3">
           {historyError !== null ? (
-            <p className="text-sm text-destructive" role="alert">{historyError}</p>
+            <ErrorText>{historyError}</ErrorText>
           ) : history === null ? (
             <Skeleton className="h-5 w-32" />
           ) : (
@@ -398,9 +396,7 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
               />
             </div>
 
-            {saveError !== null && (
-              <p className="text-sm text-destructive" role="alert">{saveError}</p>
-            )}
+            <ErrorText>{saveError}</ErrorText>
           </div>
           <DialogFooter>
             <Button
@@ -458,9 +454,7 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
               />
             </div>
 
-            {proposeError !== null && (
-              <p className="text-sm text-destructive" role="alert">{proposeError}</p>
-            )}
+            <ErrorText>{proposeError}</ErrorText>
           </div>
           <DialogFooter>
             <Button
@@ -609,7 +603,7 @@ const MemberDetailPage = () => {
         setMyMember(mine)
       })
       .catch((err: unknown) => {
-        setLoadError(isApiError(err) ? err.message : "Failed to load member")
+        setLoadError(errorMessage(err, "Failed to load member"))
       })
   }, [id])
 
@@ -645,7 +639,7 @@ const MemberDetailPage = () => {
       setEditing(false)
       setForm(null)
     } catch (err) {
-      setEditError(isApiError(err) ? err.message : "Failed to save changes")
+      setEditError(errorMessage(err, "Failed to save changes"))
     } finally {
       setSaving(false)
     }
@@ -672,7 +666,7 @@ const MemberDetailPage = () => {
       setMember(updated)
       closeEraseDialog()
     } catch (err) {
-      setEraseError(isApiError(err) ? err.message : "Failed to erase member")
+      setEraseError(errorMessage(err, "Failed to erase member"))
     } finally {
       setErasing(false)
     }
@@ -704,9 +698,7 @@ const MemberDetailPage = () => {
           <ArrowLeftIcon aria-hidden="true" />
           Back
         </Button>
-        <p className="text-sm text-destructive" role="alert">
-          {loadError}
-        </p>
+        <ErrorText>{loadError}</ErrorText>
       </div>
     )
   }
@@ -849,9 +841,7 @@ const MemberDetailPage = () => {
               placeholder={formatMemberName(member)}
               autoComplete="off"
             />
-            {eraseError !== null && (
-              <p className="text-sm text-destructive" role="alert">{eraseError}</p>
-            )}
+            <ErrorText>{eraseError}</ErrorText>
           </div>
           <DialogFooter>
             <Button

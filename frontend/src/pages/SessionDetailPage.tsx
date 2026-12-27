@@ -31,6 +31,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent } from "@/components/ui/card"
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible"
+import { ErrorText } from "@/components/ui/error-text"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { ChevronDown, ChevronRight } from "lucide-react"
 import { PageHeader } from "@/components/ui/page-header"
@@ -57,11 +58,7 @@ const ExtendSeriesControl = ({ templateId, currentEndDate, onExtended }: ExtendS
       onExtended(updated)
       setOpen(false)
     } catch (err) {
-      setError(
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to extend series",
-      )
+      setError(errorMessage(err, "Failed to extend series"))
     } finally {
       setSubmitting(false)
     }
@@ -84,9 +81,7 @@ const ExtendSeriesControl = ({ templateId, currentEndDate, onExtended }: ExtendS
               className="min-h-[44px]"
             />
           </div>
-          {error !== null && (
-            <p className="text-sm text-destructive" role="alert">{error}</p>
-          )}
+          <ErrorText>{error}</ErrorText>
           <Button
             className="w-full min-h-[44px]"
             onClick={() => void handleExtend()}
@@ -205,7 +200,7 @@ const EditForm = ({ session, sessionTypes, onSave, onCancel }: EditFormProps) =>
         "Check-in closes after",
       )
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Invalid check-in window value.")
+      setError(errorMessage(err, "Invalid check-in window value."))
       return
     }
 
@@ -224,11 +219,7 @@ const EditForm = ({ session, sessionTypes, onSave, onCancel }: EditFormProps) =>
       const updated = await updateSession(session.id, payload)
       onSave(updated)
     } catch (err) {
-      const message =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to save"
-      setError(message)
+      setError(errorMessage(err, "Failed to save"))
     } finally {
       setSubmitting(false)
     }
@@ -324,9 +315,7 @@ const EditForm = ({ session, sessionTypes, onSave, onCancel }: EditFormProps) =>
           />
         </div>
       </div>
-      {error !== null && (
-        <p className="text-sm text-destructive" role="alert">{error}</p>
-      )}
+      <ErrorText>{error}</ErrorText>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={onCancel} className="min-h-[44px]">
           Cancel
@@ -433,7 +422,7 @@ const SessionDetailPage = () => {
   if (state.kind === "error") {
     return (
       <div className="px-4 py-6">
-        <p className="text-sm text-destructive">{state.message}</p>
+        <ErrorText>{state.message}</ErrorText>
       </div>
     )
   }
@@ -628,9 +617,7 @@ const SessionDetailPage = () => {
               Edit
             </Button>
           </div>
-          {cancelError !== null && (
-            <p className="text-sm text-destructive" role="alert">{cancelError}</p>
-          )}
+          <ErrorText>{cancelError}</ErrorText>
 
           <ConfirmDialog
             open={confirming === "session"}

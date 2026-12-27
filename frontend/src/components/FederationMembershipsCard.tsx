@@ -28,7 +28,7 @@ import {
   type MemberFederationResponse,
   type RenewalStatus,
 } from "@/api/federations"
-import { isApiError } from "@/api/client"
+import { errorMessage } from "@/api/client"
 import ConfirmDialog from "@/components/ConfirmDialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -40,6 +40,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { ErrorText } from "@/components/ui/error-text"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -103,7 +104,7 @@ const FederationMembershipsCard = ({ store }: FederationMembershipsCardProps) =>
         setFederations(feds.filter((f) => f.is_active))
       })
       .catch((err: unknown) => {
-        setLoadError(isApiError(err) ? err.message : "Failed to load federations")
+        setLoadError(errorMessage(err, "Failed to load federations"))
       })
   }, [store])
 
@@ -160,7 +161,7 @@ const FederationMembershipsCard = ({ store }: FederationMembershipsCardProps) =>
       }
       setDialogOpen(false)
     } catch (err) {
-      setSaveError(isApiError(err) ? err.message : "Failed to save")
+      setSaveError(errorMessage(err, "Failed to save"))
     } finally {
       setSaving(false)
     }
@@ -183,7 +184,7 @@ const FederationMembershipsCard = ({ store }: FederationMembershipsCardProps) =>
         </CardHeader>
         <CardContent>
           {loadError !== null ? (
-            <p className="text-sm text-destructive" role="alert">{loadError}</p>
+            <ErrorText>{loadError}</ErrorText>
           ) : memberships === null ? (
             <div className="space-y-2">
               <Skeleton className="h-5 w-full" />
@@ -318,9 +319,7 @@ const FederationMembershipsCard = ({ store }: FederationMembershipsCardProps) =>
               />
             </div>
 
-            {saveError !== null && (
-              <p className="text-sm text-destructive" role="alert">{saveError}</p>
-            )}
+            <ErrorText>{saveError}</ErrorText>
           </div>
           <DialogFooter>
             <Button
