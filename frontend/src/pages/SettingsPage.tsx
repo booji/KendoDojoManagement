@@ -141,7 +141,7 @@ const PasskeyRow = ({ passkey, isOnly, onRename, onDelete }: PasskeyRowProps) =>
   const [editing, setEditing] = useState(false)
   const [labelDraft, setLabelDraft] = useState(passkey.label)
   const [saving, setSaving] = useState(false)
-  const [deleting, setDeleting] = useState(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [rowError, setRowError] = useState<string | null>(null)
 
   // Seed the draft when entering edit mode rather than syncing it in an effect —
@@ -163,17 +163,6 @@ const PasskeyRow = ({ passkey, isOnly, onRename, onDelete }: PasskeyRowProps) =>
       setRowError(isApiError(err) ? err.message : "Failed to rename passkey")
     } finally {
       setSaving(false)
-    }
-  }
-
-  const handleDelete = async () => {
-    setDeleting(true)
-    setRowError(null)
-    try {
-      await onDelete(passkey.id)
-    } catch (err) {
-      setRowError(isApiError(err) ? err.message : "Failed to delete passkey")
-      setDeleting(false)
     }
   }
 
@@ -230,8 +219,8 @@ const PasskeyRow = ({ passkey, isOnly, onRename, onDelete }: PasskeyRowProps) =>
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => void handleDelete()}
-              disabled={isOnly || deleting}
+              onClick={() => setConfirmingDelete(true)}
+              disabled={isOnly}
               aria-label={isOnly ? "You need at least one passkey" : "Delete passkey"}
               title={isOnly ? "You need at least one passkey" : undefined}
               className="h-8 w-8 p-0 text-destructive hover:text-destructive"
@@ -254,6 +243,23 @@ const PasskeyRow = ({ passkey, isOnly, onRename, onDelete }: PasskeyRowProps) =>
           {rowError}
         </p>
       )}
+
+      <ConfirmDialog
+        open={confirmingDelete}
+        onClose={() => setConfirmingDelete(false)}
+        title="Delete passkey?"
+        description={
+          <>
+            Delete <span className="font-medium text-foreground">{passkey.label}</span>? You will
+            no longer be able to sign in with it. This cannot be undone.
+          </>
+        }
+        actionLabel="Delete"
+        busyLabel="Deleting…"
+        errorFallback="Failed to delete passkey"
+        destructive
+        onConfirm={() => onDelete(passkey.id)}
+      />
     </div>
   )
 }
@@ -384,19 +390,19 @@ const SecurityCard = () => {
     }
   }
 
+  // Not optimistic: the row holds the confirm dialog, so removing it early
+  // would lose the error of a failed delete (#672).
   const handleDelete = async (id: string) => {
-    if (state.status !== "ready") return
-    const prev = state.passkeys
-    const prevCount = state.passkeyCount
-    // Optimistic removal
-    setState({ ...state, passkeys: prev.filter((p) => p.id !== id), passkeyCount: prevCount - 1 })
-    try {
-      await deletePasskey(id)
-    } catch (err) {
-      // Revert
-      setState({ ...state, passkeys: prev, passkeyCount: prevCount })
-      throw err
-    }
+    await deletePasskey(id)
+    setState((prev) =>
+      prev.status === "ready"
+        ? {
+            ...prev,
+            passkeys: prev.passkeys.filter((p) => p.id !== id),
+            passkeyCount: prev.passkeyCount - 1,
+          }
+        : prev
+    )
   }
 
   const handleAddPasskey = async () => {
