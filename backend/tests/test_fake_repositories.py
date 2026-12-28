@@ -114,4 +114,4 @@ async def test_attendance_display_name_comes_from_the_member_mapping() -> None:
 
     rows = await repo.list_for_session("s1")
 
-    assert [r["display_name"] for r in rows] == ["Ito Sensei", None]
+    assert [r.display_name for r in rows] == ["Ito Sensei", None]

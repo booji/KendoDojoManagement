@@ -46,6 +46,12 @@ from typing import Any
 # guarantee that without a second copy of it drifting.
 from sqlalchemy.exc import IntegrityError
 
+from app.attendance.repository import (
+    AttendanceFiguresRecord,
+    AttendanceRecord,
+    MemberAttendanceRecord,
+    NamedAttendanceRecord,
+)
 from app.auth.account_repository import AccountRecord
 from app.grades.repository import AbstractGradeRepository
 from app.grades.schemas import Grade
@@ -440,33 +446,35 @@ class InMemoryAttendanceRepository:
         records: list[dict[str, Any]] | None = None,
         display_names: dict[str, str] | None = None,
     ) -> None:
-        self._store: list[dict[str, Any]] = []
+        self._store: list[AttendanceRecord] = []
         self.display_names = dict(display_names or {})
         for record in records or []:
             self._insert(record)
 
     # -- seeding ------------------------------------------------------------
 
-    def seed(self, **overrides: Any) -> dict[str, Any]:
+    def seed(self, **overrides: Any) -> AttendanceRecord:
         return self._insert(overrides)
 
-    def _insert(self, data: dict[str, Any]) -> dict[str, Any]:
+    def _insert(self, data: dict[str, Any]) -> AttendanceRecord:
         row = _row(self._DEFAULTS, data)
         row["id"] = row["id"] or str(uuid.uuid4())
         row["checked_in_at"] = row["checked_in_at"] or datetime.now(UTC).isoformat()
-        self._store.append(row)
-        return dict(row)
+        row["recorded_by"] = row["recorded_by"] or str(uuid.uuid4())
+        record = AttendanceRecord(**row)
+        self._store.append(record)
+        return record
 
-    def _named(self, row: dict[str, Any]) -> dict[str, Any]:
-        return {**row, "display_name": self.display_names.get(row["member_id"])}
+    def _named(self, record: AttendanceRecord) -> NamedAttendanceRecord:
+        name = self.display_names.get(record.member_id) if record.member_id else None
+        return NamedAttendanceRecord(**record.model_dump(), display_name=name)
 
     # -- interface ----------------------------------------------------------
 
     def _refuse_duplicate(self, session_id: str, member_id: str) -> None:
         # Mirrors uq_attendance_session_member (#431), as the database says it.
         if any(
-            r["session_id"] == session_id and r["member_id"] == member_id
-            for r in self._store
+            r.session_id == session_id and r.member_id == member_id for r in self._store
         ):
             raise IntegrityError(
                 "INSERT INTO attendance",
@@ -476,7 +484,7 @@ class InMemoryAttendanceRepository:
 
     async def check_in(
         self, session_id: str, member_id: str, recorded_by: str
-    ) -> dict[str, Any]:
+    ) -> AttendanceRecord:
         self._refuse_duplicate(session_id, member_id)
         return self._insert(
             {
@@ -486,24 +494,24 @@ class InMemoryAttendanceRepository:
             }
         )
 
-    async def list_for_session(self, session_id: str) -> list[dict[str, Any]]:
-        return [self._named(r) for r in self._store if r["session_id"] == session_id]
+    async def list_for_session(self, session_id: str) -> list[NamedAttendanceRecord]:
+        return [self._named(r) for r in self._store if r.session_id == session_id]
 
     async def get_by_session_member(
         self, session_id: str, member_id: str
-    ) -> dict[str, Any] | None:
+    ) -> AttendanceRecord | None:
         return next(
             (
-                dict(r)
+                r
                 for r in self._store
-                if r["session_id"] == session_id and r["member_id"] == member_id
+                if r.session_id == session_id and r.member_id == member_id
             ),
             None,
         )
 
     async def admin_mark_attended(
         self, session_id: str, member_id: str, recorded_by: str
-    ) -> dict[str, Any]:
+    ) -> NamedAttendanceRecord:
         self._refuse_duplicate(session_id, member_id)
         record = self._insert(
             {
@@ -517,14 +525,14 @@ class InMemoryAttendanceRepository:
 
     async def remove_attendance(self, session_id: str, member_id: str) -> bool:
         for index, row in enumerate(self._store):
-            if row["session_id"] == session_id and row["member_id"] == member_id:
+            if row.session_id == session_id and row.member_id == member_id:
                 del self._store[index]
                 return True
         return False
 
     async def add_visitor(
         self, session_id: str, visitor_name: str, recorded_by: str
-    ) -> dict[str, Any]:
+    ) -> AttendanceRecord:
         return self._insert(
             {
                 "session_id": session_id,
@@ -534,34 +542,32 @@ class InMemoryAttendanceRepository:
             }
         )
 
-    async def list_for_member(self, member_id: str) -> list[dict[str, Any]]:
+    async def list_for_member(self, member_id: str) -> list[MemberAttendanceRecord]:
         # ponytail: stands in for the SQL join against Session with blanks;
         # test_member_attendance_history_db.py covers the real values.
         return [
-            {**r, "session_title": "", "session_date": ""}
+            MemberAttendanceRecord(**r.model_dump(), session_title="", session_date="")
             for r in self._store
-            if r["member_id"] == member_id
+            if r.member_id == member_id
         ]
 
     async def summary_for_sessions(
         self, session_ids: list[str], member_id: str | None
-    ) -> dict[str, dict[str, Any]]:
+    ) -> dict[str, AttendanceFiguresRecord]:
         wanted = set(session_ids)
-        rows = [r for r in self._store if r["session_id"] in wanted]
+        rows = [r for r in self._store if r.session_id in wanted]
         return {
-            session_id: {
-                "attendance_count": sum(
-                    1 for r in rows if r["session_id"] == session_id
-                ),
+            session_id: AttendanceFiguresRecord(
+                attendance_count=sum(1 for r in rows if r.session_id == session_id),
                 # member_id None (a user with no member record) is never
                 # checked in -- matching it against a visitor row's NULL
                 # member_id is the bug the SQL path guards too (#340).
-                "is_checked_in": member_id is not None
+                is_checked_in=member_id is not None
                 and any(
-                    r["session_id"] == session_id and r["member_id"] == member_id
+                    r.session_id == session_id and r.member_id == member_id
                     for r in rows
                 ),
-            }
+            )
             for session_id in session_ids
         }
 
