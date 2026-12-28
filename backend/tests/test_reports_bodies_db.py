@@ -68,10 +68,10 @@ async def _session(db, day: str, *members: str, visitors: int = 0) -> str:
     )
     attendance = SqlAttendanceRepository(db)
     for member in members:
-        await attendance.admin_mark_attended(session["id"], member, _ADMIN.sub)
+        await attendance.admin_mark_attended(session.id, member, _ADMIN.sub)
     for i in range(visitors):
-        await attendance.add_visitor(session["id"], f"Guest {i}", _ADMIN.sub)
-    return session["id"]
+        await attendance.add_visitor(session.id, f"Guest {i}", _ADMIN.sub)
+    return session.id
 
 
 async def _promote(db, member_id: str, grade: str) -> None:

@@ -31,6 +31,7 @@ from app.auth.schemas import AccountClaims
 from app.main import app
 from app.members.dependencies import get_current_member_id
 from app.sessions.dependencies import get_session_instance_repo
+from app.sessions.repository import SessionInstanceRecord
 from tests.fake_repositories import (
     InMemoryAttendanceRepository,
     InMemorySessionInstanceRepository,
@@ -62,7 +63,7 @@ def instance_repo() -> InMemorySessionInstanceRepository:
 
 async def _seed(
     instance_repo: InMemorySessionInstanceRepository, **overrides: Any
-) -> dict[str, Any]:
+) -> SessionInstanceRecord:
     record: dict[str, Any] = {
         "title": "Weekly Keiko",
         "date": "2099-06-02",
@@ -93,11 +94,11 @@ async def test_get_session_returns_checkin_link(instance_repo, monkeypatch) -> N
     monkeypatch.setenv("PUBLIC_ORIGIN", "https://dojo.example.com")
     record = await _seed(instance_repo)
 
-    response = await _get(f"/sessions/{record['id']}")
+    response = await _get(f"/sessions/{record.id}")
 
     assert response.status_code == 200
     assert response.json()["checkin_link"] == (
-        f"https://dojo.example.com/checkin/session/{record['id']}"
+        f"https://dojo.example.com/checkin/session/{record.id}"
     )
 
 
@@ -116,8 +117,8 @@ async def test_list_sessions_returns_checkin_link_on_every_session(
     assert response.status_code == 200
     by_id = {s["id"]: s["checkin_link"] for s in response.json()}
     for record in (first, second):
-        assert by_id[record["id"]] == (
-            f"https://dojo.example.com/checkin/session/{record['id']}"
+        assert by_id[record.id] == (
+            f"https://dojo.example.com/checkin/session/{record.id}"
         )
 
 
@@ -131,10 +132,10 @@ async def test_checkin_link_falls_back_to_webauthn_origin(
     monkeypatch.setenv("WEBAUTHN_ORIGIN", "https://fallback.example.com")
     record = await _seed(instance_repo)
 
-    response = await _get(f"/sessions/{record['id']}")
+    response = await _get(f"/sessions/{record.id}")
 
     assert response.json()["checkin_link"] == (
-        f"https://fallback.example.com/checkin/session/{record['id']}"
+        f"https://fallback.example.com/checkin/session/{record.id}"
     )
 
 
@@ -144,10 +145,10 @@ async def test_checkin_link_does_not_double_slash_on_trailing_slash_origin(
     monkeypatch.setenv("PUBLIC_ORIGIN", "https://dojo.example.com/")
     record = await _seed(instance_repo)
 
-    response = await _get(f"/sessions/{record['id']}")
+    response = await _get(f"/sessions/{record.id}")
 
     assert response.json()["checkin_link"] == (
-        f"https://dojo.example.com/checkin/session/{record['id']}"
+        f"https://dojo.example.com/checkin/session/{record.id}"
     )
 
 
@@ -163,9 +164,9 @@ async def test_member_and_admin_see_the_same_checkin_link(
     record = await _seed(instance_repo)
 
     app.dependency_overrides[REQUIRE_MEMBER] = lambda: _MEMBER
-    as_member = (await _get(f"/sessions/{record['id']}")).json()["checkin_link"]
+    as_member = (await _get(f"/sessions/{record.id}")).json()["checkin_link"]
     app.dependency_overrides[REQUIRE_MEMBER] = lambda: _ADMIN
-    as_admin = (await _get(f"/sessions/{record['id']}")).json()["checkin_link"]
+    as_admin = (await _get(f"/sessions/{record.id}")).json()["checkin_link"]
 
     assert as_member == as_admin
 
@@ -179,7 +180,7 @@ async def test_session_read_no_longer_carries_checkin_url(instance_repo) -> None
     `checkin_link` replaces it."""
     record = await _seed(instance_repo)
 
-    body = (await _get(f"/sessions/{record['id']}")).json()
+    body = (await _get(f"/sessions/{record.id}")).json()
 
     assert "checkin_url" not in body
 

@@ -182,7 +182,7 @@ async def test_list_sessions_includes_is_checked_in_for_member(
     )
 
     # Check in the member only to the first session
-    await attendance_repo.check_in(checked_in_session["id"], _MEMBER_ID, _MEMBER_ID)
+    await attendance_repo.check_in(checked_in_session.id, _MEMBER_ID, _MEMBER_ID)
 
     token = sign_in(_MEMBER)
     async with AsyncClient(
@@ -190,15 +190,15 @@ async def test_list_sessions_includes_is_checked_in_for_member(
     ) as c:
         response = await c.get("/sessions", cookies={"access_token": token})
         detail = await c.get(
-            f"/sessions/{checked_in_session['id']}", cookies={"access_token": token}
+            f"/sessions/{checked_in_session.id}", cookies={"access_token": token}
         )
 
     assert response.status_code == 200
     sessions = response.json()
     by_id = {s["id"]: s for s in sessions}
 
-    assert by_id[checked_in_session["id"]]["is_checked_in"] is True
-    assert by_id[not_checked_in_session["id"]]["is_checked_in"] is False
-    assert by_id[checked_in_session["id"]]["attendance_count"] == 1
+    assert by_id[checked_in_session.id]["is_checked_in"] is True
+    assert by_id[not_checked_in_session.id]["is_checked_in"] is False
+    assert by_id[checked_in_session.id]["attendance_count"] == 1
     # The detail once always said 0 and false (#646).
-    assert detail.json() == by_id[checked_in_session["id"]]
+    assert detail.json() == by_id[checked_in_session.id]

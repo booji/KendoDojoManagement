@@ -8,18 +8,13 @@ public iCal feed.
 Acceptance criteria covered here:
   1. The iCal feed router enriches each emitted session with a
      `checkin_link` of the form `{origin}/checkin/session/{id}`; the
-     `build_ical` builder stays pure and consumes it via an allowlist entry
+     `build_ical` builder stays pure and consumes it as a `FeedSession` field
      (it does not know about origins or routing).
   2. The VEVENT DESCRIPTION shows "Check in: {url}" as the first line,
      followed by a blank line, then the existing segment breakdown and info.
   3. The link is present only for upcoming, non-cancelled sessions;
      cancelled sessions remain excluded from the feed entirely; no
      admin-only fields (coach_notes, notes) leak.
-
-These tests are RED: `checkin_link` is not yet in `_PUBLIC_FIELDS`, and
-`_build_description` does not yet emit the "Check in:" line. The router does
-not yet compute/attach `checkin_link` to sessions before calling
-`build_ical`.
 """
 
 from __future__ import annotations
@@ -32,21 +27,22 @@ from httpx import ASGITransport, AsyncClient
 
 from app.main import app
 from app.sessions.dependencies import get_session_instance_repo, get_session_type_repo
-from app.sessions.ical import build_ical
+from app.sessions.ical import FeedSession, build_ical
 from app.settings.dependencies import get_dojo_settings_repo
 from tests.fake_repositories import (
     InMemoryDojoSettingsRepository,
     InMemorySessionInstanceRepository,
     InMemorySessionTypeRepository,
 )
+from tests.ical_support import feed_session
 
 # ---------------------------------------------------------------------------
-# Pure build_ical tests — call the builder directly with dicts, matching the
+# Pure build_ical tests — call the builder directly, matching the
 # existing style in test_ical.py / test_ical_segments.py.
 # ---------------------------------------------------------------------------
 
 
-def _session(**overrides: Any) -> dict[str, Any]:
+def _session(**overrides: Any) -> FeedSession:
     base: dict[str, Any] = {
         "id": "uid-checkin-link",
         "title": "Friday Keiko",
@@ -62,12 +58,11 @@ def _session(**overrides: Any) -> dict[str, Any]:
             }
         ],
     }
-    base.update(overrides)
-    return base
+    return feed_session(**{**base, **overrides})
 
 
 def test_description_first_line_is_checkin_link_when_present() -> None:
-    """When a session dict carries checkin_link, DESCRIPTION's first line
+    """When a session carries checkin_link, DESCRIPTION's first line
     must be 'Check in: {url}'."""
     url = "https://dojo.example.com/checkin/session/uid-checkin-link"
     sessions = [_session(checkin_link=url)]
@@ -117,7 +112,7 @@ def test_description_still_contains_breakdown_and_info_after_checkin_link() -> N
 
 
 def test_description_omits_checkin_line_when_checkin_link_absent() -> None:
-    """A session dict without a checkin_link key must produce the same
+    """A session without a checkin_link must produce the same
     DESCRIPTION as before this feature — no 'Check in:' line at all."""
     sessions = [_session()]
     result = build_ical(sessions)
@@ -132,7 +127,7 @@ def test_description_omits_checkin_line_when_checkin_link_absent() -> None:
 
 
 def test_description_omits_checkin_line_when_checkin_link_is_none() -> None:
-    """A session dict with checkin_link explicitly None behaves the same as
+    """A session with checkin_link explicitly None behaves the same as
     checkin_link being absent."""
     sessions = [_session(checkin_link=None)]
     result = build_ical(sessions)
@@ -147,7 +142,7 @@ def test_description_omits_checkin_line_when_checkin_link_is_none() -> None:
 
 def test_cancelled_session_excluded_even_with_checkin_link() -> None:
     """Cancelled sessions must still be excluded from the feed entirely,
-    even when a checkin_link is present on the dict."""
+    even when a checkin_link is present."""
     url = "https://dojo.example.com/checkin/session/uid-cancelled"
     sessions = [
         _session(
@@ -327,7 +322,7 @@ async def test_get_sessions_ical_cancelled_session_has_no_checkin_link_leak(
 
 
 def test_build_ical_is_still_pure_and_unaware_of_origin() -> None:
-    """build_ical must remain a pure function of dicts: passing a
+    """build_ical must remain a pure function: passing a
     checkin_link straight through (no origin/env lookups inside the
     builder) must reproduce exactly the same URL in the output."""
     url = "https://any-origin.example/checkin/session/uid-pure"

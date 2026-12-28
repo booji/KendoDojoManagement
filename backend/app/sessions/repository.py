@@ -69,6 +69,34 @@ class SessionTemplateRecord(BaseModel):
     segments: list[SegmentRecord]
 
 
+class SessionInstanceRecord(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    title: str
+    date: str  # "YYYY-MM-DD"
+    # Derived from the segments, not columns.
+    scheduled_at: str  # "YYYY-MM-DDTHH:MM:SS"
+    start_time: str
+    # For the check-in window; no response includes it. "24:00" or beyond when
+    # a segment runs to or past midnight.
+    end_time: str
+    duration_minutes: int
+    location: str | None
+    template_id: str | None
+    # The slot this Session covers in its template's recurrence (#578).
+    original_date: str | None
+    edited: bool
+    status: str  # "scheduled" or "cancelled"
+    cancelled: bool
+    info: str | None
+    # Admins only (#619).
+    coach_notes: str | None
+    checkin_window_before_minutes: int | None
+    checkin_window_after_minutes: int | None
+    segments: list[SegmentRecord]
+
+
 @runtime_checkable
 class AbstractSessionTypeRepository(Protocol):
     async def add(self, name: str) -> SessionTypeRecord: ...
@@ -103,41 +131,41 @@ class AbstractSessionTemplateRepository(Protocol):
 
 @runtime_checkable
 class AbstractSessionInstanceRepository(Protocol):
-    async def add(self, data: dict[str, Any]) -> dict[str, Any]: ...
+    async def add(self, data: dict[str, Any]) -> SessionInstanceRecord: ...
 
-    async def get(self, instance_id: str) -> dict[str, Any] | None: ...
+    async def get(self, instance_id: str) -> SessionInstanceRecord | None: ...
 
-    async def list(self) -> builtins.list[dict[str, Any]]: ...
+    async def list(self) -> builtins.list[SessionInstanceRecord]: ...
 
     async def list_upcoming(
         self, as_of: date | None = None
-    ) -> builtins.list[dict[str, Any]]: ...
+    ) -> builtins.list[SessionInstanceRecord]: ...
 
     async def list_in_range(
         self, from_date: date, to_date: date
-    ) -> builtins.list[dict[str, Any]]: ...
+    ) -> builtins.list[SessionInstanceRecord]: ...
 
-    async def cancel(self, instance_id: str) -> dict[str, Any] | None:
+    async def cancel(self, instance_id: str) -> SessionInstanceRecord | None:
         """Cancel a Session. A state change, not an edit: it leaves `edited`
         alone, so a reconcile may still drop the Session's slot (#579)."""
         ...
 
-    async def reinstate(self, instance_id: str) -> dict[str, Any] | None:
+    async def reinstate(self, instance_id: str) -> SessionInstanceRecord | None:
         """Undo a Cancellation. Like cancel, not an edit."""
         ...
 
     async def update(
         self, instance_id: str, data: dict[str, Any]
-    ) -> dict[str, Any] | None: ...
+    ) -> SessionInstanceRecord | None: ...
 
-    async def delete_unattended(self, instance_id: str) -> dict[str, Any] | None:
+    async def delete_unattended(self, instance_id: str) -> SessionInstanceRecord | None:
         """Delete a Session unless it has Attendance. None if it is missing or
         attended: Attendance records training that happened (#578)."""
         ...
 
     async def cancel_future_for_template(
         self, template_id: str, as_of_date: date
-    ) -> builtins.list[dict[str, Any]]: ...
+    ) -> builtins.list[SessionInstanceRecord]: ...
 
 
 def _type_to_record(obj: SessionType) -> SessionTypeRecord:
@@ -193,34 +221,29 @@ def _template_to_record(obj: SessionTemplate) -> SessionTemplateRecord:
     )
 
 
-def _instance_to_dict(obj: SessionInstance) -> dict[str, Any]:
+def _instance_to_record(obj: SessionInstance) -> SessionInstanceRecord:
     segments = [_segment_to_record(s) for s in obj.segments]
     start_time, end_time = _segments_envelope(segments)
-    duration_minutes = _minutes_between(start_time, end_time) if segments else 0
-    scheduled_at = f"{obj.date}T{start_time}:00"
-    return {
-        "id": obj.id,
-        "title": obj.title,
-        "scheduled_at": scheduled_at,
-        "start_time": start_time,
-        # For the check-in window. No Session response carries it: the read
-        # models do not declare it (#646).
-        "end_time": end_time,
-        "duration_minutes": duration_minutes,
-        "location": obj.location,
-        "template_id": obj.template_id,
-        "original_date": obj.original_date,
-        "edited": obj.edited,
-        "status": "cancelled" if obj.cancelled else "scheduled",
-        # Keep raw fields for internal / admin use
-        "date": obj.date,
-        "cancelled": obj.cancelled,
-        "info": obj.info,
-        "coach_notes": obj.coach_notes,
-        "checkin_window_before_minutes": obj.checkin_window_before_minutes,
-        "checkin_window_after_minutes": obj.checkin_window_after_minutes,
-        "segments": [s.model_dump() for s in segments],
-    }
+    return SessionInstanceRecord(
+        id=obj.id,
+        title=obj.title,
+        date=obj.date,
+        scheduled_at=f"{obj.date}T{start_time}:00",
+        start_time=start_time,
+        end_time=end_time,
+        duration_minutes=_minutes_between(start_time, end_time),
+        location=obj.location,
+        template_id=obj.template_id,
+        original_date=obj.original_date,
+        edited=obj.edited,
+        status="cancelled" if obj.cancelled else "scheduled",
+        cancelled=obj.cancelled,
+        info=obj.info,
+        coach_notes=obj.coach_notes,
+        checkin_window_before_minutes=obj.checkin_window_before_minutes,
+        checkin_window_after_minutes=obj.checkin_window_after_minutes,
+        segments=segments,
+    )
 
 
 def _minutes_between(start: str, end: str) -> int:
@@ -424,7 +447,7 @@ class SqlSessionInstanceRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def add(self, data: dict[str, Any]) -> dict[str, Any]:
+    async def add(self, data: dict[str, Any]) -> SessionInstanceRecord:
         serialized = dict(data)
         segments_data = serialized.pop("segments", [])
         obj = SessionInstance(**serialized)
@@ -439,7 +462,7 @@ class SqlSessionInstanceRepository:
         assert refreshed is not None
         return refreshed
 
-    async def get(self, instance_id: str) -> dict[str, Any] | None:
+    async def get(self, instance_id: str) -> SessionInstanceRecord | None:
         result = await self._session.execute(
             select(SessionInstance)
             .where(SessionInstance.id == instance_id)
@@ -450,9 +473,9 @@ class SqlSessionInstanceRepository:
             )
         )
         obj = result.scalar_one_or_none()
-        return _instance_to_dict(obj) if obj else None
+        return _instance_to_record(obj) if obj else None
 
-    async def list(self) -> builtins.list[dict[str, Any]]:
+    async def list(self) -> builtins.list[SessionInstanceRecord]:
         result = await self._session.execute(
             select(SessionInstance).options(
                 selectinload(SessionInstance.segments).selectinload(
@@ -460,11 +483,11 @@ class SqlSessionInstanceRepository:
                 )
             )
         )
-        return [_instance_to_dict(row) for row in result.scalars().all()]
+        return [_instance_to_record(row) for row in result.scalars().all()]
 
     async def list_upcoming(
         self, as_of: date | None = None
-    ) -> builtins.list[dict[str, Any]]:
+    ) -> builtins.list[SessionInstanceRecord]:
         today = as_of or date.today()
         result = await self._session.execute(
             select(SessionInstance)
@@ -478,11 +501,11 @@ class SqlSessionInstanceRepository:
                 )
             )
         )
-        return [_instance_to_dict(row) for row in result.scalars().all()]
+        return [_instance_to_record(row) for row in result.scalars().all()]
 
     async def list_in_range(
         self, from_date: date, to_date: date
-    ) -> builtins.list[dict[str, Any]]:
+    ) -> builtins.list[SessionInstanceRecord]:
         # Dates, not ISO strings: the column is a real `date` (#433, #449).
         result = await self._session.execute(
             select(SessionInstance)
@@ -496,17 +519,17 @@ class SqlSessionInstanceRepository:
                 )
             )
         )
-        return [_instance_to_dict(row) for row in result.scalars().all()]
+        return [_instance_to_record(row) for row in result.scalars().all()]
 
-    async def cancel(self, instance_id: str) -> dict[str, Any] | None:
+    async def cancel(self, instance_id: str) -> SessionInstanceRecord | None:
         return await self._set_cancelled(instance_id, True)
 
-    async def reinstate(self, instance_id: str) -> dict[str, Any] | None:
+    async def reinstate(self, instance_id: str) -> SessionInstanceRecord | None:
         return await self._set_cancelled(instance_id, False)
 
     async def _set_cancelled(
         self, instance_id: str, cancelled: bool
-    ) -> dict[str, Any] | None:
+    ) -> SessionInstanceRecord | None:
         result = await self._session.execute(
             select(SessionInstance)
             .where(SessionInstance.id == instance_id)
@@ -521,11 +544,11 @@ class SqlSessionInstanceRepository:
             return None
         obj.cancelled = cancelled
         await self._session.flush()
-        return _instance_to_dict(obj)
+        return _instance_to_record(obj)
 
     async def update(
         self, instance_id: str, data: dict[str, Any]
-    ) -> dict[str, Any] | None:
+    ) -> SessionInstanceRecord | None:
         result = await self._session.execute(
             select(SessionInstance)
             .where(SessionInstance.id == instance_id)
@@ -554,7 +577,7 @@ class SqlSessionInstanceRepository:
         assert refreshed is not None
         return refreshed
 
-    async def delete_unattended(self, instance_id: str) -> dict[str, Any] | None:
+    async def delete_unattended(self, instance_id: str) -> SessionInstanceRecord | None:
         if await self._session.scalar(
             select(exists().where(Attendance.session_id == instance_id))
         ):
@@ -571,14 +594,14 @@ class SqlSessionInstanceRepository:
         obj = result.scalar_one_or_none()
         if obj is None:
             return None
-        record = _instance_to_dict(obj)
+        record = _instance_to_record(obj)
         await self._session.delete(obj)
         await self._session.flush()
         return record
 
     async def cancel_future_for_template(
         self, template_id: str, as_of_date: date
-    ) -> builtins.list[dict[str, Any]]:
+    ) -> builtins.list[SessionInstanceRecord]:
         result = await self._session.execute(
             select(SessionInstance)
             .where(
@@ -596,4 +619,4 @@ class SqlSessionInstanceRepository:
         for obj in rows:
             obj.cancelled = True
         await self._session.flush()
-        return [_instance_to_dict(obj) for obj in rows]
+        return [_instance_to_record(obj) for obj in rows]

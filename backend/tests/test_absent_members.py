@@ -70,11 +70,11 @@ async def _attend(db, member_id: str, days_ago: int, cancelled: bool = False):
         {"title": "Keiko", "date": _ago(days_ago), "segments": [_SEGMENT]}
     )
     if cancelled:
-        await repo.cancel(session["id"])
+        await repo.cancel(session.id)
     await db.execute(
         insert(Attendance).values(
             id=str(uuid.uuid4()),
-            session_id=session["id"],
+            session_id=session.id,
             member_id=member_id,
             checked_in_at=f"{_ago(days_ago)}T19:00:00+00:00",
             recorded_by=_ADMIN.sub,

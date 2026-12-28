@@ -42,6 +42,7 @@ from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.main import app
 from app.sessions.dependencies import get_session_instance_repo
+from app.sessions.repository import SessionInstanceRecord
 from app.settings.dependencies import get_dojo_settings_repo
 from tests.fake_repositories import (
     InMemoryAttendanceRepository,
@@ -96,7 +97,7 @@ class _WindowSessionRepo(InMemorySessionInstanceRepository):
         cancelled: bool = False,
         start: datetime | None = None,
         end: datetime | None = None,
-    ) -> dict[str, Any]:
+    ) -> SessionInstanceRecord:
         now = datetime.now()
         start = start if start is not None else now
         end = end if end is not None else now + timedelta(minutes=60)
@@ -185,7 +186,7 @@ async def test_checkin_inside_window_returns_200(
     )
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    response = await _post_checkin(session["id"])
+    response = await _post_checkin(session.id)
 
     assert response.status_code == 200
 
@@ -209,7 +210,7 @@ async def test_checkin_before_window_returns_403_too_early(
     )
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    response = await _post_checkin(session["id"])
+    response = await _post_checkin(session.id)
 
     assert response.status_code == 403
     detail = response.json()["detail"]
@@ -231,7 +232,7 @@ async def test_checkin_too_early_detail_reports_correct_open_boundary(
     )
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    response = await _post_checkin(session["id"])
+    response = await _post_checkin(session.id)
 
     assert response.status_code == 403
     # The seeded session only carries minute-granularity start_time/end_time
@@ -261,7 +262,7 @@ async def test_checkin_after_window_returns_403_closed(
     session = session_repo.seed(cancelled=False, start=start, end=end)
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    response = await _post_checkin(session["id"])
+    response = await _post_checkin(session.id)
 
     assert response.status_code == 403
     detail = response.json()["detail"]
@@ -282,7 +283,7 @@ async def test_checkin_closed_detail_reports_correct_close_boundary(
     session = session_repo.seed(cancelled=False, start=start, end=end)
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    response = await _post_checkin(session["id"])
+    response = await _post_checkin(session.id)
 
     assert response.status_code == 403
     # The seeded session only carries minute-granularity start_time/end_time
@@ -317,7 +318,7 @@ async def test_admin_mark_attended_bypasses_window_when_too_early(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.post(
-            f"/sessions/{session['id']}/attendance",
+            f"/sessions/{session.id}/attendance",
             json={"member_id": _SOME_MEMBER_UUID},
         )
 
@@ -341,7 +342,7 @@ async def test_admin_mark_attended_bypasses_window_when_closed(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.post(
-            f"/sessions/{session['id']}/attendance",
+            f"/sessions/{session.id}/attendance",
             json={"member_id": _SOME_MEMBER_UUID},
         )
 
@@ -377,7 +378,7 @@ async def test_checkin_cancelled_session_still_returns_409_even_inside_window(
     )
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    response = await _post_checkin(session["id"])
+    response = await _post_checkin(session.id)
 
     assert response.status_code == 409
 
@@ -393,8 +394,8 @@ async def test_checkin_already_checked_in_still_returns_409_inside_window(
     )
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    first = await _post_checkin(session["id"])
+    first = await _post_checkin(session.id)
     assert first.status_code == 200
 
-    second = await _post_checkin(session["id"])
+    second = await _post_checkin(session.id)
     assert second.status_code == 409

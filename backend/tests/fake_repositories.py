@@ -27,7 +27,7 @@ Unknown keys are rejected rather than stored, mirroring ``SessionInstance(**data
 raising on a column that does not exist. A test seeding a field the schema has
 never had fails at the seed, not three assertions later.
 
-The record projections below deliberately mirror ``_instance_to_dict`` /
+The record projections below deliberately mirror ``_instance_to_record`` /
 ``_template_to_record`` / ``_type_to_record`` in ``app/sessions/repository.py``, and
 reuse that module's envelope helpers rather than recomputing the derivation, so
 there is exactly one definition of a session's displayed time.
@@ -69,6 +69,7 @@ from app.members.repository import MemberRecord
 from app.reports.facts import HeldSession, ReportMember
 from app.sessions.repository import (
     SegmentRecord,
+    SessionInstanceRecord,
     SessionTemplateRecord,
     SessionTypeRecord,
     _minutes_between,
@@ -315,10 +316,10 @@ class InMemorySessionInstanceRepository:
 
     # -- seeding ------------------------------------------------------------
 
-    def seed(self, **overrides: Any) -> dict[str, Any]:
+    def seed(self, **overrides: Any) -> SessionInstanceRecord:
         return self._insert(overrides)
 
-    def _insert(self, data: dict[str, Any]) -> dict[str, Any]:
+    def _insert(self, data: dict[str, Any]) -> SessionInstanceRecord:
         row = _row(self._DEFAULTS, data)
         row["id"] = row["id"] or str(uuid.uuid4())
         row["date"] = row["date"] or date.today().isoformat()
@@ -330,17 +331,19 @@ class InMemorySessionInstanceRepository:
 
     # -- interface ----------------------------------------------------------
 
-    async def add(self, data: dict[str, Any]) -> dict[str, Any]:
+    async def add(self, data: dict[str, Any]) -> SessionInstanceRecord:
         return self._insert(data)
 
-    async def get(self, instance_id: str) -> dict[str, Any] | None:
+    async def get(self, instance_id: str) -> SessionInstanceRecord | None:
         row = self._store.get(instance_id)
         return _instance_record(row) if row else None
 
-    async def list(self) -> list[dict[str, Any]]:
+    async def list(self) -> list[SessionInstanceRecord]:
         return [_instance_record(r) for r in self._store.values()]
 
-    async def list_upcoming(self, as_of: date | None = None) -> list[dict[str, Any]]:
+    async def list_upcoming(
+        self, as_of: date | None = None
+    ) -> list[SessionInstanceRecord]:
         today = (as_of or date.today()).isoformat()
         return [
             _instance_record(r)
@@ -350,7 +353,7 @@ class InMemorySessionInstanceRepository:
 
     async def list_in_range(
         self, from_date: date, to_date: date
-    ) -> list[dict[str, Any]]:
+    ) -> list[SessionInstanceRecord]:
         from_iso, to_iso = from_date.isoformat(), to_date.isoformat()
         return [
             _instance_record(r)
@@ -358,15 +361,15 @@ class InMemorySessionInstanceRepository:
             if from_iso <= r["date"] <= to_iso
         ]
 
-    async def cancel(self, instance_id: str) -> dict[str, Any] | None:
+    async def cancel(self, instance_id: str) -> SessionInstanceRecord | None:
         return self._set_cancelled(instance_id, True)
 
-    async def reinstate(self, instance_id: str) -> dict[str, Any] | None:
+    async def reinstate(self, instance_id: str) -> SessionInstanceRecord | None:
         return self._set_cancelled(instance_id, False)
 
     def _set_cancelled(
         self, instance_id: str, cancelled: bool
-    ) -> dict[str, Any] | None:
+    ) -> SessionInstanceRecord | None:
         row = self._store.get(instance_id)
         if row is None:
             return None
@@ -375,7 +378,7 @@ class InMemorySessionInstanceRepository:
 
     async def update(
         self, instance_id: str, data: dict[str, Any]
-    ) -> dict[str, Any] | None:
+    ) -> SessionInstanceRecord | None:
         row = self._store.get(instance_id)
         if row is None:
             return None
@@ -385,14 +388,14 @@ class InMemorySessionInstanceRepository:
         row["edited"] = True
         return _instance_record(row)
 
-    async def delete_unattended(self, instance_id: str) -> dict[str, Any] | None:
+    async def delete_unattended(self, instance_id: str) -> SessionInstanceRecord | None:
         # No Attendance lives here: the in-memory attendance fake is separate.
         row = self._store.pop(instance_id, None)
         return _instance_record(row) if row else None
 
     async def cancel_future_for_template(
         self, template_id: str, as_of_date: date
-    ) -> list[dict[str, Any]]:
+    ) -> list[SessionInstanceRecord]:
         as_of = as_of_date.isoformat()
         cancelled = []
         for row in self._store.values():
@@ -406,30 +409,30 @@ class InMemorySessionInstanceRepository:
         return cancelled
 
 
-def _instance_record(row: dict[str, Any]) -> dict[str, Any]:
-    """Mirror of ``_instance_to_dict`` in app/sessions/repository.py."""
+def _instance_record(row: dict[str, Any]) -> SessionInstanceRecord:
+    """Mirror of ``_instance_to_record`` in app/sessions/repository.py."""
     segments = [SegmentRecord(**s) for s in row["segments"]]
     start_time, end_time = _segments_envelope(segments)
-    return {
-        "id": row["id"],
-        "title": row["title"],
-        "scheduled_at": f"{row['date']}T{start_time}:00",
-        "start_time": start_time,
-        "end_time": end_time,
-        "duration_minutes": _minutes_between(start_time, end_time) if segments else 0,
-        "location": row["location"],
-        "template_id": row["template_id"],
-        "original_date": row["original_date"],
-        "edited": row["edited"],
-        "status": "cancelled" if row["cancelled"] else "scheduled",
-        "date": row["date"],
-        "cancelled": row["cancelled"],
-        "info": row["info"],
-        "coach_notes": row["coach_notes"],
-        "checkin_window_before_minutes": row["checkin_window_before_minutes"],
-        "checkin_window_after_minutes": row["checkin_window_after_minutes"],
-        "segments": [s.model_dump() for s in segments],
-    }
+    return SessionInstanceRecord(
+        id=row["id"],
+        title=row["title"],
+        date=row["date"],
+        scheduled_at=f"{row['date']}T{start_time}:00",
+        start_time=start_time,
+        end_time=end_time,
+        duration_minutes=_minutes_between(start_time, end_time),
+        location=row["location"],
+        template_id=row["template_id"],
+        original_date=row["original_date"],
+        edited=row["edited"],
+        status="cancelled" if row["cancelled"] else "scheduled",
+        cancelled=row["cancelled"],
+        info=row["info"],
+        coach_notes=row["coach_notes"],
+        checkin_window_before_minutes=row["checkin_window_before_minutes"],
+        checkin_window_after_minutes=row["checkin_window_after_minutes"],
+        segments=segments,
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -30,6 +30,7 @@ from app.main import app
 from app.members.dependencies import get_current_member_id
 from app.sessions.dependencies import get_session_instance_repo
 from app.sessions.envelope import envelope_bounds
+from app.sessions.repository import SessionInstanceRecord
 from app.settings.dependencies import get_dojo_settings_repo
 from tests.auth_support import sign_in
 from tests.fake_repositories import (
@@ -99,7 +100,7 @@ class _AttendanceSessionRepo(InMemorySessionInstanceRepository):
 
     def seed(  # type: ignore[override]
         self, cancelled: bool = False, now: datetime | None = None
-    ) -> dict[str, Any]:
+    ) -> SessionInstanceRecord:
         now = now or datetime.now()
         return super().seed(
             date=now.strftime("%Y-%m-%d"),
@@ -171,7 +172,7 @@ async def test_member_can_checkin_to_session(
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.post(f"/sessions/{session['id']}/checkin")
+        response = await c.post(f"/sessions/{session.id}/checkin")
 
     # Body on failure: this assertion produced a bare `assert 403 == 200` once
     # under a full run and passed in isolation (#283). The session is seeded at
@@ -181,7 +182,7 @@ async def test_member_can_checkin_to_session(
     assert response.status_code == 200, response.text
     body = response.json()
     assert "id" in body
-    assert body["session_id"] == session["id"]
+    assert body["session_id"] == session.id
     # The Member id, not the caller's Account id (#340)
     assert body["member_id"] == _MEMBER_RECORD_ID
     assert "checked_in_at" in body
@@ -215,12 +216,10 @@ def test_seeded_session_envelope_never_ends_before_it_starts(
     at = datetime.now().replace(hour=hour, minute=minute, second=0, microsecond=0)
     session = session_repo.seed(cancelled=False, now=at)
 
-    assert session["start_time"] == expected_start
-    assert session["end_time"] == expected_end
+    assert session.start_time == expected_start
+    assert session.end_time == expected_end
 
-    start, end = envelope_bounds(
-        session["date"], session["start_time"], session["end_time"]
-    )
+    start, end = envelope_bounds(session.date, session.start_time, session.end_time)
     assert end - start == timedelta(minutes=30)
 
 
@@ -241,7 +240,7 @@ async def test_checkin_without_a_member_record_is_rejected(
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.post(f"/sessions/{session['id']}/checkin")
+        response = await c.post(f"/sessions/{session.id}/checkin")
 
     assert response.status_code == 403, response.text
 
@@ -255,7 +254,7 @@ async def test_unauthenticated_checkin_returns_401(
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.post(f"/sessions/{session['id']}/checkin")
+        response = await c.post(f"/sessions/{session.id}/checkin")
 
     assert response.status_code == 401
 
@@ -290,7 +289,7 @@ async def test_member_cannot_checkin_to_cancelled_session(
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.post(f"/sessions/{session['id']}/checkin")
+        response = await c.post(f"/sessions/{session.id}/checkin")
 
     assert response.status_code == 409
 
@@ -308,13 +307,13 @@ async def test_admin_can_list_session_attendance(
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
 
     # Seed two check-ins directly via the stub repo
-    await attendance_repo.check_in(session["id"], "member-1", "self")
-    await attendance_repo.check_in(session["id"], "member-2", "self")
+    await attendance_repo.check_in(session.id, "member-1", "self")
+    await attendance_repo.check_in(session.id, "member-2", "self")
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.get(f"/sessions/{session['id']}/attendance")
+        response = await c.get(f"/sessions/{session.id}/attendance")
 
     assert response.status_code == 200
     body = response.json()
@@ -335,7 +334,7 @@ async def test_member_cannot_list_attendance(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.get(
-            f"/sessions/{session['id']}/attendance",
+            f"/sessions/{session.id}/attendance",
             cookies={"access_token": _member_token()},
         )
 
@@ -358,13 +357,13 @@ async def test_admin_mark_attended_returns_201(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.post(
-            f"/sessions/{session['id']}/attendance",
+            f"/sessions/{session.id}/attendance",
             json={"member_id": _SOME_MEMBER_UUID},
         )
 
     assert response.status_code == 201
     body = response.json()
-    assert body["session_id"] == session["id"]
+    assert body["session_id"] == session.id
     assert body["member_id"] == _SOME_MEMBER_UUID
     assert body["recorded_by"] == _ADMIN.sub
 
@@ -374,14 +373,14 @@ async def test_admin_marking_a_member_already_present_returns_409(
     attendance_repo: InMemoryAttendanceRepository,
 ) -> None:
     session = session_repo.seed(cancelled=False)
-    attendance_repo.seed(session_id=session["id"], member_id=_SOME_MEMBER_UUID)
+    attendance_repo.seed(session_id=session.id, member_id=_SOME_MEMBER_UUID)
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.post(
-            f"/sessions/{session['id']}/attendance",
+            f"/sessions/{session.id}/attendance",
             json={"member_id": _SOME_MEMBER_UUID},
         )
 
@@ -418,7 +417,7 @@ async def test_admin_mark_attended_missing_member_id_returns_422(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.post(
-            f"/sessions/{session['id']}/attendance",
+            f"/sessions/{session.id}/attendance",
             json={},
         )
 
@@ -435,7 +434,7 @@ async def test_member_cannot_admin_mark_attended(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.post(
-            f"/sessions/{session['id']}/attendance",
+            f"/sessions/{session.id}/attendance",
             json={"member_id": "some-member-uuid"},
             cookies={"access_token": _member_token()},
         )
@@ -454,7 +453,7 @@ async def test_admin_remove_attendance_returns_204(
 ) -> None:
     session = session_repo.seed(cancelled=False)
     await attendance_repo.admin_mark_attended(
-        session["id"], _SOME_MEMBER_UUID, "admin-uuid"
+        session.id, _SOME_MEMBER_UUID, "admin-uuid"
     )
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
 
@@ -462,7 +461,7 @@ async def test_admin_remove_attendance_returns_204(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.delete(
-            f"/sessions/{session['id']}/attendance/{_SOME_MEMBER_UUID}"
+            f"/sessions/{session.id}/attendance/{_SOME_MEMBER_UUID}"
         )
 
     assert response.status_code == 204
@@ -479,7 +478,7 @@ async def test_admin_remove_attendance_not_found_returns_404(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.delete(
-            f"/sessions/{session['id']}/attendance/{_NONEXISTENT_MEMBER_UUID}"
+            f"/sessions/{session.id}/attendance/{_NONEXISTENT_MEMBER_UUID}"
         )
 
     assert response.status_code == 404
@@ -495,7 +494,7 @@ async def test_member_cannot_remove_attendance(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.delete(
-            f"/sessions/{session['id']}/attendance/{_SOME_MEMBER_UUID}",
+            f"/sessions/{session.id}/attendance/{_SOME_MEMBER_UUID}",
             cookies={"access_token": _member_token()},
         )
 
@@ -518,13 +517,13 @@ async def test_admin_add_visitor_returns_201(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.post(
-            f"/sessions/{session['id']}/visitors",
+            f"/sessions/{session.id}/visitors",
             json={"visitor_name": "John Guest"},
         )
 
     assert response.status_code == 201
     body = response.json()
-    assert body["session_id"] == session["id"]
+    assert body["session_id"] == session.id
     assert body["visitor_name"] == "John Guest"
     assert body["member_id"] is None
 
@@ -558,7 +557,7 @@ async def test_admin_add_visitor_missing_name_returns_422(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.post(
-            f"/sessions/{session['id']}/visitors",
+            f"/sessions/{session.id}/visitors",
             json={},
         )
 
@@ -575,7 +574,7 @@ async def test_member_cannot_add_visitor(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.post(
-            f"/sessions/{session['id']}/visitors",
+            f"/sessions/{session.id}/visitors",
             json={"visitor_name": "John Guest"},
             cookies={"access_token": _member_token()},
         )
@@ -595,13 +594,13 @@ async def test_session_attendance_includes_visitors(
     session = session_repo.seed(cancelled=False)
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
 
-    await attendance_repo.admin_mark_attended(session["id"], "member-1", "admin-uuid")
-    await attendance_repo.add_visitor(session["id"], "Visitor One", "admin-uuid")
+    await attendance_repo.admin_mark_attended(session.id, "member-1", "admin-uuid")
+    await attendance_repo.add_visitor(session.id, "Visitor One", "admin-uuid")
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.get(f"/sessions/{session['id']}/attendance")
+        response = await c.get(f"/sessions/{session.id}/attendance")
 
     assert response.status_code == 200
     body = response.json()
@@ -623,12 +622,12 @@ async def test_attendance_record_has_visitor_name_field(
     session = session_repo.seed(cancelled=False)
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
 
-    await attendance_repo.admin_mark_attended(session["id"], "member-1", "admin-uuid")
+    await attendance_repo.admin_mark_attended(session.id, "member-1", "admin-uuid")
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.get(f"/sessions/{session['id']}/attendance")
+        response = await c.get(f"/sessions/{session.id}/attendance")
 
     assert response.status_code == 200
     body = response.json()
@@ -712,11 +711,11 @@ async def test_own_history_includes_a_self_checkin(
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        assert (await c.post(f"/sessions/{session['id']}/checkin")).status_code == 200
+        assert (await c.post(f"/sessions/{session.id}/checkin")).status_code == 200
         response = await c.get(f"/members/{_MEMBER_RECORD_ID}/attendance")
 
     assert response.status_code == 200, response.text
-    assert [r["session_id"] for r in response.json()] == [session["id"]]
+    assert [r["session_id"] for r in response.json()] == [session.id]
 
 
 async def test_member_cannot_get_other_member_attendance_history(
@@ -758,12 +757,12 @@ async def test_attendance_list_includes_display_name_for_member(
 
     # The name the SQL implementation's outer join against Member would resolve
     attendance_repo.display_names["member-1"] = "Alice Kendo"
-    await attendance_repo.admin_mark_attended(session["id"], "member-1", "admin-uuid")
+    await attendance_repo.admin_mark_attended(session.id, "member-1", "admin-uuid")
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.get(f"/sessions/{session['id']}/attendance")
+        response = await c.get(f"/sessions/{session.id}/attendance")
 
     assert response.status_code == 200
     body = response.json()
@@ -779,12 +778,12 @@ async def test_attendance_list_display_name_null_for_visitor(
     session = session_repo.seed(cancelled=False)
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
 
-    await attendance_repo.add_visitor(session["id"], "Drop-in Guest", "admin-uuid")
+    await attendance_repo.add_visitor(session.id, "Drop-in Guest", "admin-uuid")
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.get(f"/sessions/{session['id']}/attendance")
+        response = await c.get(f"/sessions/{session.id}/attendance")
 
     assert response.status_code == 200
     body = response.json()
@@ -838,7 +837,7 @@ async def test_a_check_in_that_loses_the_race_gets_409_not_500(
     session = session_repo.seed(cancelled=False)
     db_client.add_all(
         [
-            SessionInstance(id=session["id"], title="Keiko", date=session["date"]),
+            SessionInstance(id=session.id, title="Keiko", date=session.date),
             Member(
                 id=_MEMBER_RECORD_ID,
                 first_name="Ai",
@@ -852,7 +851,7 @@ async def test_a_check_in_that_loses_the_race_gets_409_not_500(
     )
     await db_client.flush()
     repo = SqlAttendanceRepository(db_client)
-    await repo.check_in(session["id"], _MEMBER_RECORD_ID, _MEMBER.sub)
+    await repo.check_in(session.id, _MEMBER_RECORD_ID, _MEMBER.sub)
 
     # The other request inserted between this one's guard and its insert.
     async def _guard_misses(*_args: Any) -> None:
@@ -865,7 +864,7 @@ async def test_a_check_in_that_loses_the_race_gets_409_not_500(
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.post(f"/sessions/{session['id']}/checkin")
+        response = await c.post(f"/sessions/{session.id}/checkin")
 
     assert response.status_code == 409, response.text
     assert response.json()["detail"] == "Already checked in"

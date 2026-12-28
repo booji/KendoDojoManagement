@@ -55,13 +55,13 @@ async def _attended(db, member_id: str, title: str, date: str) -> str:
     await db.execute(
         insert(Attendance).values(
             id=str(uuid.uuid4()),
-            session_id=instance["id"],
+            session_id=instance.id,
             member_id=member_id,
             checked_in_at=f"{date}T19:00:00+00:00",
             recorded_by=_ADMIN.sub,
         )
     )
-    return instance["id"]
+    return instance.id
 
 
 async def _history(member_id: str) -> list[dict]:

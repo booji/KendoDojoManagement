@@ -68,7 +68,7 @@ async def _session(db, date: str) -> str:
     instance = await SqlSessionInstanceRepository(db).add(
         {"title": "Keiko", "date": date, "segments": [_SEGMENT]}
     )
-    return instance["id"]
+    return instance.id
 
 
 async def _attend(db, session_id: str, member_id: str) -> None:

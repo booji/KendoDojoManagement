@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import JSONResponse
 
 from app import config
+from app.attendance.repository import AttendanceFiguresRecord
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.db.unit_of_work import AbstractUnitOfWork
@@ -20,26 +21,26 @@ from app.sessions.dependencies import (
     get_session_template_repo,
     get_session_type_repo,
 )
-from app.sessions.ical import build_ical, feed_url_name
+from app.sessions.ical import FeedSegment, FeedSession, build_ical, feed_url_name
 from app.sessions.reader import (
     SessionCaller,
     SessionRead,
     SessionReader,
+    admin_read,
     checkin_link,
-    read_as,
+    segment_read,
 )
 from app.sessions.repository import (
     AbstractSessionInstanceRepository,
     AbstractSessionTemplateRepository,
     AbstractSessionTypeRepository,
-    SegmentRecord,
+    SessionInstanceRecord,
     SessionTemplateRecord,
     SessionTypeRecord,
 )
 from app.sessions.schemas import (
     GenerateRequest,
     SegmentCreate,
-    SegmentRead,
     SessionInstanceCreate,
     SessionInstanceRead,
     SessionInstanceUpdate,
@@ -57,24 +58,16 @@ from app.settings.repository import AbstractDojoSettingsRepository
 router = APIRouter(tags=["sessions"])
 
 
-def _admin_read(raw: dict[str, Any]) -> dict[str, Any]:
-    """What an Admin write returns. The Attendance figures stay at their
-    defaults: only ``SessionReader`` fills them in (#646)."""
-    return read_as(SessionInstanceRead, raw).model_dump()
+def _admin_response(record: SessionInstanceRecord) -> SessionInstanceRead:
+    """What an Admin write returns. The Attendance figures are zero: only
+    ``SessionReader`` fills them in (#646)."""
+    return admin_read(
+        record, AttendanceFiguresRecord(attendance_count=0, is_checked_in=False)
+    )
 
 
 def _type_response(record: SessionTypeRecord) -> SessionTypeRead:
     return SessionTypeRead(id=record.id, name=record.name, colour=record.colour)
-
-
-def _segment_response(record: SegmentRecord) -> SegmentRead:
-    return SegmentRead(
-        id=record.id,
-        start_time=record.start_time,
-        duration_minutes=record.duration_minutes,
-        title=record.title,
-        type_ids=record.type_ids,
-    )
 
 
 def _template_response(record: SessionTemplateRecord) -> SessionTemplateRead:
@@ -93,7 +86,7 @@ def _template_response(record: SessionTemplateRecord) -> SessionTemplateRead:
         info=record.info,
         coach_notes=record.coach_notes,
         is_active=record.is_active,
-        segments=[_segment_response(s) for s in record.segments],
+        segments=[segment_read(s) for s in record.segments],
     )
 
 
@@ -156,13 +149,27 @@ async def update_session_type(
     return _type_response(result)
 
 
-def _enrich_segments_with_type_names(
-    segments: list[dict[str, Any]], types: dict[str, str]
-) -> list[dict[str, Any]]:
-    return [
-        {**seg, "type_names": [types.get(tid, "") for tid in seg.get("type_ids", [])]}
-        for seg in segments
-    ]
+def _feed_session(
+    record: SessionInstanceRecord, type_names: dict[str, str]
+) -> FeedSession:
+    return FeedSession(
+        id=record.id,
+        title=record.title,
+        date=record.date,
+        location=record.location,
+        info=record.info,
+        cancelled=record.cancelled,
+        checkin_link=checkin_link(record.id),
+        segments=[
+            FeedSegment(
+                start_time=segment.start_time,
+                duration_minutes=segment.duration_minutes,
+                title=segment.title,
+                type_names=[type_names.get(tid, "") for tid in segment.type_ids],
+            )
+            for segment in record.segments
+        ],
+    )
 
 
 @router.get("/sessions/ical/{name}")
@@ -183,17 +190,11 @@ async def get_sessions_ical(
             status_code=status.HTTP_404_NOT_FOUND, detail="Calendar feed not found"
         )
     sessions = await repo.list_upcoming()
-    types = {t.id: t.name for t in await type_repo.list()}
-    enriched = [
-        {
-            **s,
-            "segments": _enrich_segments_with_type_names(s.get("segments", []), types),
-            "checkin_link": checkin_link(s["id"]),
-        }
-        for s in sessions
-    ]
+    type_names = {t.id: t.name for t in await type_repo.list()}
     content = build_ical(
-        enriched, tz_name=config.TIMEZONE, calendar_name=settings.dojo_name
+        [_feed_session(s, type_names) for s in sessions],
+        tz_name=config.TIMEZONE,
+        calendar_name=settings.dojo_name,
     )
     return Response(content=content, media_type="text/calendar; charset=utf-8")
 
@@ -218,10 +219,10 @@ async def create_session_type(
 def _type_is_referenced(
     type_id: str,
     templates: list[SessionTemplateRecord],
-    instances: list[dict[str, Any]],
+    instances: list[SessionInstanceRecord],
 ) -> bool:
     return any(type_id in seg.type_ids for t in templates for seg in t.segments) or any(
-        type_id in seg["type_ids"] for i in instances for seg in i["segments"]
+        type_id in seg.type_ids for i in instances for seg in i.segments
     )
 
 
@@ -300,7 +301,7 @@ async def generate_session_instances(
     template_repo: _TmplRepo,
     instance_repo: _InstRepo,
     uow: _UoW,
-) -> list[dict[str, Any]]:
+) -> list[SessionInstanceRead]:
     try:
         created = await templates.generate_to_horizon(
             str(template_id),
@@ -317,7 +318,7 @@ async def generate_session_instances(
             status_code=status.HTTP_404_NOT_FOUND, detail="Template not found"
         )
     await uow.commit()
-    return [_admin_read(record) for record in created]
+    return [_admin_response(record) for record in created]
 
 
 # ---------------------------------------------------------------------------
@@ -333,7 +334,7 @@ async def create_adhoc_session(
     type_repo: _TypeRepo,
     template_repo: _TmplRepo,
     uow: _UoW,
-) -> dict[str, Any]:
+) -> SessionInstanceRead:
     await _require_known_types(payload.segments, type_repo)
     # Same reason, and the same 422, as the types: template_id is a foreign
     # key named in the body (#586).
@@ -347,7 +348,7 @@ async def create_adhoc_session(
         )
     result = await repo.add(payload.model_dump())
     await uow.commit()
-    return _admin_read(result)
+    return _admin_response(result)
 
 
 @router.post("/sessions/{instance_id}/cancel")
@@ -356,7 +357,7 @@ async def cancel_session_instance(
     _claims: _Admin,
     repo: _InstRepo,
     uow: _UoW,
-) -> dict[str, Any]:
+) -> SessionInstanceRead:
     record = await repo.cancel(str(instance_id))
     if record is None:
         raise HTTPException(
@@ -364,7 +365,7 @@ async def cancel_session_instance(
             detail="Session instance not found",
         )
     await uow.commit()
-    return _admin_read(record)
+    return _admin_response(record)
 
 
 @router.post("/sessions/{instance_id}/reinstate")
@@ -373,7 +374,7 @@ async def reinstate_session_instance(
     _claims: _Admin,
     repo: _InstRepo,
     uow: _UoW,
-) -> dict[str, Any]:
+) -> SessionInstanceRead:
     """Undo a Cancellation (#579). A cancelled series stays cancelled: this
     puts back only the one Session."""
     record = await repo.reinstate(str(instance_id))
@@ -383,7 +384,7 @@ async def reinstate_session_instance(
             detail="Session instance not found",
         )
     await uow.commit()
-    return _admin_read(record)
+    return _admin_response(record)
 
 
 # response_model here is for OpenAPI only: a union does not choose by role. It
@@ -430,7 +431,7 @@ async def update_session_instance(
     repo: _InstRepo,
     type_repo: _TypeRepo,
     uow: _UoW,
-) -> dict[str, Any]:
+) -> SessionInstanceRead:
     await _require_known_types(payload.segments, type_repo)
     record = await repo.update(str(instance_id), payload.changes())
     if record is None:
@@ -439,7 +440,7 @@ async def update_session_instance(
             detail="Session instance not found",
         )
     await uow.commit()
-    return _admin_read(record)
+    return _admin_response(record)
 
 
 @router.patch("/sessions/templates/{template_id}")

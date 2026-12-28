@@ -331,7 +331,7 @@ async def test_unknown_type_is_422_on_every_segment_write(
                 json={**template_body, "end_date": "2026-08-06", "segments": bad},
             ),
             await c.patch(f"/sessions/templates/{template.id}", json={"segments": bad}),
-            await c.put(f"/sessions/{instance['id']}", json={"segments": bad}),
+            await c.put(f"/sessions/{instance.id}", json={"segments": bad}),
         ]
 
     for response in responses:
@@ -339,9 +339,7 @@ async def test_unknown_type_is_422_on_every_segment_write(
         assert response.json()["detail"] == "Session type not found"
     assert len(await template_repo.list()) == 1
     assert (await template_repo.get(template.id)).segments[0].type_ids == [known]
-    assert (await instance_repo.get(instance["id"]))["segments"][0]["type_ids"] == [
-        known
-    ]
+    assert (await instance_repo.get(instance.id)).segments[0].type_ids == [known]
 
 
 async def test_create_session_with_nonpositive_duration_returns_422(

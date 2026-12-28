@@ -30,6 +30,7 @@ from typing import Any
 from app.sessions.repository import (
     AbstractSessionInstanceRepository,
     AbstractSessionTemplateRepository,
+    SessionInstanceRecord,
     SessionTemplateRecord,
 )
 from app.sessions.service import (
@@ -42,15 +43,15 @@ from app.sessions.service import (
 
 async def _slots_for(
     template_id: str, instance_repo: AbstractSessionInstanceRepository
-) -> dict[str, dict[str, Any]]:
+) -> dict[str, SessionInstanceRecord]:
     """The template's Sessions, keyed by the slot each covers: the date it was
     generated for, wherever it has since been moved (#578). A Session with no
     slot (ad-hoc, or a pre-#578 duplicate) covers none and is never
     reconciled."""
     return {
-        record["original_date"]: record
+        slot: record
         for record in await instance_repo.list()
-        if record.get("template_id") == template_id and record.get("original_date")
+        if record.template_id == template_id and (slot := record.original_date)
     }
 
 
@@ -98,12 +99,8 @@ async def _apply_recurrence_delta(
             await instance_repo.add(data)
 
     for slot, record in existing.items():
-        if (
-            slot not in wanted_slots
-            and record["date"] >= today
-            and not record["edited"]
-        ):
-            await instance_repo.delete_unattended(record["id"])
+        if slot not in wanted_slots and record.date >= today and not record.edited:
+            await instance_repo.delete_unattended(record.id)
 
 
 async def create(
@@ -124,7 +121,7 @@ async def generate_to_horizon(
     horizon: date,
     template_repo: AbstractSessionTemplateRepository,
     instance_repo: AbstractSessionInstanceRepository,
-) -> list[dict[str, Any]] | None:
+) -> list[SessionInstanceRecord] | None:
     """Generate instances up to ``horizon``, skipping dates already covered.
 
     Returns the instances created — empty when the horizon adds none — or None

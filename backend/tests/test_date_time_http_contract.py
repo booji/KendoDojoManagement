@@ -74,7 +74,7 @@ async def _session(session) -> str:
     instance = await SqlSessionInstanceRepository(session).add(
         {"title": "Keiko", "date": "2026-10-01", "segments": [_SEGMENT]}
     )
-    return instance["id"]
+    return instance.id
 
 
 async def test_member_dates(db_client) -> None:

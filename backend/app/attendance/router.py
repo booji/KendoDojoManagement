@@ -27,7 +27,10 @@ from app.members.dependencies import get_current_member_id
 from app.sessions.checkin_window import CheckinWindowStatus, classify_checkin_window
 from app.sessions.dependencies import get_session_instance_repo
 from app.sessions.envelope import envelope_bounds
-from app.sessions.repository import AbstractSessionInstanceRepository
+from app.sessions.repository import (
+    AbstractSessionInstanceRepository,
+    SessionInstanceRecord,
+)
 from app.settings.dependencies import get_dojo_settings_repo
 from app.settings.repository import AbstractDojoSettingsRepository
 
@@ -86,10 +89,12 @@ def _to_history_read(record: MemberAttendanceRecord) -> MemberAttendanceRead:
     )
 
 
-def _session_envelope_datetimes(session: dict) -> tuple[datetime, datetime]:
+def _session_envelope_datetimes(
+    session: SessionInstanceRecord,
+) -> tuple[datetime, datetime]:
     # end_time may be "24:00" or beyond when a segment runs to/past midnight;
     # envelope_bounds rolls those hours into the next day rather than crashing.
-    return envelope_bounds(session["date"], session["start_time"], session["end_time"])
+    return envelope_bounds(session.date, session.start_time, session.end_time)
 
 
 @router.post("/sessions/{session_id}/checkin")
@@ -108,7 +113,7 @@ async def checkin_to_session(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
         )
-    if session.get("cancelled"):
+    if session.cancelled:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Session is cancelled"
         )
@@ -119,8 +124,8 @@ async def checkin_to_session(
         )
     session_start, session_end = _session_envelope_datetimes(session)
     settings = await settings_repo.get()
-    override_before = session.get("checkin_window_before_minutes")
-    override_after = session.get("checkin_window_after_minutes")
+    override_before = session.checkin_window_before_minutes
+    override_after = session.checkin_window_after_minutes
     effective_before = (
         override_before
         if override_before is not None

@@ -106,8 +106,7 @@ reference:
   out" and "null" distinct.
 
 `backend/tests/test_repository_conventions.py` enforces the return types.
-Repositories not converted yet are listed in its `UNCONVERTED`, which may only
-shrink.
+Its `UNCONVERTED` list is empty and stays that way.
 
 ### Unit of Work
 A request's transaction is the `AbstractUnitOfWork` from `app.dependencies.get_uow`.
@@ -142,7 +141,7 @@ needs a stated reason. `GET /session-types` is unguarded with none, pending
 A field one audience must not see is kept out by that audience's response
 model, never by blanking or deleting a key before returning a dict. The route
 declares the model (`response_model` or a typed return), so a field the model
-does not list cannot be sent. The iCal feed's `_PUBLIC_FIELDS` allowlist
+does not list cannot be sent. The iCal feed's `FeedSession`
 (`app/sessions/ical.py`) and `MemberSessionInstanceRead` are the references. A
 `response_model` union does not choose by audience, so a route serving two
 audiences serializes with the model it chose and returns that response:

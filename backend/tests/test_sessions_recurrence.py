@@ -168,11 +168,11 @@ async def test_generate_idempotent() -> None:
     repo = InMemorySessionInstanceRepository()
 
     for _ in range(2):
-        persisted = {r["date"] for r in await repo.list()}
+        persisted = {r.date for r in await repo.list()}
         for data in generate_instances(template, horizon, persisted):
             await repo.add(data)
 
-    dates = [r["date"] for r in await repo.list()]
+    dates = [r.date for r in await repo.list()]
     assert len(dates) == len(set(dates)), (
         f"Duplicate dates found after two generate calls: {sorted(dates)}"
     )

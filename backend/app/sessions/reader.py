@@ -5,11 +5,21 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from datetime import date
-from typing import Any
 
-from app.attendance.repository import AbstractAttendanceRepository
-from app.sessions.repository import AbstractSessionInstanceRepository
-from app.sessions.schemas import MemberSessionInstanceRead, SessionInstanceRead
+from app.attendance.repository import (
+    AbstractAttendanceRepository,
+    AttendanceFiguresRecord,
+)
+from app.sessions.repository import (
+    AbstractSessionInstanceRepository,
+    SegmentRecord,
+    SessionInstanceRecord,
+)
+from app.sessions.schemas import (
+    MemberSessionInstanceRead,
+    SegmentRead,
+    SessionInstanceRead,
+)
 
 SessionRead = SessionInstanceRead | MemberSessionInstanceRead
 
@@ -37,12 +47,45 @@ def checkin_link(session_id: str) -> str:
     return f"{origin.rstrip('/')}/checkin/session/{session_id}"
 
 
-def read_as[Read: MemberSessionInstanceRead](
-    model: type[Read], record: dict[str, Any]
-) -> Read:
-    """A repository record as ``model``, with its check-in link. The model is
-    an allowlist: record fields it does not declare are dropped here."""
-    return model.model_validate({**record, "checkin_link": checkin_link(record["id"])})
+def segment_read(record: SegmentRecord) -> SegmentRead:
+    return SegmentRead(
+        id=record.id,
+        start_time=record.start_time,
+        duration_minutes=record.duration_minutes,
+        title=record.title,
+        type_ids=record.type_ids,
+    )
+
+
+def member_read(
+    record: SessionInstanceRecord, figures: AttendanceFiguresRecord
+) -> MemberSessionInstanceRead:
+    return MemberSessionInstanceRead(
+        id=record.id,
+        title=record.title,
+        date=record.date,
+        start_time=record.start_time,
+        duration_minutes=record.duration_minutes,
+        template_id=record.template_id,
+        cancelled=record.cancelled,
+        location=record.location,
+        info=record.info,
+        checkin_link=checkin_link(record.id),
+        checkin_window_before_minutes=record.checkin_window_before_minutes,
+        checkin_window_after_minutes=record.checkin_window_after_minutes,
+        attendance_count=figures.attendance_count,
+        is_checked_in=figures.is_checked_in,
+        segments=[segment_read(s) for s in record.segments],
+    )
+
+
+def admin_read(
+    record: SessionInstanceRecord, figures: AttendanceFiguresRecord
+) -> SessionInstanceRead:
+    """The member's fields plus the admin-only ones, each named here (#619)."""
+    return SessionInstanceRead(
+        **dict(member_read(record, figures)), coach_notes=record.coach_notes
+    )
 
 
 class SessionReader:
@@ -71,7 +114,7 @@ class SessionReader:
     ) -> list[SessionRead]:
         records = await self._sessions.list_in_range(from_date, to_date)
         if not caller.is_admin:
-            records = [r for r in records if not r["cancelled"]]
+            records = [r for r in records if not r.cancelled]
         return await self._read(caller, records)
 
     async def upcoming(self, caller: SessionCaller) -> list[SessionRead]:
@@ -85,24 +128,14 @@ class SessionReader:
         return read
 
     async def _read(
-        self, caller: SessionCaller, records: list[dict[str, Any]]
+        self, caller: SessionCaller, records: list[SessionInstanceRecord]
     ) -> list[SessionRead]:
-        model = SessionInstanceRead if caller.is_admin else MemberSessionInstanceRead
+        read = admin_read if caller.is_admin else member_read
         # One call for every Session, never one per Session (#339).
         figures = await self._attendance.summary_for_sessions(
-            [r["id"] for r in records], caller.member_id
+            [r.id for r in records], caller.member_id
         )
-        reads = [
-            read_as(
-                model,
-                {
-                    **r,
-                    "attendance_count": figures[r["id"]].attendance_count,
-                    "is_checked_in": figures[r["id"]].is_checked_in,
-                },
-            )
-            for r in records
-        ]
+        reads = [read(r, figures[r.id]) for r in records]
         # The repositories return storage order, and the calendar and Sessions
         # page group in arrival order (#644).
         return sorted(reads, key=lambda s: (s.date, s.start_time))

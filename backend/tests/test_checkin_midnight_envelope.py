@@ -152,7 +152,7 @@ async def test_checkin_past_midnight_envelope_does_not_500(
     )
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    response = await _post_checkin(session["id"])
+    response = await _post_checkin(session.id)
 
     assert response.status_code != 500
     assert response.status_code == 200

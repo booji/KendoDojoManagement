@@ -23,6 +23,7 @@ from app.sessions.dependencies import (
     get_session_template_repo,
     get_session_type_repo,
 )
+from app.sessions.repository import SessionInstanceRecord
 from tests.fake_repositories import (
     InMemorySessionInstanceRepository,
     InMemorySessionTemplateRepository,
@@ -82,7 +83,7 @@ _TYPE_ID = str(uuid.uuid4())
 async def _seed_session(
     repo: InMemorySessionInstanceRepository,
     session_date: str,
-) -> dict[str, Any]:
+) -> SessionInstanceRecord:
     data: dict[str, Any] = {
         "title": "Keiko",
         "date": session_date,
@@ -122,7 +123,7 @@ async def test_range_query_returns_sessions_within_date_range(
     assert response.status_code == 200
     sessions = response.json()
     ids = [s["id"] for s in sessions]
-    assert inside["id"] in ids
+    assert inside.id in ids
     # outside-range sessions must not appear
     assert all("2099-06-01" <= s["date"] <= "2099-06-30" for s in sessions), (
         f"Some sessions outside range: {[s['date'] for s in sessions]}"

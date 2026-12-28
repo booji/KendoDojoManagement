@@ -21,7 +21,6 @@ app.dependency_overrides to inject in-memory stubs.
 from __future__ import annotations
 
 import uuid
-from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -35,7 +34,11 @@ from app.sessions.dependencies import (
     get_session_template_repo,
     get_session_type_repo,
 )
-from app.sessions.repository import SessionTemplateRecord, SessionTypeRecord
+from app.sessions.repository import (
+    SessionInstanceRecord,
+    SessionTemplateRecord,
+    SessionTypeRecord,
+)
 from tests.auth_support import sign_in
 from tests.fake_repositories import (
     InMemorySessionInstanceRepository,
@@ -124,7 +127,7 @@ async def _seed_template_with_type(
 
 async def _seed_instance_with_type(
     repo: InMemorySessionInstanceRepository, type_id: str
-) -> dict[str, Any]:
+) -> SessionInstanceRecord:
     """Add an instance with a segment that references type_id."""
     return await repo.add(
         {
