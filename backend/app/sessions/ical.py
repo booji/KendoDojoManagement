@@ -4,36 +4,38 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from html import escape
-from typing import Any
 from zoneinfo import ZoneInfo
 
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
+from pydantic import BaseModel, ConfigDict
 
 from app.sessions.envelope import session_time_envelope
-from app.sessions.schemas import SegmentRead
 
-# Explicit allowlist: only these fields reach the public iCal output.
-# coach_notes, notes and other admin-only fields are never included.
-_PUBLIC_FIELDS = frozenset(
-    {
-        "id",
-        "title",
-        "date",
-        "location",
-        "info",
-        "cancelled",
-        "segments",
-        "checkin_link",
-    }
-)
+# The feed is public, so these two models are its allowlist: what they do not
+# declare (coach_notes above all) cannot reach the output.
 
-# Per-segment fields allowed into the public breakdown. title is public and
-# included; the per-segment note was removed in #406, and this allow-list is
-# what keeps a row written before that from reaching the feed.
-_PUBLIC_SEGMENT_FIELDS = frozenset(
-    {"start_time", "duration_minutes", "type_names", "title"}
-)
+
+class FeedSegment(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    start_time: str  # "HH:MM"
+    duration_minutes: int
+    title: str | None
+    type_names: list[str]
+
+
+class FeedSession(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    title: str
+    date: str  # "YYYY-MM-DD"
+    location: str | None
+    info: str | None
+    cancelled: bool
+    checkin_link: str | None
+    segments: list[FeedSegment]
 
 
 # Session info is markdown. js-default matches the frontend's remark-gfm
@@ -137,34 +139,29 @@ def _fold(line: str) -> str:
     return "\r\n ".join(chunks)
 
 
-def _segment_breakdown_line(segment: dict[str, Any]) -> str:
-    start = segment["start_time"]
+def _segment_breakdown_line(segment: FeedSegment) -> str:
+    start = segment.start_time
     hour, minute = (int(p) for p in start.split(":"))
-    end_minutes = hour * 60 + minute + segment["duration_minutes"]
+    end_minutes = hour * 60 + minute + segment.duration_minutes
     end_hour, end_minute = divmod(end_minutes, 60)
     end = f"{end_hour:02d}:{end_minute:02d}"
-    types = ", ".join(segment.get("type_names") or [])
+    types = ", ".join(segment.type_names)
     # " - "-joined [time-range, types, title?]. Time-range and types are always
     # present (a segment requires at least one type); title is only included
     # when present, so a bare segment never renders a dangling separator.
     # RFC 5545 escaping (applied later) handles any commas/dashes.
     parts = [f"{start}-{end}", types]
-    title = segment.get("title")
-    if title:
-        parts.append(title)
+    if segment.title:
+        parts.append(segment.title)
     return " - ".join(parts)
 
 
-def _build_descriptions(session: dict[str, Any]) -> tuple[str, str] | None:
+def _build_descriptions(session: FeedSession) -> tuple[str, str] | None:
     """The event description as (plain text, HTML), or None when empty: the
     check-in link, then the segment breakdown, then the session's info."""
-    segments = session.get("segments") or []
-    breakdown_lines = [
-        _segment_breakdown_line({k: s.get(k) for k in _PUBLIC_SEGMENT_FIELDS})
-        for s in segments
-    ]
-    info = session.get("info")
-    checkin_link = session.get("checkin_link")
+    breakdown_lines = [_segment_breakdown_line(s) for s in session.segments]
+    info = session.info
+    checkin_link = session.checkin_link
     if not (breakdown_lines or info or checkin_link):
         return None
 
@@ -184,15 +181,12 @@ def _build_descriptions(session: dict[str, Any]) -> tuple[str, str] | None:
     return "\n\n".join(text_parts), f"<html><body>{''.join(html_parts)}</body></html>"
 
 
-def _event_bounds(session: dict[str, Any]) -> tuple[datetime, datetime]:
+def _event_bounds(session: FeedSession) -> tuple[datetime, datetime]:
     """Return the (start, end) naive local datetimes spanning a session's
     segment envelope. These wall-clock times are interpreted in the dojo's
     timezone when a TZID is applied at output time."""
-    date_str = session["date"]  # "YYYY-MM-DD"
-    # A Session is still a dict here, segments included, until #699.
-    start_time_str, end_time_str = session_time_envelope(
-        [SegmentRead.model_validate(s) for s in session.get("segments") or []]
-    )
+    date_str = session.date  # "YYYY-MM-DD"
+    start_time_str, end_time_str = session_time_envelope(session.segments)
 
     year, month, day = (int(p) for p in date_str.split("-"))
     start_hour, start_minute = (int(p) for p in start_time_str.split(":"))
@@ -205,9 +199,9 @@ def _event_bounds(session: dict[str, Any]) -> tuple[datetime, datetime]:
     return start_dt, end_dt
 
 
-def _build_vevent(session: dict[str, Any], tz_name: str | None = None) -> str:
-    uid = session["id"]
-    summary = _escape_text(session.get("title", "") or "")
+def _build_vevent(session: FeedSession, tz_name: str | None = None) -> str:
+    uid = session.id
+    summary = _escape_text(session.title)
     start_dt, end_dt = _event_bounds(session)
 
     # With a dojo timezone, tag the wall-clock times with TZID so clients resolve
@@ -222,9 +216,8 @@ def _build_vevent(session: dict[str, Any], tz_name: str | None = None) -> str:
         f"DTEND{tzid}:{_dt_to_ical(end_dt)}",
     ]
 
-    location = session.get("location")
-    if location:
-        lines.append(f"LOCATION:{_escape_text(location)}")
+    if session.location:
+        lines.append(f"LOCATION:{_escape_text(session.location)}")
 
     descriptions = _build_descriptions(session)
     if descriptions:
@@ -330,16 +323,13 @@ def _build_vtimezone(tz_name: str, moments: list[datetime]) -> str:
 
 
 def build_ical(
-    sessions: list[dict[str, Any]],
+    sessions: list[FeedSession],
     tz_name: str | None = None,
     calendar_name: str | None = None,
 ) -> str:
-    """Return a valid RFC 5545 iCal string for the given session dicts.
+    """Return a valid RFC 5545 iCal string for the given Sessions.
 
-    Cancelled sessions are excluded. Only _PUBLIC_FIELDS (and, within each
-    segment, only _PUBLIC_SEGMENT_FIELDS) are passed to the event builder —
-    admin-only fields (session-level coach_notes, notes, etc.) are stripped
-    here regardless of what the caller passes in.
+    Cancelled sessions are excluded.
 
     Exactly one VEVENT is produced per session, with DTSTART/DTEND derived
     from the min-start/max-end envelope across all of that session's
@@ -353,17 +343,7 @@ def build_ical(
 
     calendar_name (the dojo name) is what calendar apps show the feed as.
     """
-    public = []
-    for s in sessions:
-        segments = [
-            {k: seg.get(k) for k in _PUBLIC_SEGMENT_FIELDS}
-            for seg in (s.get("segments") or [])
-        ]
-        entry = {k: s.get(k) for k in _PUBLIC_FIELDS if k != "segments"}
-        entry["segments"] = segments
-        public.append(entry)
-
-    non_cancelled = [s for s in public if not s.get("cancelled", False)]
+    non_cancelled = [s for s in sessions if not s.cancelled]
     name = _escape_text(_display_name(calendar_name))
 
     header = "\r\n".join(

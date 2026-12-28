@@ -59,8 +59,8 @@ async def _session(db, day: str, cancelled: bool = False) -> str:
     repo = SqlSessionInstanceRepository(db)
     instance = await repo.add({"title": "Keiko", "date": day, "segments": [_SEGMENT]})
     if cancelled:
-        await repo.cancel(instance["id"])
-    return instance["id"]
+        await repo.cancel(instance.id)
+    return instance.id
 
 
 async def _attend(

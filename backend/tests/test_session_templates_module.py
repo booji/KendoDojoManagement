@@ -48,7 +48,7 @@ async def test_create_generates_an_instance_for_every_covered_date() -> None:
 
     template = await templates.create(_template_data(), template_repo, instance_repo)
 
-    dates = sorted(r["date"] for r in await instance_repo.list())
+    dates = sorted(r.date for r in await instance_repo.list())
     assert dates == [
         "2026-01-05",
         "2026-01-12",
@@ -56,7 +56,7 @@ async def test_create_generates_an_instance_for_every_covered_date() -> None:
         "2026-01-26",
         "2026-02-02",
     ]
-    assert all(r["template_id"] == template.id for r in await instance_repo.list())
+    assert all(r.template_id == template.id for r in await instance_repo.list())
 
 
 async def test_generating_twice_to_the_same_horizon_adds_nothing() -> None:
@@ -75,7 +75,7 @@ async def test_generating_twice_to_the_same_horizon_adds_nothing() -> None:
 
     assert first, "the later horizon should have covered further Mondays"
     assert second == []
-    dates = [r["date"] for r in await instance_repo.list()]
+    dates = [r.date for r in await instance_repo.list()]
     assert len(dates) == len(set(dates))
 
 
@@ -95,16 +95,16 @@ async def test_rescheduling_leaves_an_edited_instance_on_a_covered_date_alone() 
     edits included. Only dates that fall out of coverage are removed."""
     template_repo, instance_repo = _repos()
     template = await templates.create(_template_data(), template_repo, instance_repo)
-    edited = next(r for r in await instance_repo.list() if r["date"] == "2026-01-12")
-    await instance_repo.update(edited["id"], {"title": "Individually Edited"})
+    edited = next(r for r in await instance_repo.list() if r.date == "2026-01-12")
+    await instance_repo.update(edited.id, {"title": "Individually Edited"})
 
     await templates.reschedule(
         template.id, {"location": "Second Hall"}, template_repo, instance_repo
     )
 
-    preserved = await instance_repo.get(edited["id"])
+    preserved = await instance_repo.get(edited.id)
     assert preserved is not None, "an instance on a still-covered date must survive"
-    assert preserved["title"] == "Individually Edited"
+    assert preserved.title == "Individually Edited"
 
 
 async def test_rescheduling_onto_another_weekday_moves_the_instances() -> None:
@@ -125,7 +125,7 @@ async def test_rescheduling_onto_another_weekday_moves_the_instances() -> None:
     )
 
     weekdays = {
-        date.fromisoformat(r["date"]).weekday() for r in await instance_repo.list()
+        date.fromisoformat(r.date).weekday() for r in await instance_repo.list()
     }
     assert weekdays == {2}, "Mondays no longer covered should have been removed"
 
@@ -185,12 +185,10 @@ async def test_cancelling_a_series_leaves_the_past_intact() -> None:
 
     assert cancelled is not None
     assert cancelled.is_active is False
-    assert (await instance_repo.get(future["id"]))["cancelled"] is True
-    past = [
-        r for r in await instance_repo.list() if r["date"] < date.today().isoformat()
-    ]
+    assert (await instance_repo.get(future.id)).cancelled is True
+    past = [r for r in await instance_repo.list() if r.date < date.today().isoformat()]
     assert past, "the seeded template's dates are in the past"
-    assert all(r["cancelled"] is False for r in past)
+    assert all(r.cancelled is False for r in past)
 
 
 async def test_cancelling_an_unknown_template_reports_none() -> None:

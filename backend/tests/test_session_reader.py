@@ -28,7 +28,7 @@ def _reader(
 
 async def test_get_returns_the_callers_own_read_model() -> None:
     sessions = InMemorySessionInstanceRepository()
-    session_id = sessions.seed(coach_notes="Admins only")["id"]
+    session_id = sessions.seed(coach_notes="Admins only").id
     reader = _reader(sessions)
 
     as_admin = await reader.get(_ADMIN, session_id)
@@ -47,8 +47,8 @@ async def test_get_returns_none_for_an_unknown_session() -> None:
 async def test_attendance_figures_are_the_callers_and_agree_on_every_read() -> None:
     """The detail once always said 0 and not checked in (#646)."""
     sessions = InMemorySessionInstanceRepository()
-    attended = sessions.seed(date="2099-06-10")["id"]
-    empty = sessions.seed(date="2099-06-11")["id"]
+    attended = sessions.seed(date="2099-06-10").id
+    empty = sessions.seed(date="2099-06-11").id
     attendance = InMemoryAttendanceRepository()
     # Marked by an Admin: it still counts as the Member's own (#340).
     await attendance.admin_mark_attended(attended, "member-1", "admin-account")
@@ -90,8 +90,8 @@ async def test_lists_are_earliest_first_whatever_the_storage_order() -> None:
 
 async def test_lists_show_a_cancellation_only_in_an_admins_window() -> None:
     sessions = InMemorySessionInstanceRepository()
-    held = sessions.seed(date="2099-06-10")["id"]
-    cancelled = sessions.seed(date="2099-06-15", cancelled=True)["id"]
+    held = sessions.seed(date="2099-06-10").id
+    cancelled = sessions.seed(date="2099-06-15", cancelled=True).id
     sessions.seed(date="2099-07-01")  # outside the window
     reader = _reader(sessions)
     window = date(2099, 6, 10), date(2099, 6, 15)
@@ -106,7 +106,7 @@ async def test_lists_show_a_cancellation_only_in_an_admins_window() -> None:
 async def test_get_shows_a_member_a_cancelled_session_on_purpose() -> None:
     """An old link must open on the "Cancelled" badge, not a 404 (#646)."""
     sessions = InMemorySessionInstanceRepository()
-    session_id = sessions.seed(cancelled=True, coach_notes="Admins only")["id"]
+    session_id = sessions.seed(cancelled=True, coach_notes="Admins only").id
 
     read = await _reader(sessions).get(_MEMBER, session_id)
 

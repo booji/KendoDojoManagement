@@ -48,8 +48,6 @@ UNCONVERTED: frozenset[str] = frozenset(
         # app/sessions: Session Types
         # app/sessions: Session Templates
         # app/sessions: Sessions
-        "app.sessions.repository:AbstractSessionInstanceRepository",
-        "app.sessions.repository:SqlSessionInstanceRepository",
     }
 )
 

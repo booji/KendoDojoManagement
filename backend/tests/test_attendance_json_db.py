@@ -19,7 +19,7 @@ from app.auth.schemas import AccountClaims
 from app.main import app
 from app.members.dependencies import get_current_member_id
 from app.members.repository import SqlMemberRepository
-from app.sessions.repository import SqlSessionInstanceRepository
+from app.sessions.repository import SessionInstanceRecord, SqlSessionInstanceRepository
 
 _ADMIN = AccountClaims(sub=str(uuid.uuid4()), email="a@dojo.test", role="admin")
 
@@ -39,7 +39,7 @@ async def member_id(db_client) -> str:
 
 
 @pytest.fixture
-async def session(db_client) -> dict[str, Any]:
+async def session(db_client) -> SessionInstanceRecord:
     """A Session starting now, so its check-in window is open."""
     now = datetime.now()
     segment = {
@@ -84,11 +84,11 @@ def _assigned(record: dict[str, Any]) -> dict[str, Any]:
 
 
 async def test_check_in_then_history_json(db_client, session, member_id) -> None:
-    checked_in = await _call("POST", f"/sessions/{session['id']}/checkin", 200)
+    checked_in = await _call("POST", f"/sessions/{session.id}/checkin", 200)
 
     expected = {
         **_assigned(checked_in),
-        "session_id": session["id"],
+        "session_id": session.id,
         "member_id": member_id,
         "visitor_name": None,
         "recorded_by": _ADMIN.sub,
@@ -97,18 +97,18 @@ async def test_check_in_then_history_json(db_client, session, member_id) -> None
     assert checked_in == expected
     db_client.expire_all()
     assert await _call("GET", f"/members/{member_id}/attendance", 200) == [
-        {**expected, "session_title": "Keiko", "session_date": session["date"]}
+        {**expected, "session_title": "Keiko", "session_date": session.date}
     ]
 
 
 async def test_marked_member_and_visitor_json(db_client, session, member_id) -> None:
-    path = f"/sessions/{session['id']}"
+    path = f"/sessions/{session.id}"
     marked = await _call("POST", f"{path}/attendance", 201, {"member_id": member_id})
     visitor = await _call("POST", f"{path}/visitors", 201, {"visitor_name": "Bo"})
 
     assert marked == {
         **_assigned(marked),
-        "session_id": session["id"],
+        "session_id": session.id,
         "member_id": member_id,
         "visitor_name": None,
         "recorded_by": _ADMIN.sub,
@@ -116,7 +116,7 @@ async def test_marked_member_and_visitor_json(db_client, session, member_id) -> 
     }
     assert visitor == {
         **_assigned(visitor),
-        "session_id": session["id"],
+        "session_id": session.id,
         "member_id": None,
         "visitor_name": "Bo",
         "recorded_by": _ADMIN.sub,
@@ -128,7 +128,7 @@ async def test_marked_member_and_visitor_json(db_client, session, member_id) -> 
 
 
 async def test_session_json_carries_its_attendance_figures(session, member_id) -> None:
-    path = f"/sessions/{session['id']}"
+    path = f"/sessions/{session.id}"
 
     async def figures() -> tuple[int, bool]:
         read = await _call("GET", path, 200)

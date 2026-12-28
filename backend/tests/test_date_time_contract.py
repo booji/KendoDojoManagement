@@ -51,7 +51,7 @@ async def test_values_read_back_as_the_strings_the_app_wrote(db_session) -> None
         {"title": "Keiko", "date": "2026-10-01", "segments": [_SEGMENT]}
     )
     attended = await SqlAttendanceRepository(db_session).check_in(
-        session["id"], member.id, str(uuid.uuid4())
+        session.id, member.id, str(uuid.uuid4())
     )
     grades = SqlGradeRepository(db_session)
     await grades.add_promotion(
@@ -71,12 +71,12 @@ async def test_values_read_back_as_the_strings_the_app_wrote(db_session) -> None
     assert template.segments[0].start_time == "07:30"
 
     [session] = await instances.list_in_range(date(2026, 10, 1), date(2026, 10, 1))
-    assert session["date"] == "2026-10-01"
-    assert session["scheduled_at"] == "2026-10-01T07:30:00"
-    assert session["segments"][0]["start_time"] == "07:30"
+    assert session.date == "2026-10-01"
+    assert session.scheduled_at == "2026-10-01T07:30:00"
+    assert session.segments[0].start_time == "07:30"
 
     [checked_in] = await SqlAttendanceRepository(db_session).list_for_session(
-        session["id"]
+        session.id
     )
     assert checked_in.checked_in_at == attended.checked_in_at
 

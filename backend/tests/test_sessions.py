@@ -561,7 +561,7 @@ async def test_member_cannot_reinstate_session(instance_repo) -> None:
     from tests.auth_support import sign_in
 
     record = await instance_repo.add({"title": "Cancelled", "date": "2099-07-01"})
-    await instance_repo.cancel(record["id"])
+    await instance_repo.cancel(record.id)
     token = sign_in(_MEMBER)
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -571,7 +571,7 @@ async def test_member_cannot_reinstate_session(instance_repo) -> None:
             cookies={"access_token": token},
         )
     assert response.status_code == 403
-    assert (await instance_repo.get(record["id"]))["cancelled"] is True
+    assert (await instance_repo.get(record.id)).cancelled is True
 
 
 # ---------------------------------------------------------------------------
