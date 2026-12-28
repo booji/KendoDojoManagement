@@ -50,6 +50,7 @@ from app.auth.recovery_repository import (
     AbstractRecoveryRepository,
     SqlRecoveryRepository,
 )
+from app.grades.repository import AbstractGradeRepository, SqlGradeRepository
 from app.members.repository import AbstractMemberRepository, SqlMemberRepository
 from app.reports.repository import AbstractReportRepository, SqlReportRepository
 from app.sessions.repository import (
@@ -69,6 +70,7 @@ from tests.fake_repositories import (
     InMemoryAttendanceRepository,
     InMemoryAuthSessionRepository,
     InMemoryDojoSettingsRepository,
+    InMemoryGradeRepository,
     InMemoryInviteRepository,
     InMemoryMemberRepository,
     InMemoryPasskeyRepository,
@@ -92,6 +94,8 @@ _PAIRS = [
     (AbstractAttendanceRepository, SqlAttendanceRepository),
     (AbstractMemberRepository, InMemoryMemberRepository),
     (AbstractMemberRepository, SqlMemberRepository),
+    (AbstractGradeRepository, InMemoryGradeRepository),
+    (AbstractGradeRepository, SqlGradeRepository),
     (AbstractReportRepository, InMemoryReportRepository),
     (AbstractReportRepository, SqlReportRepository),
     (AbstractAccountRepository, InMemoryAccountRepository),
