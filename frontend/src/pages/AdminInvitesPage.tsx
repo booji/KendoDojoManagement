@@ -21,6 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { cn } from "@/lib/utils"
 
 const STATUS_LABEL: Record<InviteStatus, string> = {
   pending: "Pending",
@@ -38,6 +39,14 @@ const STATUS_VARIANT: Record<
   expired: "secondary",
   revoked: "destructive",
 }
+
+// Admin Settings leaves this table about 220px at `md`, too little for its
+// columns. Until there is room, the Name cell carries what they hold, because
+// no other page shows it (#704). Free text wraps anywhere: one long word would
+// otherwise push Revoke out of view.
+const FROM_LG = "hidden lg:table-cell"
+const FROM_XL = "hidden xl:table-cell"
+const FREE_TEXT = "whitespace-normal wrap-anywhere"
 
 const formatDate = (iso: string): string => new Date(iso).toLocaleString()
 
@@ -216,20 +225,33 @@ export const InviteManagementSection = () => {
               <TableHeader>
                 <TableRow>
                   <TableHead>Name</TableHead>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Expires</TableHead>
+                  <TableHead className={FROM_XL}>Email</TableHead>
+                  <TableHead className={FROM_LG}>Status</TableHead>
+                  <TableHead className={FROM_XL}>Expires</TableHead>
                   <TableHead className="w-24" />
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {invites.map((inv) => (
                   <TableRow key={inv.id} data-testid="invite-row">
-                    <TableCell className="font-medium">
-                      {inv.first_name} {inv.surname}
+                    <TableCell className={cn(FREE_TEXT, "min-w-24 xl:min-w-32")}>
+                      <span className="font-medium">
+                        {inv.first_name} {inv.surname}
+                      </span>
+                      <div className="mt-1 space-y-1 xl:hidden">
+                        <p>{inv.email}</p>
+                        <Badge variant={STATUS_VARIANT[inv.status]} className="lg:hidden">
+                          {STATUS_LABEL[inv.status]}
+                        </Badge>
+                        <p className="text-muted-foreground">
+                          Expires {formatDate(inv.expires_at)}
+                        </p>
+                      </div>
                     </TableCell>
-                    <TableCell>{inv.email}</TableCell>
-                    <TableCell>
+                    <TableCell className={cn(FROM_XL, FREE_TEXT, "min-w-40")}>
+                      {inv.email}
+                    </TableCell>
+                    <TableCell className={FROM_LG}>
                       <Badge
                         variant={STATUS_VARIANT[inv.status]}
                         data-testid={`invite-status-${inv.status}`}
@@ -237,7 +259,7 @@ export const InviteManagementSection = () => {
                         {STATUS_LABEL[inv.status]}
                       </Badge>
                     </TableCell>
-                    <TableCell className="text-muted-foreground">
+                    <TableCell className={cn(FROM_XL, "text-muted-foreground")}>
                       {formatDate(inv.expires_at)}
                     </TableCell>
                     <TableCell className="text-right">
