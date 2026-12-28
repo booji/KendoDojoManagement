@@ -78,7 +78,8 @@ def _set_required_baseline(monkeypatch: pytest.MonkeyPatch) -> None:
 
     ALLOW_TEST_AUTH goes off too: .env.test turns it on so the suite can sign
     in through POST /auth/login/test, and production refuses it (#590). The
-    route was registered at import, so this leaves it in place."""
+    route was registered at import, so this leaves it in place. COOKIE_SECURE
+    goes on for the same reason: .env.test turns it off (#689)."""
     monkeypatch.setattr(config, "JWT_SECRET", "a-real-non-empty-secret-value")
     monkeypatch.setattr(
         config,
@@ -86,6 +87,7 @@ def _set_required_baseline(monkeypatch: pytest.MonkeyPatch) -> None:
         "postgresql+asyncpg://user:pass@db:5432/kendo",
     )
     monkeypatch.setattr(config, "ALLOW_TEST_AUTH", False)
+    monkeypatch.setattr(config, "COOKIE_SECURE", True)
 
 
 def _set_production_baseline(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -975,6 +977,37 @@ def test_validate_startup_config_allows_test_auth_in_development(
     _set_required_baseline(monkeypatch)
     monkeypatch.setattr(config, "APP_ENV", "development")
     monkeypatch.setattr(config, "ALLOW_TEST_AUTH", True)
+
+    # Should not raise.
+    config.validate_startup_config()
+
+
+# ---------------------------------------------------------------------------
+# COOKIE_SECURE off lets a browser send the session cookie over plain http.
+# Production already requires an https:// origin (#689).
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value", [False, "true", None])
+def test_validate_startup_config_refuses_insecure_cookies_in_production(
+    monkeypatch: pytest.MonkeyPatch, value: object
+) -> None:
+    """Anything but the parsed True refuses: a non-bool or missing global is
+    tampered module state, as with APP_ENV (#313)."""
+    _set_production_baseline(monkeypatch)
+    monkeypatch.setattr(config, "COOKIE_SECURE", value)
+
+    with pytest.raises(RuntimeError, match="COOKIE_SECURE"):
+        config.validate_startup_config()
+
+
+def test_validate_startup_config_allows_insecure_cookies_in_development(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The test suite serves plain http."""
+    _set_required_baseline(monkeypatch)
+    monkeypatch.setattr(config, "APP_ENV", "development")
+    monkeypatch.setattr(config, "COOKIE_SECURE", False)
 
     # Should not raise.
     config.validate_startup_config()

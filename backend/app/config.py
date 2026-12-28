@@ -5,6 +5,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from dotenv import load_dotenv
 from publicsuffixlist import PublicSuffixList
+from pydantic import PositiveInt, TypeAdapter, ValidationError
 
 load_dotenv(override=False)
 
@@ -37,6 +38,29 @@ def read_secret(name: str) -> str:
         ) from e
 
 
+def _parse_env[T](name: str, adapter: TypeAdapter[T], default: T) -> T:
+    """The setting `name` read by `adapter`, or `default` if unset or blank.
+
+    Blank counts as unset because Compose passes `"${NAME}"` as an empty
+    string when NAME is missing. Anything `adapter` refuses stops startup
+    rather than being guessed at: `COOKIE_SECURE=1` once meant false (#689).
+    """
+    value = os.getenv(name, "").strip()
+    if not value:
+        return default
+    try:
+        return adapter.validate_python(value)
+    except ValidationError as e:
+        # `from None`, and only the message: Pydantic's own error quotes the
+        # rejected value, which may be a secret pasted onto the wrong line.
+        reason = e.errors(include_input=False)[0]["msg"]
+        raise RuntimeError(f"{name} has an invalid value. {reason}.") from None
+
+
+_BOOL = TypeAdapter(bool)
+_POSITIVE_INT = TypeAdapter(PositiveInt)
+
+
 DATABASE_URL: str = read_secret("DATABASE_URL")
 
 # The superuser login, given only to the migration step (ADR-0007): the app
@@ -64,25 +88,25 @@ JWT_SECRET: str = read_secret("JWT_SECRET")
 # delete the secret after claiming — which boots fine until the database is
 # restored or wiped, and then reopens the claim to whoever finds it first.
 SETUP_TOKEN: str = read_secret("SETUP_TOKEN")
-JWT_EXPIRE_MINUTES: int = int(os.getenv("JWT_EXPIRE_MINUTES", "480"))
+JWT_EXPIRE_MINUTES: int = _parse_env("JWT_EXPIRE_MINUTES", _POSITIVE_INT, 480)
 # An Auth Session's idle window is JWT_EXPIRE_MINUTES (the name predates
 # ADR-0008 and is deployment surface). This is its absolute ceiling, however
 # continuously it is used: sliding keeps an active Auth Session alive, which would
 # mean "signed in forever" without this cap. Past it the user signs in again —
 # one passkey touch.
-SESSION_MAX_MINUTES: int = int(os.getenv("SESSION_MAX_MINUTES", str(60 * 24 * 7)))
-COOKIE_SECURE: bool = os.getenv("COOKIE_SECURE", "true").lower() == "true"
+SESSION_MAX_MINUTES: int = _parse_env("SESSION_MAX_MINUTES", _POSITIVE_INT, 60 * 24 * 7)
+COOKIE_SECURE: bool = _parse_env("COOKIE_SECURE", _BOOL, True)
 
 # Trust X-Forwarded-For for client IP (rate limiting, lockout). Enable ONLY when
 # the app is reachable solely through a trusted reverse proxy (Traefik in
 # UAT/PROD) that overwrites the header; leaving it off keeps dev spoof-proof.
-TRUST_PROXY_XFF: bool = os.getenv("TRUST_PROXY_XFF", "false").lower() == "true"
+TRUST_PROXY_XFF: bool = _parse_env("TRUST_PROXY_XFF", _BOOL, False)
 
 # Registers POST /auth/login/test, which mints an admin session for any email
 # with no credential; app/auth/router.py reads this to decide whether to
 # register the route. Test-only: validate_startup_config() refuses it in
 # production (#590).
-ALLOW_TEST_AUTH: bool = os.getenv("ALLOW_TEST_AUTH", "false").lower() == "true"
+ALLOW_TEST_AUTH: bool = _parse_env("ALLOW_TEST_AUTH", _BOOL, False)
 
 # IANA timezone the dojo runs in. Sourced from the container's TZ env var so the
 # calendar feed anchors event wall-clock times to the dojo's zone (with correct
@@ -199,8 +223,8 @@ WEBAUTHN_RP_ID: str = os.getenv("WEBAUTHN_RP_ID", "localhost")
 WEBAUTHN_ORIGIN: str = _strip_origin_whitespace_and_trailing_slash(
     os.getenv("WEBAUTHN_ORIGIN", "http://localhost:5173")
 )
-WEBAUTHN_CHALLENGE_TTL_SECONDS: int = int(
-    os.getenv("WEBAUTHN_CHALLENGE_TTL_SECONDS", "300")
+WEBAUTHN_CHALLENGE_TTL_SECONDS: int = _parse_env(
+    "WEBAUTHN_CHALLENGE_TTL_SECONDS", _POSITIVE_INT, 300
 )
 
 # CORS_ORIGINS' fallback deliberately reuses the already-normalized
@@ -374,7 +398,8 @@ def validate_startup_config() -> None:
     startup config is unset, empty, or whitespace-only; if APP_ENV is
     missing or not a string; if APP_ENV, after normalization (stripped and
     lowercased), isn't "development" or "production"; or if a
-    production-shaped deployment (normalized APP_ENV=="production") has a
+    production-shaped deployment (normalized APP_ENV=="production") has
+    ALLOW_TEST_AUTH on, COOKIE_SECURE off, or a
     WEBAUTHN_RP_ID/WEBAUTHN_ORIGIN pair that isn't shaped like a real,
     matching production WebAuthn configuration.
 
@@ -441,6 +466,14 @@ def validate_startup_config() -> None:
                 "It registers POST /api/auth/login/test, which signs anyone in "
                 "as an admin with no credential. Remove it: it is for the test "
                 "suite only."
+            )
+        # Off, the browser may send the session cookie over plain http. The
+        # https:// origin required below makes that never right (#689).
+        if globals().get("COOKIE_SECURE") is not True:
+            raise RuntimeError(
+                "COOKIE_SECURE is false (or not a bool) while APP_ENV=production. "
+                "The session cookie must only travel over https. Set "
+                "COOKIE_SECURE=true, or remove it: true is the default."
             )
 
         # Stripped/lowercased here BECAUSE these values are read raw
