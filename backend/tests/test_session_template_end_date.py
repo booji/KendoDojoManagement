@@ -38,6 +38,7 @@ from app.sessions.dependencies import (
     get_session_template_repo,
     get_session_type_repo,
 )
+from app.sessions.repository import SessionTemplateRecord
 from tests.auth_support import sign_in
 from tests.fake_repositories import (
     InMemorySessionInstanceRepository,
@@ -143,7 +144,7 @@ def _add_months(d: date, months: int) -> date:
 
 
 async def test_create_template_requires_end_date(type_repo) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     payload = {
         "title": "No End Date",
         "start_date": "2026-01-05",
@@ -156,7 +157,7 @@ async def test_create_template_requires_end_date(type_repo) -> None:
 
 
 async def test_create_template_end_date_must_be_after_start_date(type_repo) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     payload = {
         "title": "Backwards range",
         "start_date": "2026-01-05",
@@ -172,7 +173,7 @@ async def test_create_template_end_date_must_be_after_start_date(type_repo) -> N
 async def test_create_template_end_date_beyond_six_month_cap_rejected(
     type_repo,
 ) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     start = date(2026, 1, 5)
     too_far = _add_months(start, 6) + timedelta(days=1)
     payload = {
@@ -190,7 +191,7 @@ async def test_create_template_end_date_beyond_six_month_cap_rejected(
 async def test_create_template_end_date_exactly_six_months_out_accepted(
     type_repo, template_repo, instance_repo
 ) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     start = date(2026, 1, 5)
     boundary = _add_months(start, 6)
     payload = {
@@ -214,7 +215,7 @@ async def test_create_template_end_date_exactly_six_months_out_accepted(
 async def test_create_template_generates_full_range_instances(
     type_repo, template_repo, instance_repo
 ) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     start = date(2026, 1, 5)  # Monday
     end = start + timedelta(weeks=4)  # 5 Mondays: 0,1,2,3,4 weeks out
     payload = {
@@ -248,7 +249,7 @@ async def test_create_template_generates_full_range_instances(
 async def test_update_template_delta_add_remove_preserve(
     type_repo, template_repo, instance_repo
 ) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     # Next Monday: only today onwards is reconciled (#578).
     start = date.today() + timedelta(days=7 - date.today().weekday())
     end = start + timedelta(weeks=4)
@@ -360,7 +361,7 @@ class _CountingTemplateRepo(InMemorySessionTemplateRepository):
         super().__init__(records)
         self.list_calls = 0
 
-    async def list(self) -> list[dict[str, Any]]:
+    async def list(self) -> list[SessionTemplateRecord]:
         self.list_calls += 1
         return await super().list()
 
@@ -467,7 +468,7 @@ async def _create_template_for_extend(
 async def test_extend_bumps_end_date_and_adds_only_new_dates(
     type_repo, template_repo, instance_repo
 ) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     today = date.today()
     start = today - timedelta(days=14)
     initial_end = today + timedelta(days=14)
@@ -501,7 +502,7 @@ async def test_extend_bumps_end_date_and_adds_only_new_dates(
 
 
 async def test_extend_idempotent(type_repo, template_repo, instance_repo) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     today = date.today()
     start = today - timedelta(days=14)
     initial_end = today + timedelta(days=14)
@@ -545,7 +546,7 @@ async def test_extend_idempotent(type_repo, template_repo, instance_repo) -> Non
 async def test_extend_rejects_beyond_six_month_cap_from_today(
     type_repo, template_repo, instance_repo
 ) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     today = date.today()
     start = today - timedelta(days=14)
     initial_end = today + timedelta(days=14)
@@ -563,7 +564,7 @@ async def test_extend_rejects_beyond_six_month_cap_from_today(
 async def test_extend_rejects_end_date_earlier_than_current(
     type_repo, template_repo, instance_repo
 ) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     today = date.today()
     start = today - timedelta(days=14)
     initial_end = today + timedelta(days=30)
@@ -601,7 +602,7 @@ async def test_extend_unknown_template_404(
 async def test_extend_forbidden_for_non_admin(
     type_repo, template_repo, instance_repo
 ) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     today = date.today()
     start = today - timedelta(days=14)
     initial_end = today + timedelta(days=14)

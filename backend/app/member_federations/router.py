@@ -23,7 +23,7 @@ from app.member_federations.schemas import (
     compute_renewal_status,
 )
 from app.members.dependencies import get_member_repo
-from app.members.repository import AbstractMemberRepository
+from app.members.repository import AbstractMemberRepository, MemberRecord
 
 router = APIRouter(tags=["member_federations"])
 
@@ -173,7 +173,7 @@ async def admin_remove_member_federation(
 
 async def _get_member_by_user(
     user_id: str, member_repo: AbstractMemberRepository
-) -> dict:
+) -> MemberRecord:
     member = await member_repo.get_by_user_id(user_id)
     if member is None:
         raise HTTPException(
@@ -189,7 +189,7 @@ async def me_list_federations(
     mf_repo: _MfRepo,
 ) -> list[MemberFederationResponse]:
     member = await _get_member_by_user(claims.sub, member_repo)
-    records = await mf_repo.get_for_member(member["id"])
+    records = await mf_repo.get_for_member(member.id)
     return [_to_response(r) for r in records]
 
 
@@ -203,7 +203,7 @@ async def me_add_federation(
     uow: _UoW,
 ) -> MemberFederationResponse:
     member = await _get_member_by_user(claims.sub, member_repo)
-    record = await _add_federation_membership(member["id"], payload, fed_repo, mf_repo)
+    record = await _add_federation_membership(member.id, payload, fed_repo, mf_repo)
     await uow.commit()
     return _to_response(record)
 
@@ -219,7 +219,7 @@ async def me_update_federation(
 ) -> MemberFederationResponse:
     member = await _get_member_by_user(claims.sub, member_repo)
     existing = await mf_repo.get(str(mf_id))
-    if existing is None or existing.member_id != member["id"]:
+    if existing is None or existing.member_id != member.id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Membership not found"
         )
@@ -246,7 +246,7 @@ async def me_remove_federation(
 ) -> None:
     member = await _get_member_by_user(claims.sub, member_repo)
     existing = await mf_repo.get(str(mf_id))
-    if existing is None or existing.member_id != member["id"]:
+    if existing is None or existing.member_id != member.id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Membership not found"
         )

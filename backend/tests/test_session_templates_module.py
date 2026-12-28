@@ -56,7 +56,7 @@ async def test_create_generates_an_instance_for_every_covered_date() -> None:
         "2026-01-26",
         "2026-02-02",
     ]
-    assert all(r["template_id"] == template["id"] for r in await instance_repo.list())
+    assert all(r["template_id"] == template.id for r in await instance_repo.list())
 
 
 async def test_generating_twice_to_the_same_horizon_adds_nothing() -> None:
@@ -67,10 +67,10 @@ async def test_generating_twice_to_the_same_horizon_adds_nothing() -> None:
     horizon = date(2026, 3, 2)
 
     first = await templates.generate_to_horizon(
-        template["id"], horizon, template_repo, instance_repo
+        template.id, horizon, template_repo, instance_repo
     )
     second = await templates.generate_to_horizon(
-        template["id"], horizon, template_repo, instance_repo
+        template.id, horizon, template_repo, instance_repo
     )
 
     assert first, "the later horizon should have covered further Mondays"
@@ -99,7 +99,7 @@ async def test_rescheduling_leaves_an_edited_instance_on_a_covered_date_alone() 
     await instance_repo.update(edited["id"], {"title": "Individually Edited"})
 
     await templates.reschedule(
-        template["id"], {"location": "Second Hall"}, template_repo, instance_repo
+        template.id, {"location": "Second Hall"}, template_repo, instance_repo
     )
 
     preserved = await instance_repo.get(edited["id"])
@@ -121,7 +121,7 @@ async def test_rescheduling_onto_another_weekday_moves_the_instances() -> None:
     )
 
     await templates.reschedule(
-        template["id"], {"recurrence_days": [2]}, template_repo, instance_repo
+        template.id, {"recurrence_days": [2]}, template_repo, instance_repo
     )
 
     weekdays = {
@@ -136,7 +136,7 @@ async def test_extending_beyond_the_horizon_cap_is_refused() -> None:
 
     with pytest.raises(ValueError, match="months from today"):
         await templates.extend(
-            template["id"],
+            template.id,
             date.today() + timedelta(days=365),
             template_repo,
             instance_repo,
@@ -149,7 +149,7 @@ async def test_extending_backwards_is_refused() -> None:
 
     with pytest.raises(ValueError, match="earlier than"):
         await templates.extend(
-            template["id"], date(2026, 1, 12), template_repo, instance_repo
+            template.id, date(2026, 1, 12), template_repo, instance_repo
         )
 
 
@@ -160,11 +160,11 @@ async def test_extending_generates_the_newly_covered_dates() -> None:
 
     new_end = date.today() + timedelta(days=21)
     extended = await templates.extend(
-        template["id"], new_end, template_repo, instance_repo
+        template.id, new_end, template_repo, instance_repo
     )
 
     assert extended is not None
-    assert extended["end_date"] == new_end.isoformat()
+    assert extended.end_date == new_end.isoformat()
     assert len(await instance_repo.list()) > before
 
 
@@ -177,14 +177,14 @@ async def test_cancelling_a_series_leaves_the_past_intact() -> None:
         {
             "title": "Weekly Keiko",
             "date": (date.today() + timedelta(days=7)).isoformat(),
-            "template_id": template["id"],
+            "template_id": template.id,
         }
     )
 
-    cancelled = await templates.cancel(template["id"], template_repo, instance_repo)
+    cancelled = await templates.cancel(template.id, template_repo, instance_repo)
 
     assert cancelled is not None
-    assert cancelled["is_active"] is False
+    assert cancelled.is_active is False
     assert (await instance_repo.get(future["id"]))["cancelled"] is True
     past = [
         r for r in await instance_repo.list() if r["date"] < date.today().isoformat()

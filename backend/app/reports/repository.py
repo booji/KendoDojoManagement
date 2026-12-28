@@ -11,7 +11,6 @@ from app.attendance.db_models import Attendance
 from app.grades.repository import SqlGradeRepository
 from app.grades.schemas import Grade
 from app.members.db_models import Member
-from app.members.schemas import MembershipStatus
 from app.reports.facts import AttendanceDates, HeldSession, ReportMember
 from app.sessions.db_models import SessionInstance
 
@@ -95,7 +94,7 @@ class SqlReportRepository:
                 display_name=m.display_name,
                 email=m.email,
                 join_date=date.fromisoformat(m.join_date),
-                status=cast(MembershipStatus, m.membership_status),
+                status=m.membership_status,
                 grade=Grade(grades[m.id]["grade"]) if m.id in grades else None,
             )
             for m in members

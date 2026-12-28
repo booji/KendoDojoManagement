@@ -34,6 +34,7 @@ from pydantic import ValidationError
 from app.sessions.ical import build_ical
 from app.sessions.schemas import SegmentCreate
 from app.sessions.service import generate_instances
+from tests.fake_repositories import InMemorySessionTemplateRepository
 
 
 def _session_with_segment(**seg_overrides):
@@ -156,13 +157,13 @@ def test_title_is_trimmed() -> None:
 
 
 def test_generate_instances_copies_title() -> None:
-    template = {
-        "id": str(uuid.uuid4()),
-        "title": "Tuesday Keiko",
-        "start_date": "2025-03-04",  # Tuesday
-        "recurrence_days": [1],
-        "interval_weeks": 1,
-        "segments": [
+    template = InMemorySessionTemplateRepository().seed(
+        id=str(uuid.uuid4()),
+        title="Tuesday Keiko",
+        start_date="2025-03-04",  # Tuesday
+        recurrence_days=[1],
+        interval_weeks=1,
+        segments=[
             {
                 "start_time": "19:00",
                 "duration_minutes": 60,
@@ -170,7 +171,7 @@ def test_generate_instances_copies_title() -> None:
                 "type_ids": ["t1"],
             }
         ],
-    }
+    )
 
     instances = generate_instances(template, date(2025, 3, 18))
     assert len(instances) >= 2
@@ -181,7 +182,7 @@ def test_generate_instances_copies_title() -> None:
     # Overridable per instance: mutating one instance never reaches the
     # template or a sibling.
     instances[0]["segments"][0]["title"] = "Different"
-    assert template["segments"][0]["title"] == "Warm up"
+    assert template.segments[0].title == "Warm up"
     assert instances[1]["segments"][0]["title"] == "Warm up"
 
 

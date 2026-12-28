@@ -32,10 +32,14 @@ from app.sessions.repository import (
     AbstractSessionInstanceRepository,
     AbstractSessionTemplateRepository,
     AbstractSessionTypeRepository,
+    SegmentRecord,
+    SessionTemplateRecord,
+    SessionTypeRecord,
 )
 from app.sessions.schemas import (
     GenerateRequest,
     SegmentCreate,
+    SegmentRead,
     SessionInstanceCreate,
     SessionInstanceRead,
     SessionInstanceUpdate,
@@ -59,9 +63,38 @@ def _admin_read(raw: dict[str, Any]) -> dict[str, Any]:
     return read_as(SessionInstanceRead, raw).model_dump()
 
 
-def _normalize_template(raw: dict[str, Any]) -> dict[str, Any]:
-    """Apply SessionTemplateRead defaults to fill in any missing optional fields."""
-    return SessionTemplateRead.model_validate(raw).model_dump()
+def _type_response(record: SessionTypeRecord) -> SessionTypeRead:
+    return SessionTypeRead(id=record.id, name=record.name, colour=record.colour)
+
+
+def _segment_response(record: SegmentRecord) -> SegmentRead:
+    return SegmentRead(
+        id=record.id,
+        start_time=record.start_time,
+        duration_minutes=record.duration_minutes,
+        title=record.title,
+        type_ids=record.type_ids,
+    )
+
+
+def _template_response(record: SessionTemplateRecord) -> SessionTemplateRead:
+    return SessionTemplateRead(
+        id=record.id,
+        title=record.title,
+        start_date=record.start_date,
+        end_date=record.end_date,
+        start_time=record.start_time,
+        duration_minutes=record.duration_minutes,
+        recurrence=record.recurrence,
+        day_of_week=record.day_of_week,
+        location=record.location,
+        recurrence_days=record.recurrence_days,
+        interval_weeks=record.interval_weeks,
+        info=record.info,
+        coach_notes=record.coach_notes,
+        is_active=record.is_active,
+        segments=[_segment_response(s) for s in record.segments],
+    )
 
 
 _TypeRepo = Annotated[AbstractSessionTypeRepository, Depends(get_session_type_repo)]
@@ -86,7 +119,7 @@ async def _require_known_types(
     # reference inside the body, not the resource the path names.
     if not segments:
         return
-    known = {t["id"] for t in await type_repo.list()}
+    known = {t.id for t in await type_repo.list()}
     if any(str(tid) not in known for seg in segments for tid in seg.type_ids):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -100,9 +133,10 @@ async def _require_known_types(
 
 
 @router.get("/session-types")
-async def list_session_types(_claims: _Member, repo: _TypeRepo) -> list[dict[str, Any]]:
-    rows = await repo.list()
-    return [SessionTypeRead.model_validate(r).model_dump() for r in rows]
+async def list_session_types(
+    _claims: _Member, repo: _TypeRepo
+) -> list[SessionTypeRead]:
+    return [_type_response(r) for r in await repo.list()]
 
 
 @router.put("/session-types/{type_id}")
@@ -112,14 +146,14 @@ async def update_session_type(
     _claims: _Admin,
     repo: _TypeRepo,
     uow: _UoW,
-) -> dict[str, Any]:
+) -> SessionTypeRead:
     result = await repo.update(str(type_id), payload.colour)
     if result is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session type not found"
         )
     await uow.commit()
-    return result
+    return _type_response(result)
 
 
 def _enrich_segments_with_type_names(
@@ -149,7 +183,7 @@ async def get_sessions_ical(
             status_code=status.HTTP_404_NOT_FOUND, detail="Calendar feed not found"
         )
     sessions = await repo.list_upcoming()
-    types = {t["id"]: t["name"] for t in await type_repo.list()}
+    types = {t.id: t.name for t in await type_repo.list()}
     enriched = [
         {
             **s,
@@ -170,33 +204,25 @@ async def create_session_type(
     _claims: _Admin,
     repo: _TypeRepo,
     uow: _UoW,
-) -> dict[str, Any]:
+) -> SessionTypeRead:
     try:
         result = await repo.add(payload.name)
         await uow.commit()
-        return result
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc
-
-
-def _type_referenced_in_segments(segments: list[dict[str, Any]], type_id: str) -> bool:
-    return any(type_id in seg.get("type_ids", []) for seg in segments)
+    return _type_response(result)
 
 
 def _type_is_referenced(
     type_id: str,
-    templates: list[dict[str, Any]],
+    templates: list[SessionTemplateRecord],
     instances: list[dict[str, Any]],
 ) -> bool:
-    for record in templates:
-        if _type_referenced_in_segments(record.get("segments", []), type_id):
-            return True
-    for record in instances:
-        if _type_referenced_in_segments(record.get("segments", []), type_id):
-            return True
-    return False
+    return any(type_id in seg.type_ids for t in templates for seg in t.segments) or any(
+        type_id in seg["type_ids"] for i in instances for seg in i["segments"]
+    )
 
 
 @router.delete("/session-types/{type_id}")
@@ -207,7 +233,7 @@ async def delete_session_type(
     template_repo: _TmplRepo,
     instance_repo: _InstRepo,
     uow: _UoW,
-) -> dict[str, Any]:
+) -> SessionTypeRead:
     existing = await repo.get(str(type_id))
     if existing is None:
         raise HTTPException(
@@ -219,7 +245,7 @@ async def delete_session_type(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                f"Session type '{existing['name']}' cannot be deleted because it is"
+                f"Session type '{existing.name}' cannot be deleted because it is"
                 " referenced by one or more session segments."
             ),
         )
@@ -229,7 +255,7 @@ async def delete_session_type(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session type not found"
         )
     await uow.commit()
-    return deleted
+    return _type_response(deleted)
 
 
 # ---------------------------------------------------------------------------
@@ -245,11 +271,11 @@ async def create_session_template(
     instance_repo: _InstRepo,
     type_repo: _TypeRepo,
     uow: _UoW,
-) -> dict[str, Any]:
+) -> SessionTemplateRead:
     await _require_known_types(payload.segments, type_repo)
     template = await templates.create(payload.model_dump(), repo, instance_repo)
     await uow.commit()
-    return _normalize_template(template)
+    return _template_response(template)
 
 
 @router.get("/sessions/templates/{template_id}")
@@ -257,13 +283,13 @@ async def get_session_template(
     template_id: uuid.UUID,
     _claims: _Admin,
     repo: _TmplRepo,
-) -> dict[str, Any]:
+) -> SessionTemplateRead:
     template = await repo.get(str(template_id))
     if template is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Template not found"
         )
-    return _normalize_template(template)
+    return _template_response(template)
 
 
 @router.post("/sessions/templates/{template_id}/generate")
@@ -425,7 +451,7 @@ async def update_session_template(
     instance_repo: _InstRepo,
     type_repo: _TypeRepo,
     uow: _UoW,
-) -> dict[str, Any]:
+) -> SessionTemplateRead:
     await _require_known_types(payload.segments, type_repo)
     try:
         template = await templates.reschedule(
@@ -440,7 +466,7 @@ async def update_session_template(
             status_code=status.HTTP_404_NOT_FOUND, detail="Template not found"
         )
     await uow.commit()
-    return _normalize_template(template)
+    return _template_response(template)
 
 
 @router.post("/sessions/templates/{template_id}/extend")
@@ -451,7 +477,7 @@ async def extend_session_template(
     template_repo: _TmplRepo,
     instance_repo: _InstRepo,
     uow: _UoW,
-) -> dict[str, Any]:
+) -> SessionTemplateRead:
     try:
         template = await templates.extend(
             str(template_id),
@@ -468,7 +494,7 @@ async def extend_session_template(
             status_code=status.HTTP_404_NOT_FOUND, detail="Template not found"
         )
     await uow.commit()
-    return _normalize_template(template)
+    return _template_response(template)
 
 
 @router.delete("/sessions/templates/{template_id}")
@@ -478,11 +504,11 @@ async def delete_session_template(
     template_repo: _TmplRepo,
     instance_repo: _InstRepo,
     uow: _UoW,
-) -> dict[str, Any]:
+) -> SessionTemplateRead:
     template = await templates.cancel(str(template_id), template_repo, instance_repo)
     if template is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Template not found"
         )
     await uow.commit()
-    return _normalize_template(template)
+    return _template_response(template)
