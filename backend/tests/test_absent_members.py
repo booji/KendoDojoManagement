@@ -61,7 +61,7 @@ async def _member(db, joined_days_ago: int = 365, status: str = "active") -> str
             "membership_status": status,
         }
     )
-    return member["id"]
+    return member.id
 
 
 async def _attend(db, member_id: str, days_ago: int, cancelled: bool = False):

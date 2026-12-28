@@ -127,7 +127,7 @@ async def test_a_deactivated_affiliate_still_shows_on_its_federation_memberships
         }
     )
     await SqlMemberFederationRepository(session).add(
-        {"member_id": member["id"], "federation_id": kr.id, "member_number": "K-1"}
+        {"member_id": member.id, "federation_id": kr.id, "member_number": "K-1"}
     )
 
     await fik_catalogue.sync(session, [_record("JP")])
@@ -138,7 +138,7 @@ async def test_a_deactivated_affiliate_still_shows_on_its_federation_memberships
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://test/api"
         ) as client:
-            response = await client.get(f"/members/{member['id']}/federations")
+            response = await client.get(f"/members/{member.id}/federations")
     finally:
         app.dependency_overrides.clear()
 

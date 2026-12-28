@@ -61,7 +61,7 @@ async def _member(db, status: str = "active") -> str:
             "membership_status": status,
         }
     )
-    return member["id"]
+    return member.id
 
 
 async def _session(db, date: str) -> str:
