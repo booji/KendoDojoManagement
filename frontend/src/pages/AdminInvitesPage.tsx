@@ -171,7 +171,7 @@ export const InviteManagementSection = () => {
                 firstName.trim() === "" ||
                 surname.trim() === ""
               }
-              className="min-h-[44px] shrink-0"
+              className="ml-auto min-h-[44px] shrink-0"
             >
               {issuing ? "Issuing…" : "Issue invite"}
             </Button>
