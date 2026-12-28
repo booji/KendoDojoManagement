@@ -124,6 +124,14 @@ describe("Add Member", () => {
     expect(form.getByLabelText("Email *")).not.toHaveAccessibleDescription()
     expect(await statusOptions(form)).toEqual(["Active", "Inactive", "Suspended"])
   })
+
+  it("does not say that a blank date of birth keeps a current one", async () => {
+    serve()
+    const form = await openAdd()
+
+    expect(form.getByLabelText("Date of birth")).not.toHaveAccessibleDescription()
+    expect(form.queryByText(/leave blank to keep/i)).not.toBeInTheDocument()
+  })
 })
 
 describe("Edit Member", () => {
@@ -148,6 +156,16 @@ describe("Edit Member", () => {
       emergency_contact_name: "Ken Sato",
       emergency_contact_phone: null,
     })
+  })
+
+  it("says that a blank date of birth keeps the current one", async () => {
+    serve()
+    const form = await openEdit()
+
+    expect(form.getByText("Leave blank to keep the current date of birth.")).toBeVisible()
+    expect(form.getByLabelText("Date of birth")).toHaveAccessibleDescription(
+      "Leave blank to keep the current date of birth.",
+    )
   })
 
   it("offers the archived status and explains that the email is the sign-in", async () => {
