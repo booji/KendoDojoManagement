@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import builtins
 import json
+from collections.abc import Sequence
 from datetime import date
 from typing import Any, Protocol, runtime_checkable
 
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -19,39 +21,84 @@ from app.sessions.db_models import (
     SessionTemplateSegmentType,
     SessionType,
 )
-from app.sessions.envelope import session_time_envelope
+from app.sessions.envelope import TimedSegment, session_time_envelope
+
+# No field of these records has a default: a mapper that forgets a column must
+# fail, not report a plausible value.
+
+
+class SessionTypeRecord(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    name: str
+    colour: str | None
+
+
+class SegmentRecord(BaseModel):
+    """One segment, of a Session Template or of a Session: the two tables hold
+    the same columns. The records that carry it stay separate (ADR-0005)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    start_time: str  # "HH:MM"
+    duration_minutes: int
+    title: str | None
+    type_ids: list[str]
+
+
+class SessionTemplateRecord(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    title: str
+    start_date: str  # "YYYY-MM-DD"
+    end_date: str  # "YYYY-MM-DD"
+    # Derived from the segments, not columns.
+    start_time: str
+    duration_minutes: int
+    recurrence: str
+    day_of_week: int | None
+    location: str | None
+    recurrence_days: list[int]
+    interval_weeks: int
+    info: str | None
+    coach_notes: str | None
+    is_active: bool
+    segments: list[SegmentRecord]
 
 
 @runtime_checkable
 class AbstractSessionTypeRepository(Protocol):
-    async def add(self, name: str) -> dict[str, Any]: ...
+    async def add(self, name: str) -> SessionTypeRecord: ...
 
-    async def get_by_name(self, name: str) -> dict[str, Any] | None: ...
+    async def get_by_name(self, name: str) -> SessionTypeRecord | None: ...
 
-    async def get(self, type_id: str) -> dict[str, Any] | None: ...
+    async def get(self, type_id: str) -> SessionTypeRecord | None: ...
 
-    async def list(self) -> builtins.list[dict[str, Any]]: ...
+    async def list(self) -> builtins.list[SessionTypeRecord]: ...
 
     async def update(
         self, type_id: str, colour: str | None
-    ) -> dict[str, Any] | None: ...
+    ) -> SessionTypeRecord | None: ...
 
-    async def delete(self, type_id: str) -> dict[str, Any] | None: ...
+    async def delete(self, type_id: str) -> SessionTypeRecord | None: ...
 
 
 @runtime_checkable
 class AbstractSessionTemplateRepository(Protocol):
-    async def add(self, data: dict[str, Any]) -> dict[str, Any]: ...
+    async def add(self, data: dict[str, Any]) -> SessionTemplateRecord: ...
 
-    async def get(self, template_id: str) -> dict[str, Any] | None: ...
+    async def get(self, template_id: str) -> SessionTemplateRecord | None: ...
 
-    async def list(self) -> builtins.list[dict[str, Any]]: ...
+    async def list(self) -> builtins.list[SessionTemplateRecord]: ...
 
     async def update(
         self, template_id: str, data: dict[str, Any]
-    ) -> dict[str, Any] | None: ...
+    ) -> SessionTemplateRecord | None: ...
 
-    async def deactivate(self, template_id: str) -> dict[str, Any] | None: ...
+    async def deactivate(self, template_id: str) -> SessionTemplateRecord | None: ...
 
 
 @runtime_checkable
@@ -93,63 +140,61 @@ class AbstractSessionInstanceRepository(Protocol):
     ) -> builtins.list[dict[str, Any]]: ...
 
 
-def _type_to_dict(obj: SessionType) -> dict[str, Any]:
-    return {"id": obj.id, "name": obj.name, "colour": obj.colour}
+def _type_to_record(obj: SessionType) -> SessionTypeRecord:
+    return SessionTypeRecord(id=obj.id, name=obj.name, colour=obj.colour)
 
 
-def _segment_to_dict(
+def _segment_to_record(
     obj: SessionTemplateSegment | SessionInstanceSegment,
-) -> dict[str, Any]:
-    return {
-        "id": obj.id,
-        "start_time": obj.start_time,
-        "duration_minutes": obj.duration_minutes,
-        "title": obj.title,
-        "type_ids": [link.session_type_id for link in obj.type_links],
-    }
+) -> SegmentRecord:
+    return SegmentRecord(
+        id=obj.id,
+        start_time=obj.start_time,
+        duration_minutes=obj.duration_minutes,
+        title=obj.title,
+        type_ids=[link.session_type_id for link in obj.type_links],
+    )
 
 
-def _segments_envelope(segments: list[dict[str, Any]]) -> tuple[str, str]:
+def _segments_envelope(segments: Sequence[TimedSegment]) -> tuple[str, str]:
     if not segments:
         return "00:00", "00:00"
     return session_time_envelope(segments)
 
 
-def _template_to_dict(obj: SessionTemplate) -> dict[str, Any]:
-    raw_days = obj.recurrence_days
-    if raw_days is None:
-        recurrence_days: list[int] = []
-    elif isinstance(raw_days, str):
-        try:
-            recurrence_days = json.loads(raw_days)
-        except json.JSONDecodeError:
-            recurrence_days = []
-    else:
-        recurrence_days = raw_days
-    segments = [_segment_to_dict(s) for s in obj.segments]
+def _recurrence_days(raw: str | None) -> list[int]:
+    if raw is None:
+        return []
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+
+
+def _template_to_record(obj: SessionTemplate) -> SessionTemplateRecord:
+    segments = [_segment_to_record(s) for s in obj.segments]
     start_time, end_time = _segments_envelope(segments)
-    duration_minutes = _minutes_between(start_time, end_time) if segments else 0
-    return {
-        "id": obj.id,
-        "title": obj.title,
-        "start_date": obj.start_date,
-        "end_date": obj.end_date,
-        "start_time": start_time,
-        "duration_minutes": duration_minutes,
-        "recurrence": obj.recurrence,
-        "day_of_week": obj.day_of_week,
-        "location": obj.location,
-        "recurrence_days": recurrence_days,
-        "interval_weeks": obj.interval_weeks if obj.interval_weeks is not None else 1,
-        "info": obj.info,
-        "coach_notes": obj.coach_notes,
-        "is_active": obj.is_active,
-        "segments": segments,
-    }
+    return SessionTemplateRecord(
+        id=obj.id,
+        title=obj.title,
+        start_date=obj.start_date,
+        end_date=obj.end_date,
+        start_time=start_time,
+        duration_minutes=_minutes_between(start_time, end_time),
+        recurrence=obj.recurrence,
+        day_of_week=obj.day_of_week,
+        location=obj.location,
+        recurrence_days=_recurrence_days(obj.recurrence_days),
+        interval_weeks=obj.interval_weeks,
+        info=obj.info,
+        coach_notes=obj.coach_notes,
+        is_active=obj.is_active,
+        segments=segments,
+    )
 
 
 def _instance_to_dict(obj: SessionInstance) -> dict[str, Any]:
-    segments = [_segment_to_dict(s) for s in obj.segments]
+    segments = [_segment_to_record(s) for s in obj.segments]
     start_time, end_time = _segments_envelope(segments)
     duration_minutes = _minutes_between(start_time, end_time) if segments else 0
     scheduled_at = f"{obj.date}T{start_time}:00"
@@ -174,7 +219,7 @@ def _instance_to_dict(obj: SessionInstance) -> dict[str, Any]:
         "coach_notes": obj.coach_notes,
         "checkin_window_before_minutes": obj.checkin_window_before_minutes,
         "checkin_window_after_minutes": obj.checkin_window_after_minutes,
-        "segments": segments,
+        "segments": [s.model_dump() for s in segments],
     }
 
 
@@ -226,34 +271,36 @@ class SqlSessionTypeRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def add(self, name: str) -> dict[str, Any]:
+    async def add(self, name: str) -> SessionTypeRecord:
         existing = await self.get_by_name(name)
         if existing:
             raise ValueError(f"Session type '{name}' already exists")
         obj = SessionType(name=name)
         self._session.add(obj)
         await self._session.flush()
-        return _type_to_dict(obj)
+        return _type_to_record(obj)
 
-    async def get_by_name(self, name: str) -> dict[str, Any] | None:
+    async def get_by_name(self, name: str) -> SessionTypeRecord | None:
         result = await self._session.execute(
             select(SessionType).where(SessionType.name == name)
         )
         obj = result.scalar_one_or_none()
-        return _type_to_dict(obj) if obj else None
+        return _type_to_record(obj) if obj else None
 
-    async def get(self, type_id: str) -> dict[str, Any] | None:
+    async def get(self, type_id: str) -> SessionTypeRecord | None:
         result = await self._session.execute(
             select(SessionType).where(SessionType.id == type_id)
         )
         obj = result.scalar_one_or_none()
-        return _type_to_dict(obj) if obj else None
+        return _type_to_record(obj) if obj else None
 
-    async def list(self) -> builtins.list[dict[str, Any]]:
+    async def list(self) -> builtins.list[SessionTypeRecord]:
         result = await self._session.execute(select(SessionType))
-        return [_type_to_dict(row) for row in result.scalars().all()]
+        return [_type_to_record(row) for row in result.scalars().all()]
 
-    async def update(self, type_id: str, colour: str | None) -> dict[str, Any] | None:
+    async def update(
+        self, type_id: str, colour: str | None
+    ) -> SessionTypeRecord | None:
         result = await self._session.execute(
             select(SessionType).where(SessionType.id == type_id)
         )
@@ -262,16 +309,16 @@ class SqlSessionTypeRepository:
             return None
         obj.colour = colour
         await self._session.flush()
-        return _type_to_dict(obj)
+        return _type_to_record(obj)
 
-    async def delete(self, type_id: str) -> dict[str, Any] | None:
+    async def delete(self, type_id: str) -> SessionTypeRecord | None:
         result = await self._session.execute(
             select(SessionType).where(SessionType.id == type_id)
         )
         obj = result.scalar_one_or_none()
         if obj is None:
             return None
-        record = _type_to_dict(obj)
+        record = _type_to_record(obj)
         await self._session.delete(obj)
         await self._session.flush()
         return record
@@ -281,7 +328,7 @@ class SqlSessionTemplateRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def add(self, data: dict[str, Any]) -> dict[str, Any]:
+    async def add(self, data: dict[str, Any]) -> SessionTemplateRecord:
         serialized = dict(data)
         segments_data = serialized.pop("segments", [])
         if "recurrence_days" in serialized and isinstance(
@@ -300,7 +347,7 @@ class SqlSessionTemplateRepository:
         assert refreshed is not None
         return refreshed
 
-    async def get(self, template_id: str) -> dict[str, Any] | None:
+    async def get(self, template_id: str) -> SessionTemplateRecord | None:
         result = await self._session.execute(
             select(SessionTemplate)
             .where(SessionTemplate.id == template_id)
@@ -311,9 +358,9 @@ class SqlSessionTemplateRepository:
             )
         )
         obj = result.scalar_one_or_none()
-        return _template_to_dict(obj) if obj else None
+        return _template_to_record(obj) if obj else None
 
-    async def list(self) -> builtins.list[dict[str, Any]]:
+    async def list(self) -> builtins.list[SessionTemplateRecord]:
         result = await self._session.execute(
             select(SessionTemplate).options(
                 selectinload(SessionTemplate.segments).selectinload(
@@ -321,11 +368,11 @@ class SqlSessionTemplateRepository:
                 )
             )
         )
-        return [_template_to_dict(row) for row in result.scalars().all()]
+        return [_template_to_record(row) for row in result.scalars().all()]
 
     async def update(
         self, template_id: str, data: dict[str, Any]
-    ) -> dict[str, Any] | None:
+    ) -> SessionTemplateRecord | None:
         result = await self._session.execute(
             select(SessionTemplate)
             .where(SessionTemplate.id == template_id)
@@ -355,7 +402,7 @@ class SqlSessionTemplateRepository:
         assert refreshed is not None
         return refreshed
 
-    async def deactivate(self, template_id: str) -> dict[str, Any] | None:
+    async def deactivate(self, template_id: str) -> SessionTemplateRecord | None:
         result = await self._session.execute(
             select(SessionTemplate)
             .where(SessionTemplate.id == template_id)
@@ -370,7 +417,7 @@ class SqlSessionTemplateRepository:
             return None
         obj.is_active = False
         await self._session.flush()
-        return _template_to_dict(obj)
+        return _template_to_record(obj)
 
 
 class SqlSessionInstanceRepository:

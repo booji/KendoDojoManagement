@@ -31,6 +31,7 @@ from app.sessions.dependencies import (
     get_session_template_repo,
     get_session_type_repo,
 )
+from app.sessions.repository import SessionTemplateRecord
 from tests.fake_repositories import (
     InMemorySessionInstanceRepository,
     InMemorySessionTemplateRepository,
@@ -106,7 +107,7 @@ def _segment(
 
 async def _seed_template(
     template_repo: InMemorySessionTemplateRepository,
-) -> dict[str, Any]:
+) -> SessionTemplateRecord:
     """Add a minimal template through the repository's own interface."""
     return await template_repo.add(
         {
@@ -269,12 +270,12 @@ async def test_put_session_instance_updates_target_only(
     tmpl = await _seed_template(template_repo)
     target = await _seed_instance(
         instance_repo,
-        template_id=tmpl["id"],
+        template_id=tmpl.id,
         instance_date="2099-06-02",
     )
     sibling = await _seed_instance(
         instance_repo,
-        template_id=tmpl["id"],
+        template_id=tmpl.id,
         instance_date="2099-06-09",
     )
 
@@ -364,26 +365,24 @@ async def test_patch_template_clears_a_field_sent_as_null(
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
     tmpl = await _seed_template(template_repo)
     await template_repo.update(
-        tmpl["id"], {"info": "Bring a bokken", "coach_notes": "Watch the kote"}
+        tmpl.id, {"info": "Bring a bokken", "coach_notes": "Watch the kote"}
     )
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.patch(
-            f"/sessions/templates/{tmpl['id']}",
+            f"/sessions/templates/{tmpl.id}",
             json={"location": None, "info": None, "coach_notes": None},
         )
-        refused = await c.patch(
-            f"/sessions/templates/{tmpl['id']}", json={"title": None}
-        )
+        refused = await c.patch(f"/sessions/templates/{tmpl.id}", json={"title": None})
     assert response.status_code == 200
-    stored = await template_repo.get(tmpl["id"])
+    stored = await template_repo.get(tmpl.id)
     assert stored is not None
-    assert stored["location"] is None
-    assert stored["info"] is None
-    assert stored["coach_notes"] is None
-    assert stored["title"] == "Weekly Keiko"
+    assert stored.location is None
+    assert stored.info is None
+    assert stored.coach_notes is None
+    assert stored.title == "Weekly Keiko"
     assert refused.status_code == 422
 
 
@@ -425,7 +424,7 @@ async def test_patch_template_preserves_instances_at_covered_dates(
     covered_monday = "2026-01-12"
     existing_inst = await _seed_instance(
         instance_repo,
-        template_id=tmpl["id"],
+        template_id=tmpl.id,
         instance_date=covered_monday,
     )
 
@@ -436,9 +435,7 @@ async def test_patch_template_preserves_instances_at_covered_dates(
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.patch(
-            f"/sessions/templates/{tmpl['id']}", json=update_payload
-        )
+        response = await c.patch(f"/sessions/templates/{tmpl.id}", json=update_payload)
     assert response.status_code == 200
 
     # The existing instance at a still-covered date is left untouched by id
@@ -462,7 +459,7 @@ async def test_patch_template_leaves_past_instances_untouched(
     past_date = "2026-01-19"
     past_inst = await _seed_instance(
         instance_repo,
-        template_id=tmpl["id"],
+        template_id=tmpl.id,
         instance_date=past_date,
     )
 
@@ -470,9 +467,7 @@ async def test_patch_template_leaves_past_instances_untouched(
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.patch(
-            f"/sessions/templates/{tmpl['id']}", json=update_payload
-        )
+        response = await c.patch(f"/sessions/templates/{tmpl.id}", json=update_payload)
     assert response.status_code == 200
 
     # Past instance must still exist and be unmodified
@@ -500,14 +495,14 @@ async def test_delete_template_cancels_future_instances(
 
     future_inst = await _seed_instance(
         instance_repo,
-        template_id=tmpl["id"],
+        template_id=tmpl.id,
         instance_date="2099-07-01",
     )
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.delete(f"/sessions/templates/{tmpl['id']}")
+        response = await c.delete(f"/sessions/templates/{tmpl.id}")
     assert response.status_code == 200
 
     # Future instance must be cancelled
@@ -526,12 +521,12 @@ async def test_delete_template_deactivates_template(
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.delete(f"/sessions/templates/{tmpl['id']}")
+        response = await c.delete(f"/sessions/templates/{tmpl.id}")
     assert response.status_code == 200
     # The response says so: the page hides Extend Series on it (#578).
     assert response.json()["is_active"] is False
 
     # Template must now be inactive
-    tmpl_after = await template_repo.get(tmpl["id"])
+    tmpl_after = await template_repo.get(tmpl.id)
     assert tmpl_after is not None
-    assert tmpl_after.get("is_active") is False, "Template must be deactivated"
+    assert tmpl_after.is_active is False, "Template must be deactivated"
