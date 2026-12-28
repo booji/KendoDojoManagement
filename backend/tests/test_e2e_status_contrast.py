@@ -16,6 +16,7 @@ from tests.e2e_support import (
     API_URL,
     BASE_URL,
     authenticate,
+    deactivate_federation,
     list_with,
     text_contrast,
 )
@@ -168,10 +169,7 @@ def test_a_faded_row_keeps_its_badge_readable(page: Page, theme: str) -> None:
     session = _create_session(admin_token, name)
     federation = _post(admin_token, "/federations", {"name": name})
     list_with(page, "/sessions", session["id"], cancelled=True)
-    requests.delete(
-        f"{API_URL}/federations/{federation['id']}",
-        cookies={"access_token": admin_token},
-    ).raise_for_status()
+    deactivate_federation(admin_token, federation["id"])
 
     for path, label in (
         ("/sessions", "Cancelled"),
