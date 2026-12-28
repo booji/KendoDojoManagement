@@ -228,3 +228,19 @@ def test_remove_attendance_is_readable(page: Page, theme: str) -> None:
     card.get_by_role("button", name="Attendance", exact=True).click()
     remove = card.get_by_role("button", name="Remove attendance for")
     _assert_readable_on_hover(remove, "remove attendance button")
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_a_cancelled_session_card_is_faded_but_readable(page: Page, theme: str) -> None:
+    admin_token = _open_as_admin(page, theme)
+    name = f"Cancelled card {uuid.uuid4().hex[:8]}"
+    session = _create_session(admin_token, name)
+    list_with(page, "/sessions", session["id"], cancelled=True)
+
+    card = _open_session_card(page, name)
+    title = card.get_by_text(name, exact=True)
+    badge = card.get_by_text("Cancelled", exact=True)
+    _assert_readable(title, "cancelled title")
+    _assert_readable(badge, "Cancelled badge")
+    # The Session itself still reads as faded beside its badge.
+    assert text_contrast(title) < text_contrast(badge) / 2
