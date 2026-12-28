@@ -159,10 +159,12 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
 
   // The server owns the current-Grade rule (#565): no current Grade is Mukyū.
   const [currentGrade, setCurrentGrade] = useState<string | null>(null)
+  const [refreshError, setRefreshError] = useState<string | null>(null)
 
   const loadCurrentGrade = async () => {
     const current = await getCurrentGrade(memberId)
     setCurrentGrade(current?.display_name ?? "Mukyū")
+    setRefreshError(null)
   }
 
   useEffect(() => {
@@ -239,7 +241,15 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
       setHistory((prev) =>
         prev === null ? null : prev.map((e) => (e.id === updated.id ? updated : e))
       )
-      await loadCurrentGrade()
+      // The approval itself succeeded, so a failed refresh must not show as a
+      // failed approval.
+      try {
+        await loadCurrentGrade()
+      } catch {
+        setRefreshError(
+          "The grade was approved, but the current grade could not be refreshed. Reload the page to see it.",
+        )
+      }
     } catch (err) {
       setActionError(entryId, errorMessage(err, "Failed to approve grade"))
     } finally {
@@ -299,6 +309,7 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
           ) : (
             <>
               <p className="text-sm font-medium">{currentGrade}</p>
+              <ErrorText>{refreshError}</ErrorText>
 
               {history.length > 0 && (
                 <div>
