@@ -12,6 +12,7 @@ import type { SessionInstance, SessionType } from "@/api/sessions"
 import CheckInButton from "@/components/CheckInButton"
 import CopyButton from "@/components/CopyButton"
 import SessionTypeDot from "@/components/SessionTypeDot"
+import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
@@ -21,6 +22,7 @@ import { ChevronDownIcon, ChevronUpIcon } from "lucide-react"
 import { format } from "date-fns"
 import { formatShortDate } from "@/lib/date"
 import { distinctSessionTypes } from "@/lib/sessionTypes"
+import { cn } from "@/lib/utils"
 
 // ── Date/time helpers ─────────────────────────────────────────────────────────
 
@@ -262,9 +264,9 @@ const SessionAttendancePanel = ({ sessionId }: SessionAttendancePanelProps) => {
                         )}
                         {record.member_id !== null && (
                           <Button
-                            variant="ghost"
+                            variant="destructive"
                             size="sm"
-                            className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                            className="px-2 text-xs"
                             onClick={() => void handleRemove(record.member_id!)}
                             aria-label={`Remove attendance for ${record.display_name ?? record.member_id?.slice(0, 8)}`}
                           >
@@ -386,38 +388,30 @@ const SessionCardList = ({ sessions, role, typeMap }: SessionCardListProps) => {
               return (
                 <li key={session.id}>
                   <Card
-                    className={`cursor-pointer${cancelled ? " opacity-60" : ""}`}
+                    className={cn("cursor-pointer", cancelled && "text-muted-foreground")}
                     onClick={() => navigate(`/sessions/${session.id}`)}
                   >
                     <CardContent className="py-3">
-                      <div
-                        className={
-                          cancelled ? "line-through text-muted-foreground" : undefined
-                        }
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="font-medium truncate">
-                              {session.title}
-                            </p>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className={cn("min-w-0", cancelled && "line-through")}>
+                          <p className="font-medium truncate">
+                            {session.title}
+                          </p>
+                          <p className="text-sm text-muted-foreground mt-0.5">
+                            {formatDate(session.date)}&nbsp;&middot;&nbsp;
+                            {formatTime(session.start_time)}&nbsp;&middot;&nbsp;
+                            {session.duration_minutes} min
+                          </p>
+                          {session.location !== null && (
                             <p className="text-sm text-muted-foreground mt-0.5">
-                              {formatDate(session.date)}&nbsp;&middot;&nbsp;
-                              {formatTime(session.start_time)}&nbsp;&middot;&nbsp;
-                              {session.duration_minutes} min
+                              {session.location}
                             </p>
-                            {session.location !== null && (
-                              <p className="text-sm text-muted-foreground mt-0.5">
-                                {session.location}
-                              </p>
-                            )}
-                            <TypePips segments={session.segments} typeMap={typeMap} />
-                          </div>
-                          {cancelled && (
-                            <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                              Cancelled
-                            </span>
                           )}
+                          <TypePips segments={session.segments} typeMap={typeMap} />
                         </div>
+                        {cancelled && (
+                          <Badge variant="secondary">Cancelled</Badge>
+                        )}
                       </div>
                       {!cancelled && (
                         <div onClick={(e) => e.stopPropagation()}>
