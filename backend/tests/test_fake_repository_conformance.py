@@ -41,6 +41,10 @@ from app.auth.account_repository import (
     SqlAccountRepository,
 )
 from app.auth.passkey_repository import AbstractPasskeyRepository, SqlPasskeyRepository
+from app.federations.repository import (
+    AbstractFederationRepository,
+    SqlFederationRepository,
+)
 from app.grades.repository import AbstractGradeRepository, SqlGradeRepository
 from app.members.repository import AbstractMemberRepository, SqlMemberRepository
 from app.reports.repository import AbstractReportRepository, SqlReportRepository
@@ -60,6 +64,7 @@ from tests.fake_repositories import (
     InMemoryAccountRepository,
     InMemoryAttendanceRepository,
     InMemoryDojoSettingsRepository,
+    InMemoryFederationRepository,
     InMemoryGradeRepository,
     InMemoryMemberRepository,
     InMemoryPasskeyRepository,
@@ -82,6 +87,8 @@ _PAIRS = [
     (AbstractAttendanceRepository, SqlAttendanceRepository),
     (AbstractMemberRepository, InMemoryMemberRepository),
     (AbstractMemberRepository, SqlMemberRepository),
+    (AbstractFederationRepository, InMemoryFederationRepository),
+    (AbstractFederationRepository, SqlFederationRepository),
     (AbstractGradeRepository, InMemoryGradeRepository),
     (AbstractGradeRepository, SqlGradeRepository),
     (AbstractReportRepository, InMemoryReportRepository),

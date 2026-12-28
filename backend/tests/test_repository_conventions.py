@@ -39,8 +39,6 @@ UNCONVERTED: frozenset[str] = frozenset(
         "app.auth.recovery_repository:AbstractAdminTokenRepository",
         "app.auth.recovery_repository:SqlAdminTokenRepository",
         # app/federations
-        "app.federations.repository:AbstractFederationRepository",
-        "app.federations.repository:SqlFederationRepository",
         # app/grades
         # app/members
         # app/sessions: Session Types
