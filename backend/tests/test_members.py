@@ -23,6 +23,7 @@ Issue #158 changes:
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -33,6 +34,7 @@ from app.auth.schemas import AccountClaims
 from app.grades.dependencies import get_grade_repo
 from app.main import app
 from app.members.dependencies import get_member_repo  # noqa: F401 — will fail (red)
+from tests.account_support import seed_account
 from tests.fake_repositories import InMemoryGradeRepository, InMemoryMemberRepository
 
 # ---------------------------------------------------------------------------
@@ -305,7 +307,7 @@ async def test_member_can_get_own_profile(member_repo) -> None:
             "user_id": _MEMBER_CLAIMS.sub,
         }
     )
-    member_id = record["id"]
+    member_id = record.id
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
     async with AsyncClient(
@@ -324,7 +326,7 @@ async def test_member_cannot_get_other_member_profile(member_repo) -> None:
             "user_id": "some-other-user-uuid",
         }
     )
-    other_id = other_record["id"]
+    other_id = other_record.id
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
     async with AsyncClient(
@@ -479,7 +481,7 @@ async def test_put_null_emergency_contact_phone_clears_stored_value(
             email="clear-phone@dojo.test", emergency_contact_phone="+447700900001"
         )
     )
-    member_id = created["id"]
+    member_id = created.id
     calls = _spy_on_update(member_repo)
 
     async with AsyncClient(
@@ -495,7 +497,7 @@ async def test_put_null_emergency_contact_phone_clears_stored_value(
     assert "emergency_contact_phone" in calls[-1]
 
     stored = await member_repo.get(member_id)
-    assert stored["emergency_contact_phone"] is None
+    assert stored.emergency_contact_phone is None
 
 
 async def test_put_null_emergency_contact_name_clears_stored_value(
@@ -507,7 +509,7 @@ async def test_put_null_emergency_contact_name_clears_stored_value(
             email="clear-name@dojo.test", emergency_contact_name="Hanako Yamada"
         )
     )
-    member_id = created["id"]
+    member_id = created.id
     calls = _spy_on_update(member_repo)
 
     async with AsyncClient(
@@ -523,7 +525,7 @@ async def test_put_null_emergency_contact_name_clears_stored_value(
     assert "emergency_contact_name" in calls[-1]
 
     stored = await member_repo.get(member_id)
-    assert stored["emergency_contact_name"] is None
+    assert stored.emergency_contact_name is None
 
 
 async def test_put_null_display_name_clears_stored_value(member_repo) -> None:
@@ -531,7 +533,7 @@ async def test_put_null_display_name_clears_stored_value(member_repo) -> None:
     created = await member_repo.add(
         _valid_member_payload(email="clear-display@dojo.test", display_name="Taro-san")
     )
-    member_id = created["id"]
+    member_id = created.id
     calls = _spy_on_update(member_repo)
 
     async with AsyncClient(
@@ -545,7 +547,7 @@ async def test_put_null_display_name_clears_stored_value(member_repo) -> None:
     assert "display_name" in calls[-1]
 
     stored = await member_repo.get(member_id)
-    assert stored["display_name"] is None
+    assert stored.display_name is None
 
 
 async def test_put_null_dob_clears_stored_value(member_repo) -> None:
@@ -553,7 +555,7 @@ async def test_put_null_dob_clears_stored_value(member_repo) -> None:
     created = await member_repo.add(
         _valid_member_payload(email="clear-dob@dojo.test", dob="1990-06-15")
     )
-    member_id = created["id"]
+    member_id = created.id
     calls = _spy_on_update(member_repo)
 
     async with AsyncClient(
@@ -567,7 +569,7 @@ async def test_put_null_dob_clears_stored_value(member_repo) -> None:
     assert "dob" in calls[-1]
 
     stored = await member_repo.get(member_id)
-    assert stored["dob"] is None
+    assert stored.dob is None
 
 
 async def test_put_omitted_field_is_left_untouched(member_repo) -> None:
@@ -579,7 +581,7 @@ async def test_put_omitted_field_is_left_untouched(member_repo) -> None:
             email="omit-field@dojo.test", emergency_contact_phone="+447700900002"
         )
     )
-    member_id = created["id"]
+    member_id = created.id
     calls = _spy_on_update(member_repo)
 
     async with AsyncClient(
@@ -600,7 +602,7 @@ async def test_put_null_first_name_does_not_wipe_stored_value(member_repo) -> No
     created = await member_repo.add(
         _valid_member_payload(email="keep-first-name@dojo.test", first_name="Taro")
     )
-    member_id = created["id"]
+    member_id = created.id
     calls = _spy_on_update(member_repo)
 
     async with AsyncClient(
@@ -620,7 +622,7 @@ async def test_put_null_membership_status_does_not_wipe_stored_value(
     created = await member_repo.add(
         _valid_member_payload(email="keep-status@dojo.test", membership_status="active")
     )
-    member_id = created["id"]
+    member_id = created.id
     calls = _spy_on_update(member_repo)
 
     async with AsyncClient(
@@ -641,7 +643,7 @@ async def test_put_clearable_field_still_accepts_real_value(member_repo) -> None
     created = await member_repo.add(
         _valid_member_payload(email="set-real-value@dojo.test", display_name=None)
     )
-    member_id = created["id"]
+    member_id = created.id
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -668,7 +670,7 @@ async def test_delete_member_route_removed(member_repo) -> None:
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.delete(f"/members/{created['id']}")
+        response = await c.delete(f"/members/{created.id}")
     assert response.status_code == 405
 
 
@@ -699,10 +701,10 @@ async def test_get_members_shows_each_members_current_grade(
     graded = await member_repo.add(_valid_member_payload(email="g@dojo.test"))
     ungraded = await member_repo.add(_valid_member_payload(email="u@dojo.test"))
     await grade_repo.add_promotion(
-        graded["id"], "SHODAN", "Shodan (1-dan)", None, "2024-01-01T10:00:00+00:00"
+        graded.id, "SHODAN", "Shodan (1-dan)", None, "2024-01-01T10:00:00+00:00"
     )
     await grade_repo.add_promotion(
-        graded["id"],
+        graded.id,
         "NIDAN",
         "Nidan (2-dan)",
         None,
@@ -716,7 +718,7 @@ async def test_get_members_shows_each_members_current_grade(
         response = await c.get("/members")
     assert response.status_code == 200
     grades = {m["id"]: m["current_grade_name"] for m in response.json()}
-    assert grades == {graded["id"]: "Shodan (1-dan)", ungraded["id"]: None}
+    assert grades == {graded.id: "Shodan (1-dan)", ungraded.id: None}
 
 
 async def test_get_members_filter_by_active_status(member_repo) -> None:
@@ -909,7 +911,7 @@ async def test_update_member_to_archived(member_repo) -> None:
     """PUT accepts the 'archived' status and persists it."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
     created = await member_repo.add(_valid_member_payload(email="arch@dojo.test"))
-    member_id = created["id"]
+    member_id = created.id
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -960,3 +962,85 @@ async def test_list_includes_archived_when_filtered(member_repo) -> None:
     results = response.json()
     assert all(r["membership_status"] == "archived" for r in results)
     assert [r["email"] for r in results] == ["arc2@dojo.test"]
+
+
+# ---------------------------------------------------------------------------
+# The JSON of each Member route, read through the real repository (#692)
+# ---------------------------------------------------------------------------
+
+
+async def test_member_json_is_the_same_from_every_route(db_client) -> None:
+    admin = AccountClaims(sub=str(uuid.uuid4()), email="a@dojo.test", role="admin")
+    app.dependency_overrides[REQUIRE_ADMIN] = lambda: admin
+    app.dependency_overrides[REQUIRE_MEMBER] = lambda: admin
+    email = f"{uuid.uuid4().hex[:8]}@dojo.test"
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test/api"
+    ) as c:
+        created = await c.post("/members", json=_valid_member_payload(email=email))
+        assert created.status_code == 201
+        member_id = created.json()["id"]
+        expected = {
+            "id": member_id,
+            "email": email,
+            "first_name": "Taro",
+            "surname": "Yamada",
+            "display_name": None,
+            "dob": "1990-06-15",
+            "join_date": "2024-01-10",
+            "membership_status": "active",
+            "is_coach": False,
+            "is_first_aider": False,
+            "emergency_contact_name": "Hanako Yamada",
+            "emergency_contact_phone": "+447700900000",
+            "anonymised_at": None,
+            "anonymised_by": None,
+        }
+        assert created.json() == expected
+
+        # Read from the database, not the object still in the identity map.
+        db_client.expire_all()
+        assert (await c.get(f"/members/{member_id}")).json() == expected
+        listed = await c.get("/members", params={"search": email})
+        assert listed.json() == [{**expected, "current_grade_name": None}]
+
+        account_id = await seed_account(db_client, email)
+        app.dependency_overrides[REQUIRE_MEMBER] = lambda: AccountClaims(
+            sub=account_id, email=email, role="member"
+        )
+        assert (await c.get("/accounts/me/member")).json() == expected
+        assert (await c.get(f"/members/{member_id}")).json() == expected
+        own_edit = await c.put(
+            "/accounts/me/member", json={"display_name": "Taro Y", "dob": "1991-07-16"}
+        )
+        expected |= {"display_name": "Taro Y", "dob": "1991-07-16"}
+        assert own_edit.json() == expected
+
+        archived = await c.put(
+            f"/members/{member_id}",
+            json={"membership_status": "archived", "join_date": "2024-02-11"},
+        )
+        expected |= {"membership_status": "archived", "join_date": "2024-02-11"}
+        assert archived.json() == expected
+
+        before = datetime.now(UTC)
+        erased = (await c.post(f"/members/{member_id}/erase")).json()
+        anonymised_at = erased["anonymised_at"]
+        assert anonymised_at.endswith("+00:00")
+        assert before <= datetime.fromisoformat(anonymised_at) <= datetime.now(UTC)
+        expected |= {
+            "email": None,
+            "first_name": "Deleted",
+            "surname": "member",
+            "display_name": None,
+            "dob": None,
+            "emergency_contact_name": None,
+            "emergency_contact_phone": None,
+            "anonymised_at": anonymised_at,
+            "anonymised_by": admin.sub,
+        }
+        assert erased == expected
+        db_client.expire_all()
+        app.dependency_overrides[REQUIRE_MEMBER] = lambda: admin
+        assert (await c.get(f"/members/{member_id}")).json() == expected

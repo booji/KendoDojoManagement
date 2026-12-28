@@ -28,7 +28,7 @@ raising on a column that does not exist. A test seeding a field the schema has
 never had fails at the seed, not three assertions later.
 
 The record projections below deliberately mirror ``_instance_to_dict`` /
-``_template_to_dict`` / ``_type_to_dict`` in ``app/sessions/repository.py``, and
+``_template_to_record`` / ``_type_to_record`` in ``app/sessions/repository.py``, and
 reuse that module's envelope helpers rather than recomputing the derivation, so
 there is exactly one definition of a session's displayed time.
 """
@@ -36,7 +36,6 @@ there is exactly one definition of a session's displayed time.
 from __future__ import annotations
 
 import builtins
-import json
 import uuid
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -51,8 +50,16 @@ from app.auth.account_repository import AccountRecord
 from app.federations.repository import FederationRecord
 from app.grades.repository import AbstractGradeRepository
 from app.grades.schemas import Grade
+from app.members.repository import MemberRecord
 from app.reports.facts import HeldSession, ReportMember
-from app.sessions.repository import _minutes_between, _segments_envelope
+from app.sessions.repository import (
+    SegmentRecord,
+    SessionTemplateRecord,
+    SessionTypeRecord,
+    _minutes_between,
+    _recurrence_days,
+    _segments_envelope,
+)
 from app.settings.repository import DEFAULT_DOJO_SETTINGS, DojoSettingsRecord
 
 # ---------------------------------------------------------------------------
@@ -79,7 +86,6 @@ def _segments(segments_data: list[dict[str, Any]] | None) -> list[dict[str, Any]
             "start_time": seg["start_time"],
             "duration_minutes": seg["duration_minutes"],
             "title": seg.get("title"),
-            "note": seg.get("note"),
             "type_ids": list(seg.get("type_ids") or []),
         }
         for seg in segments_data or []
@@ -94,7 +100,6 @@ def _default_segments() -> list[dict[str, Any]]:
             "start_time": "19:00",
             "duration_minutes": 90,
             "title": None,
-            "note": None,
             "type_ids": [],
         }
     ]
@@ -117,10 +122,10 @@ class InMemorySessionTypeRepository:
 
     # -- seeding ------------------------------------------------------------
 
-    def seed(self, **overrides: Any) -> dict[str, Any]:
+    def seed(self, **overrides: Any) -> SessionTypeRecord:
         return self._insert(overrides)
 
-    def _insert(self, data: dict[str, Any]) -> dict[str, Any]:
+    def _insert(self, data: dict[str, Any]) -> SessionTypeRecord:
         row = _row(self._DEFAULTS, data)
         if row["name"] is None:
             raise TypeError("a session type needs a name")
@@ -128,33 +133,38 @@ class InMemorySessionTypeRepository:
             raise ValueError(f"Session type '{row['name']}' already exists")
         row["id"] = row["id"] or str(uuid.uuid4())
         self._store[row["id"]] = row
-        return dict(row)
+        return SessionTypeRecord(**row)
 
     # -- interface ----------------------------------------------------------
 
-    async def add(self, name: str) -> dict[str, Any]:
+    async def add(self, name: str) -> SessionTypeRecord:
         return self._insert({"name": name})
 
-    async def get_by_name(self, name: str) -> dict[str, Any] | None:
-        return next((dict(r) for r in self._store.values() if r["name"] == name), None)
+    async def get_by_name(self, name: str) -> SessionTypeRecord | None:
+        return next(
+            (SessionTypeRecord(**r) for r in self._store.values() if r["name"] == name),
+            None,
+        )
 
-    async def get(self, type_id: str) -> dict[str, Any] | None:
+    async def get(self, type_id: str) -> SessionTypeRecord | None:
         row = self._store.get(type_id)
-        return dict(row) if row else None
+        return SessionTypeRecord(**row) if row else None
 
-    async def list(self) -> list[dict[str, Any]]:
-        return [dict(r) for r in self._store.values()]
+    async def list(self) -> list[SessionTypeRecord]:
+        return [SessionTypeRecord(**r) for r in self._store.values()]
 
-    async def update(self, type_id: str, colour: str | None) -> dict[str, Any] | None:
+    async def update(
+        self, type_id: str, colour: str | None
+    ) -> SessionTypeRecord | None:
         row = self._store.get(type_id)
         if row is None:
             return None
         row["colour"] = colour
-        return dict(row)
+        return SessionTypeRecord(**row)
 
-    async def delete(self, type_id: str) -> dict[str, Any] | None:
+    async def delete(self, type_id: str) -> SessionTypeRecord | None:
         row = self._store.pop(type_id, None)
-        return dict(row) if row else None
+        return SessionTypeRecord(**row) if row else None
 
 
 # ---------------------------------------------------------------------------
@@ -188,10 +198,10 @@ class InMemorySessionTemplateRepository:
 
     # -- seeding ------------------------------------------------------------
 
-    def seed(self, **overrides: Any) -> dict[str, Any]:
+    def seed(self, **overrides: Any) -> SessionTemplateRecord:
         return self._insert(overrides)
 
-    def _insert(self, data: dict[str, Any]) -> dict[str, Any]:
+    def _insert(self, data: dict[str, Any]) -> SessionTemplateRecord:
         row = _row(self._DEFAULTS, data)
         row["id"] = row["id"] or str(uuid.uuid4())
         row["start_date"] = row["start_date"] or date.today().isoformat()
@@ -204,19 +214,19 @@ class InMemorySessionTemplateRepository:
 
     # -- interface ----------------------------------------------------------
 
-    async def add(self, data: dict[str, Any]) -> dict[str, Any]:
+    async def add(self, data: dict[str, Any]) -> SessionTemplateRecord:
         return self._insert(data)
 
-    async def get(self, template_id: str) -> dict[str, Any] | None:
+    async def get(self, template_id: str) -> SessionTemplateRecord | None:
         row = self._store.get(template_id)
         return _template_record(row) if row else None
 
-    async def list(self) -> list[dict[str, Any]]:
+    async def list(self) -> list[SessionTemplateRecord]:
         return [_template_record(r) for r in self._store.values()]
 
     async def update(
         self, template_id: str, data: dict[str, Any]
-    ) -> dict[str, Any] | None:
+    ) -> SessionTemplateRecord | None:
         row = self._store.get(template_id)
         if row is None:
             return None
@@ -225,7 +235,7 @@ class InMemorySessionTemplateRepository:
             row[key] = _segments(value) if key == "segments" else updates[key]
         return _template_record(row)
 
-    async def deactivate(self, template_id: str) -> dict[str, Any] | None:
+    async def deactivate(self, template_id: str) -> SessionTemplateRecord | None:
         row = self._store.get(template_id)
         if row is None:
             return None
@@ -233,35 +243,30 @@ class InMemorySessionTemplateRepository:
         return _template_record(row)
 
 
-def _template_record(row: dict[str, Any]) -> dict[str, Any]:
-    """Mirror of ``_template_to_dict`` in app/sessions/repository.py."""
+def _template_record(row: dict[str, Any]) -> SessionTemplateRecord:
+    """Mirror of ``_template_to_record`` in app/sessions/repository.py."""
     raw_days = row["recurrence_days"]
-    if isinstance(raw_days, str):
-        try:
-            recurrence_days = json.loads(raw_days)
-        except json.JSONDecodeError:
-            recurrence_days = []
-    else:
-        recurrence_days = list(raw_days or [])
-    segments = [dict(s) for s in row["segments"]]
+    segments = [SegmentRecord(**s) for s in row["segments"]]
     start_time, end_time = _segments_envelope(segments)
-    return {
-        "id": row["id"],
-        "title": row["title"],
-        "start_date": row["start_date"],
-        "end_date": row["end_date"],
-        "start_time": start_time,
-        "duration_minutes": _minutes_between(start_time, end_time) if segments else 0,
-        "recurrence": row["recurrence"],
-        "day_of_week": row["day_of_week"],
-        "location": row["location"],
-        "recurrence_days": recurrence_days,
-        "interval_weeks": row["interval_weeks"] if row["interval_weeks"] else 1,
-        "info": row["info"],
-        "coach_notes": row["coach_notes"],
-        "is_active": row["is_active"],
-        "segments": segments,
-    }
+    return SessionTemplateRecord(
+        id=row["id"],
+        title=row["title"],
+        start_date=row["start_date"],
+        end_date=row["end_date"],
+        start_time=start_time,
+        duration_minutes=_minutes_between(start_time, end_time),
+        recurrence=row["recurrence"],
+        day_of_week=row["day_of_week"],
+        location=row["location"],
+        recurrence_days=list(raw_days)
+        if isinstance(raw_days, list)
+        else _recurrence_days(raw_days),
+        interval_weeks=row["interval_weeks"],
+        info=row["info"],
+        coach_notes=row["coach_notes"],
+        is_active=row["is_active"],
+        segments=segments,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -388,7 +393,7 @@ class InMemorySessionInstanceRepository:
 
 def _instance_record(row: dict[str, Any]) -> dict[str, Any]:
     """Mirror of ``_instance_to_dict`` in app/sessions/repository.py."""
-    segments = [dict(s) for s in row["segments"]]
+    segments = [SegmentRecord(**s) for s in row["segments"]]
     start_time, end_time = _segments_envelope(segments)
     return {
         "id": row["id"],
@@ -408,7 +413,7 @@ def _instance_record(row: dict[str, Any]) -> dict[str, Any]:
         "coach_notes": row["coach_notes"],
         "checkin_window_before_minutes": row["checkin_window_before_minutes"],
         "checkin_window_after_minutes": row["checkin_window_after_minutes"],
-        "segments": segments,
+        "segments": [s.model_dump() for s in segments],
     }
 
 
@@ -613,79 +618,72 @@ class InMemoryMemberRepository:
     }
 
     def __init__(self, records: list[dict[str, Any]] | None = None) -> None:
-        self._store: dict[str, dict[str, Any]] = {}
+        self._store: dict[str, MemberRecord] = {}
         for record in records or []:
             self._insert(record)
 
     # -- seeding ------------------------------------------------------------
 
-    def seed(self, **overrides: Any) -> dict[str, Any]:
+    def seed(self, **overrides: Any) -> MemberRecord:
         return self._insert(overrides)
 
-    def _insert(self, data: dict[str, Any]) -> dict[str, Any]:
+    def _insert(self, data: dict[str, Any]) -> MemberRecord:
         row = _stored_member(_row(self._DEFAULTS, data))
         row["id"] = row["id"] or str(uuid.uuid4())
         row["join_date"] = row["join_date"] or date.today().isoformat()
-        self._store[row["id"]] = row
-        return dict(row)
+        record = MemberRecord(**row)
+        self._store[record.id] = record
+        return record
 
     # -- interface ----------------------------------------------------------
 
-    async def get(self, member_id: str) -> dict[str, Any] | None:
-        row = self._store.get(member_id)
-        return dict(row) if row else None
+    async def get(self, member_id: str) -> MemberRecord | None:
+        return self._store.get(member_id)
 
-    async def get_by_email(self, email: str) -> dict[str, Any] | None:
+    async def get_by_email(self, email: str) -> MemberRecord | None:
         # An erased member has a NULL email; Postgres never matches those with
         # ``=``, so neither does this.
         if email is None:
             return None
-        return next(
-            (dict(r) for r in self._store.values() if r["email"] == email), None
-        )
+        return next((r for r in self._store.values() if r.email == email), None)
 
-    async def get_by_user_id(self, user_id: str) -> dict[str, Any] | None:
-        return next(
-            (dict(r) for r in self._store.values() if r["user_id"] == user_id), None
-        )
+    async def get_by_user_id(self, user_id: str) -> MemberRecord | None:
+        return next((r for r in self._store.values() if r.user_id == user_id), None)
 
-    async def add(self, data: dict[str, Any]) -> dict[str, Any]:
+    async def add(self, data: dict[str, Any]) -> MemberRecord:
         if await self.get_by_email(data.get("email")):
             raise ValueError(f"Member with email '{data['email']}' already exists")
         return self._insert(data)
 
-    async def update(
-        self, member_id: str, data: dict[str, Any]
-    ) -> dict[str, Any] | None:
-        row = self._store.get(member_id)
-        if row is None:
+    async def update(self, member_id: str, data: dict[str, Any]) -> MemberRecord | None:
+        record = self._store.get(member_id)
+        if record is None:
             return None
-        updates = _stored_member(_row(self._DEFAULTS, data)) if data else {}
-        for key in data:
-            row[key] = updates[key]
-        return dict(row)
+        updated = MemberRecord(**_stored_member(_row(record.model_dump(), data)))
+        self._store[member_id] = updated
+        return updated
 
     async def list(
         self,
         status: str | None = None,
         search: str | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[MemberRecord]:
         rows = list(self._store.values())
         if status is not None:
-            rows = [r for r in rows if r["membership_status"] == status]
+            rows = [r for r in rows if r.membership_status == status]
         else:
             # Archived members are shelved out of the default roster.
-            rows = [r for r in rows if r["membership_status"] != "archived"]
+            rows = [r for r in rows if r.membership_status != "archived"]
         if search is not None:
             term = search.lower()
             rows = [
                 r
                 for r in rows
-                if term in (r["first_name"] or "").lower()
-                or term in (r["surname"] or "").lower()
-                or term in (r["email"] or "").lower()
+                if term in r.first_name.lower()
+                or term in r.surname.lower()
+                or term in (r.email or "").lower()
             ]
-        return [dict(r) for r in rows]
+        return rows
 
 
 class InMemoryAuthSessionRepository:

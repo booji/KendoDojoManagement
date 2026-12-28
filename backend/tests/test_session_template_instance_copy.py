@@ -84,7 +84,7 @@ def _client() -> AsyncClient:
 
 
 async def _type_ids(repo: InMemorySessionTypeRepository) -> list[str]:
-    return [r["id"] for r in await repo.list()]
+    return [r.id for r in await repo.list()]
 
 
 # ---------------------------------------------------------------------------
@@ -97,13 +97,13 @@ def test_generate_instances_deep_copies_segments() -> None:
     into the template's segment data. Guards against a shallow copy in
     generate_instances."""
     type_a, type_b = str(uuid.uuid4()), str(uuid.uuid4())
-    template = {
-        "id": str(uuid.uuid4()),
-        "title": "Tuesday Keiko",
-        "start_date": "2025-03-04",  # Tuesday
-        "recurrence_days": [1],
-        "interval_weeks": 1,
-        "segments": [
+    template = InMemorySessionTemplateRepository().seed(
+        id=str(uuid.uuid4()),
+        title="Tuesday Keiko",
+        start_date="2025-03-04",  # Tuesday
+        recurrence_days=[1],
+        interval_weeks=1,
+        segments=[
             {
                 "start_time": "19:00",
                 "duration_minutes": 60,
@@ -115,7 +115,7 @@ def test_generate_instances_deep_copies_segments() -> None:
                 "type_ids": [type_b],
             },
         ],
-    }
+    )
 
     instances = generate_instances(template, date(2025, 3, 18))
     assert len(instances) >= 2, "expected multiple weekly instances"
@@ -128,9 +128,9 @@ def test_generate_instances_deep_copies_segments() -> None:
     )
 
     # Template is untouched.
-    assert template["segments"][0]["start_time"] == "19:00"
-    assert template["segments"][0]["type_ids"] == [type_a]
-    assert len(template["segments"]) == 2
+    assert template.segments[0].start_time == "19:00"
+    assert template.segments[0].type_ids == [type_a]
+    assert len(template.segments) == 2
 
     # Sibling instance is untouched.
     assert instances[1]["segments"][0]["start_time"] == "19:00"
@@ -143,17 +143,17 @@ def test_generated_instances_carry_the_templates_location_info_and_coach_notes()
 ):
     """#577: a recurring Session's location, info and coach notes reach every
     Session it generates, not just the template."""
-    template = {
-        "id": str(uuid.uuid4()),
-        "title": "Tuesday Keiko",
-        "start_date": "2025-03-04",  # Tuesday
-        "recurrence_days": [1],
-        "interval_weeks": 1,
-        "location": "Main Hall",
-        "info": "Bring a bokken",
-        "coach_notes": "Focus on kote",
-        "segments": [],
-    }
+    template = InMemorySessionTemplateRepository().seed(
+        id=str(uuid.uuid4()),
+        title="Tuesday Keiko",
+        start_date="2025-03-04",  # Tuesday
+        recurrence_days=[1],
+        interval_weeks=1,
+        location="Main Hall",
+        info="Bring a bokken",
+        coach_notes="Focus on kote",
+        segments=[],
+    )
 
     instances = generate_instances(template, date(2025, 3, 11))
 
