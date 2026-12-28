@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any
 from uuid import uuid4
 
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,11 +12,35 @@ from app.members.db_models import Member
 from app.members.schemas import member_name
 
 
+class PromotionRecord(BaseModel):
+    """One Promotion as the repository hands it back.
+
+    No field has a default: a mapper that forgets a column must fail (#690).
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    member_id: str
+    grade: str
+    display_name: str
+    promoted_at: str
+    # None until an Admin confirms a Promotion the Member proposed.
+    assigned_by: str | None
+    status: str
+
+
+class PendingPromotionRecord(PromotionRecord):
+    """A Promotion waiting for an Admin, with the name of its Member."""
+
+    member_name: str
+
+
 class AbstractGradeRepository(ABC):
     @abstractmethod
     async def get_current_grades(
         self, member_ids: list[str]
-    ) -> dict[str, dict[str, Any]]:
+    ) -> dict[str, PromotionRecord]:
         """Each Member's current Grade, by member id: their latest *confirmed*
         Promotion.
 
@@ -26,7 +50,7 @@ class AbstractGradeRepository(ABC):
         """
         ...
 
-    async def get_current_grade(self, member_id: str) -> dict[str, Any] | None:
+    async def get_current_grade(self, member_id: str) -> PromotionRecord | None:
         """get_current_grades for one Member; None when they are Mukyū."""
         return (await self.get_current_grades([member_id])).get(member_id)
 
@@ -39,15 +63,15 @@ class AbstractGradeRepository(ABC):
         assigned_by: str | None,
         promoted_at: str,
         status: str = "confirmed",
-    ) -> dict[str, Any]: ...
+    ) -> PromotionRecord: ...
 
     @abstractmethod
-    async def get_history(self, member_id: str) -> list[dict[str, Any]]: ...
+    async def get_history(self, member_id: str) -> list[PromotionRecord]: ...
 
     @abstractmethod
     async def approve_entry(
         self, member_id: str, entry_id: str, approved_by: str
-    ) -> dict[str, Any]:
+    ) -> PromotionRecord:
         """Transition a pending entry to confirmed, setting assigned_by.
 
         Raises KeyError if entry not found.
@@ -65,19 +89,19 @@ class AbstractGradeRepository(ABC):
         ...
 
     @abstractmethod
-    async def list_pending(self) -> list[dict[str, Any]]: ...
+    async def list_pending(self) -> list[PendingPromotionRecord]: ...
 
 
-def _to_dict(obj: GradeHistory) -> dict[str, Any]:
-    return {
-        "id": obj.id,
-        "member_id": obj.member_id,
-        "grade": obj.grade,
-        "display_name": obj.display_name,
-        "promoted_at": obj.promoted_at,
-        "assigned_by": obj.assigned_by,
-        "status": obj.status,
-    }
+def _to_record(row: GradeHistory) -> PromotionRecord:
+    return PromotionRecord(
+        id=row.id,
+        member_id=row.member_id,
+        grade=row.grade,
+        display_name=row.display_name,
+        promoted_at=row.promoted_at,
+        assigned_by=row.assigned_by,
+        status=row.status,
+    )
 
 
 class SqlGradeRepository(AbstractGradeRepository):
@@ -86,7 +110,7 @@ class SqlGradeRepository(AbstractGradeRepository):
 
     async def get_current_grades(
         self, member_ids: list[str]
-    ) -> dict[str, dict[str, Any]]:
+    ) -> dict[str, PromotionRecord]:
         # The one place the confirmed-only rule lives (#565).
         if not member_ids:
             return {}
@@ -99,7 +123,7 @@ class SqlGradeRepository(AbstractGradeRepository):
             .order_by(GradeHistory.member_id, GradeHistory.promoted_at.desc())
             .distinct(GradeHistory.member_id)
         )
-        return {obj.member_id: _to_dict(obj) for obj in result.scalars().all()}
+        return {obj.member_id: _to_record(obj) for obj in result.scalars().all()}
 
     async def add_promotion(
         self,
@@ -109,7 +133,7 @@ class SqlGradeRepository(AbstractGradeRepository):
         assigned_by: str | None,
         promoted_at: str,
         status: str = "confirmed",
-    ) -> dict[str, Any]:
+    ) -> PromotionRecord:
         obj = GradeHistory(
             id=str(uuid4()),
             member_id=member_id,
@@ -121,19 +145,19 @@ class SqlGradeRepository(AbstractGradeRepository):
         )
         self._session.add(obj)
         await self._session.flush()
-        return _to_dict(obj)
+        return _to_record(obj)
 
-    async def get_history(self, member_id: str) -> list[dict[str, Any]]:
+    async def get_history(self, member_id: str) -> list[PromotionRecord]:
         result = await self._session.execute(
             select(GradeHistory)
             .where(GradeHistory.member_id == member_id)
             .order_by(GradeHistory.promoted_at.asc())
         )
-        return [_to_dict(obj) for obj in result.scalars().all()]
+        return [_to_record(obj) for obj in result.scalars().all()]
 
     async def approve_entry(
         self, member_id: str, entry_id: str, approved_by: str
-    ) -> dict[str, Any]:
+    ) -> PromotionRecord:
         result = await self._session.execute(
             select(GradeHistory).where(
                 GradeHistory.id == entry_id,
@@ -148,7 +172,7 @@ class SqlGradeRepository(AbstractGradeRepository):
         obj.status = "confirmed"
         obj.assigned_by = approved_by
         await self._session.flush()
-        return _to_dict(obj)
+        return _to_record(obj)
 
     async def delete_entry(self, member_id: str, entry_id: str) -> None:
         result = await self._session.execute(
@@ -165,7 +189,7 @@ class SqlGradeRepository(AbstractGradeRepository):
         await self._session.delete(obj)
         await self._session.flush()
 
-    async def list_pending(self) -> list[dict[str, Any]]:
+    async def list_pending(self) -> list[PendingPromotionRecord]:
         result = await self._session.execute(
             select(GradeHistory, Member.display_name, Member.first_name, Member.surname)
             .join(Member, GradeHistory.member_id == Member.id)
@@ -173,9 +197,11 @@ class SqlGradeRepository(AbstractGradeRepository):
             .order_by(GradeHistory.promoted_at.asc())
         )
         return [
-            {
-                **_to_dict(gh),
-                "member_name": member_name(display_name, first_name, surname),
-            }
+            PendingPromotionRecord(
+                **_to_record(gh).model_dump(),
+                # Nothing refuses a blank first name, which member_name has no
+                # name for: one must not fail the whole queue.
+                member_name=member_name(display_name, first_name, surname) or surname,
+            )
             for gh, display_name, first_name, surname in result.all()
         ]

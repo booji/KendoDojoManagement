@@ -81,7 +81,7 @@ async def test_values_read_back_as_the_strings_the_app_wrote(db_session) -> None
     assert checked_in["checked_in_at"] == attended["checked_in_at"]
 
     [promotion] = await grades.get_history(member.id)
-    assert promotion["promoted_at"] == "2026-01-15T00:00:00+00:00"
+    assert promotion.promoted_at == "2026-01-15T00:00:00+00:00"
 
 
 @contextmanager
