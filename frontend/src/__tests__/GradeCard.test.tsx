@@ -1,5 +1,6 @@
 /**
- * The Grade card on the Member detail page (#565).
+ * The Grade card (#565): an Admin's on the Member detail page, and a Member's
+ * own in User Settings (#707).
  *
  * A Member's current Grade is their latest *confirmed* Promotion, and that
  * rule lives on the server: the card shows what GET
@@ -7,12 +8,17 @@
  * the Grade from the history list.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest"
 import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 
 import MemberDetailPage from "@/pages/MemberDetailPage"
+import SettingsPage from "@/pages/SettingsPage"
+
+vi.mock("@/contexts/ThemeProvider", () => ({
+  useThemeContext: () => ({ theme: "light", setTheme: () => {} }),
+}))
 
 const MEMBER_ID = "aaaaaaaa-0000-0000-0000-000000000001"
 
@@ -49,8 +55,15 @@ const serve = (routes: Record<string, () => Response | Promise<Response>>) =>
 const baseRoutes = {
   [`/api/members/${MEMBER_ID}`]: () => json(member),
   "/api/auth/me": () => json({ sub: "admin", email: "admin@dojo.test", role: "admin" }),
-  "/api/accounts/me/member": () => json({ detail: "Not found" }, 404),
 }
+
+/** User Settings, for a Member unless `role` says otherwise. */
+const settingsRoutes = (role: "admin" | "member" = "member") => ({
+  "/api/auth/me": () => json({ sub: "ai", email: "ai@dojo.test", role }),
+  "/api/accounts/me/member": () => json(member),
+  "/api/auth/security-status": () => json({ passkey_count: 2 }),
+  "/api/auth/recovery/codes/status": () => json({ unused_count: 8, has_set: true }),
+})
 
 const pendingShodan = {
   id: "e1",
@@ -99,6 +112,8 @@ const renderPage = () =>
       </Routes>
     </MemoryRouter>,
   )
+
+const renderSettings = () => render(<SettingsPage />, { wrapper: MemoryRouter })
 
 beforeEach(() => {
   vi.restoreAllMocks()
@@ -336,6 +351,7 @@ describe.each([
   {
     name: "setting a grade as an Admin",
     routes: {},
+    renderCard: renderPage,
     open: "Edit member grade",
     select: "Select grade",
     submit: "Save grade",
@@ -344,17 +360,15 @@ describe.each([
   },
   {
     name: "submitting your own grade as a Member",
-    routes: {
-      "/api/auth/me": () => json({ sub: "ai", email: "ai@dojo.test", role: "member" }),
-      "/api/accounts/me/member": () => json(member),
-    },
+    routes: settingsRoutes(),
+    renderCard: renderSettings,
     open: "Submit my grade",
     select: "Select grade to propose",
     submit: "Submit grade proposal",
     path: "grades/propose",
     ...REFRESH_MESSAGES.submitted,
   },
-])("$name", ({ routes, open, select, submit, path, historyStale, currentStale, bothStale }) => {
+])("$name", ({ routes, renderCard, open, select, submit, path, historyStale, currentStale, bothStale }) => {
   const historyUrl = `/api/members/${MEMBER_ID}/grades`
   const saveUrl = `/api/members/${MEMBER_ID}/${path}`
 
@@ -371,7 +385,7 @@ describe.each([
     vi.spyOn(global, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : (input as Request).url
       if (url === saveUrl && init?.method === "POST") {
-        saves()
+        saves(JSON.parse(String(init.body)))
         return answers.save()
       }
       if (url === historyUrl) return answers.history()
@@ -379,14 +393,15 @@ describe.each([
       const all: Record<string, () => Response> = { ...baseRoutes, ...routes }
       return all[url]?.() ?? json([])
     })
-    renderPage()
+    renderCard()
     return { answers, saves }
   }
 
-  const fillAndSubmit = async () => {
+  const fillAndSubmit = async (date?: string) => {
     await userEvent.click(await screen.findByRole("button", { name: open }))
     await userEvent.click(await screen.findByRole("combobox", { name: select }))
     await userEvent.click(await screen.findByRole("option", { name: "Shodan (1-dan)" }))
+    if (date) await userEvent.type(screen.getByLabelText("Date awarded (optional)"), date)
     await userEvent.click(screen.getByRole("button", { name: submit }))
   }
 
@@ -409,27 +424,96 @@ describe.each([
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
       expect(screen.getByRole("alert")).toHaveTextContent(message)
       expect(screen.getByText(current ? "Mukyū" : "Nidan (2-dan)")).toBeInTheDocument()
-      expect(screen.queryAllByRole("button", { name: "Show grade history (1)" })).toHaveLength(
+      expect(screen.queryAllByRole("button", { name: /grade history \(1\)/ })).toHaveLength(
         history ? 0 : 1,
       )
       expect(saves).toHaveBeenCalledTimes(1)
     },
   )
 
-  it("allows no second write until the refresh has landed, even with the dialog closed", async () => {
+  it("cannot be closed while the save runs", async () => {
+    const { answers } = setup()
+    answers.save = () => new Promise<Response>(() => {})
+
+    await fillAndSubmit()
+    await userEvent.keyboard("{Escape}")
+
+    const dialog = screen.getByRole("dialog")
+    expect(within(dialog).queryByRole("button", { name: "Close" })).not.toBeInTheDocument()
+    for (const button of within(dialog).getAllByRole("button")) expect(button).toBeDisabled()
+  })
+
+  it("closes once saved, and allows no second write until the refresh has landed", async () => {
     const { answers } = setup()
     await screen.findByText("Mukyū")
     const refresh = deferred()
     answers.history = () => refresh.promise
 
     await fillAndSubmit()
-    await userEvent.keyboard("{Escape}")
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
     expect(screen.getByRole("button", { name: open })).toBeDisabled()
 
     refresh.resolve(json([pendingShodan]))
     await waitFor(() => expect(screen.getByRole("button", { name: open })).toBeEnabled())
-    expect(screen.getByRole("button", { name: "Show grade history (1)" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /grade history \(1\)/ })).toBeInTheDocument()
+  })
+
+  describe("the date awarded", () => {
+    const zone = process.env.TZ
+    afterEach(() => {
+      if (zone === undefined) delete process.env.TZ
+      else process.env.TZ = zone
+    })
+
+    // The card shows a date in the viewer's zone, so it has to be sent as one.
+    it.each([
+      { tz: "America/New_York", sent: "2020-05-17T04:00:00.000Z" },
+      { tz: "Europe/London", sent: "2020-05-16T23:00:00.000Z" },
+    ])("is the day that was picked, in $tz", async ({ tz, sent }) => {
+      process.env.TZ = tz
+      const { answers, saves } = setup()
+      answers.history = () => json([{ ...pendingShodan, promoted_at: sent }])
+
+      await fillAndSubmit("2020-05-17")
+
+      await waitFor(() =>
+        expect(saves).toHaveBeenCalledWith({ grade: "SHODAN", awarded_at: sent }),
+      )
+      await waitFor(() => expect(screen.getByRole("button", { name: open })).toBeEnabled())
+      const show = screen.queryByRole("button", { name: /^Show grade history/ })
+      if (show) await userEvent.click(show)
+      expect(screen.getByText("17 May 2020")).toBeInTheDocument()
+    })
+
+    it("cannot be later than today, by the viewer's own calendar", async () => {
+      process.env.TZ = "Europe/London"
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-06-30T23:30:00Z") })
+      try {
+        setup()
+        await userEvent.click(await screen.findByRole("button", { name: open }))
+        expect(screen.getByLabelText("Date awarded (optional)")).toHaveAttribute(
+          "max",
+          "2026-07-01",
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
+  it("shows why a save failed after Esc was pressed while it ran", async () => {
+    const { answers } = setup()
+    const save = deferred()
+    answers.save = () => save.promise
+
+    await fillAndSubmit()
+    await userEvent.keyboard("{Escape}")
+    save.resolve(json({ detail: "Refused by the server" }, 422))
+
+    const dialog = await screen.findByRole("dialog")
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Refused by the server")
+    await userEvent.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
   })
 
   it.each([
@@ -442,11 +526,11 @@ describe.each([
     await screen.findByRole("button", { name: open })
     answers.history = () => json([pendingShodan])
     await fillAndSubmit()
-    await screen.findByRole("button", { name: "Show grade history (1)" })
+    await screen.findByRole("button", { name: /grade history \(1\)/ })
 
     await act(async () => firstLoad.resolve(answer()))
 
-    expect(screen.getByRole("button", { name: "Show grade history (1)" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /grade history \(1\)/ })).toBeInTheDocument()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
@@ -475,7 +559,80 @@ describe.each([
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Show grade history (1)" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /grade history \(1\)/ })).toBeInTheDocument()
     expect(saves).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("the card in User Settings", () => {
+  const pendingNidan = { ...pendingShodan, id: "e2", display_name: "Nidan (2-dan)" }
+
+  const openSettings = (role: "admin" | "member") => {
+    serve({
+      ...settingsRoutes(role),
+      [`/api/members/${MEMBER_ID}/grades`]: () =>
+        json([{ ...pendingShodan, status: "confirmed" }, pendingNidan]),
+      [`/api/members/${MEMBER_ID}/grades/current`]: () =>
+        json({ grade: "SHODAN", display_name: "Shodan (1-dan)", awarded_at: "2025-01-01" }),
+    })
+    renderSettings()
+  }
+
+  it("shows a Member their current Grade and their history, with what is pending", async () => {
+    openSettings("member")
+
+    expect(await screen.findByText("Shodan (1-dan)")).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole("button", { name: "Show grade history (2)" }))
+
+    const nidan = screen.getByText("Nidan (2-dan)").closest("li")!
+    expect(within(nidan).getByText("awaiting confirmation")).toBeInTheDocument()
+    expect(within(nidan).queryByRole("button")).not.toBeInTheDocument()
+  })
+
+  it("shows a Member their submission awaiting confirmation, without opening the history", async () => {
+    let entries: (typeof pendingShodan)[] = []
+    serve({
+      ...settingsRoutes(),
+      [`/api/members/${MEMBER_ID}/grades`]: () => json(entries),
+      [`/api/members/${MEMBER_ID}/grades/current`]: () => json({ detail: "None" }, 404),
+      [`/api/members/${MEMBER_ID}/grades/propose`]: () => {
+        entries = [pendingShodan]
+        return json(pendingShodan, 201)
+      },
+    })
+    renderSettings()
+    await userEvent.click(await screen.findByRole("button", { name: "Submit my grade" }))
+    await userEvent.click(screen.getByRole("combobox", { name: "Select grade to propose" }))
+    await userEvent.click(await screen.findByRole("option", { name: "Shodan (1-dan)" }))
+    await userEvent.click(screen.getByRole("button", { name: "Submit grade proposal" }))
+
+    expect(await screen.findByText("awaiting confirmation")).toBeVisible()
+  })
+
+  it("offers a Member the way to submit a Grade", async () => {
+    openSettings("member")
+
+    expect(await screen.findByRole("button", { name: "Submit my grade" })).toBeEnabled()
+    expect(screen.queryByRole("button", { name: "Edit member grade" })).not.toBeInTheDocument()
+  })
+
+  it("says what a blank date means", async () => {
+    openSettings("member")
+    await userEvent.click(await screen.findByRole("button", { name: "Submit my grade" }))
+
+    expect(screen.getByText("Leave blank for today.")).toBeVisible()
+    expect(screen.getByLabelText("Date awarded (optional)")).toHaveAccessibleDescription(
+      "Leave blank for today.",
+    )
+  })
+
+  it("shows an Admin their own Grade, with nothing to submit or approve", async () => {
+    openSettings("admin")
+
+    expect(await screen.findByText("Shodan (1-dan)")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Show grade history (2)" }))
+    expect(
+      screen.queryByRole("button", { name: /Submit my grade|Edit member grade|Approve|Reject/ }),
+    ).not.toBeInTheDocument()
   })
 })

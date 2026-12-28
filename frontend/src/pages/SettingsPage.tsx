@@ -17,6 +17,7 @@ import type { RecoveryStatus } from "@/api/recovery"
 import { myFederationMemberships } from "@/api/federations"
 import ConfirmDialog from "@/components/ConfirmDialog"
 import FederationMembershipsCard from "@/components/FederationMembershipsCard"
+import GradeCard from "@/components/GradeCard"
 import { RoleBadges, StatusBadge } from "@/components/MemberBadges"
 import { useThemeContext } from "@/contexts/ThemeProvider"
 import type { Theme } from "@/contexts/ThemeProvider"
@@ -806,6 +807,13 @@ const SettingsPage = () => {
             </form>
           </CardContent>
         </Card>
+      )}
+
+      {loadState.member !== null && (
+        <GradeCard
+          memberId={loadState.member.id}
+          mode={loadState.user.role === "admin" ? "view" : "submit"}
+        />
       )}
 
       <Card>

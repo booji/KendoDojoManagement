@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useParams, useNavigate } from "react-router-dom"
 import {
   getMember,
-  getMyMember,
   updateMember,
   eraseMember,
   formatMemberName,
@@ -11,8 +10,6 @@ import type { MemberResponse } from "@/api/members"
 import { getMe } from "@/api/auth"
 import type { AccountClaims } from "@/api/auth"
 import { errorMessage } from "@/api/client"
-import { setMemberGrade, proposeGrade, getGradeHistory, getCurrentGrade, approveGrade, rejectGrade, ASSIGNABLE_GRADES } from "@/api/grades"
-import type { GradeHistoryEntry } from "@/api/grades"
 import { formatMemberDate } from "@/lib/date"
 import { memberFormToRequest } from "@/lib/memberForm"
 import type { MemberFormState } from "@/lib/memberForm"
@@ -21,6 +18,7 @@ import ConfirmDialog from "@/components/ConfirmDialog"
 import CopyButton from "@/components/CopyButton"
 import AttendanceHistoryCard from "@/components/AttendanceHistoryCard"
 import FederationMembershipsCard from "@/components/FederationMembershipsCard"
+import GradeCard from "@/components/GradeCard"
 import { RoleBadges, StatusBadge } from "@/components/MemberBadges"
 import MemberFields from "@/components/MemberFields"
 import type { MemberFieldsProps } from "@/components/MemberFields"
@@ -31,14 +29,6 @@ import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { PageHeader } from "@/components/ui/page-header"
-import { Badge } from "@/components/ui/badge"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import {
   Dialog,
   DialogContent,
@@ -48,7 +38,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog"
 import { ErrorText } from "@/components/ui/error-text"
-import { ArrowLeftIcon, PencilIcon, ChevronDownIcon, ChevronUpIcon, Trash2Icon } from "lucide-react"
+import { ArrowLeftIcon, PencilIcon, Trash2Icon } from "lucide-react"
 import { generateAdminRecoveryToken } from "@/api/recovery"
 
 // ── Read-only field ───────────────────────────────────────────────────────────
@@ -122,419 +112,6 @@ const EditForm = ({ form, saving, error, onSubmit, onChange, onCancel }: EditFor
     </div>
   </form>
 )
-
-// ── Grade card ────────────────────────────────────────────────────────────────
-
-type GradeCardProps = {
-  memberId: string
-  isAdmin: boolean
-  isOwnProfile: boolean
-}
-
-type GradeWrite = "saved" | "submitted" | "approved"
-
-// The write worked and only the reading back did not, so each message says so:
-// one that reads as a failed write invites a retry, which records the grade
-// twice (#703).
-const REFRESH_FAILED: Record<GradeWrite, { history: string; current: string; both: string }> = {
-  saved: {
-    history:
-      "The grade was saved, but the grade history could not be refreshed. Reload the page to see it.",
-    current:
-      "The grade was saved, but the current grade could not be refreshed. Reload the page to see it.",
-    both: "The grade was saved, but the current grade and the grade history could not be refreshed. Reload the page to see them.",
-  },
-  submitted: {
-    history:
-      "The grade was submitted, but the grade history could not be refreshed. Reload the page to see it.",
-    current:
-      "The grade was submitted, but the current grade could not be refreshed. Reload the page to see it.",
-    both: "The grade was submitted, but the current grade and the grade history could not be refreshed. Reload the page to see them.",
-  },
-  approved: {
-    history:
-      "The grade was approved, but the grade history could not be refreshed. Reload the page to see it.",
-    current:
-      "The grade was approved, but the current grade could not be refreshed. Reload the page to see it.",
-    both: "The grade was approved, but the current grade and the grade history could not be refreshed. Reload the page to see them.",
-  },
-}
-
-const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
-  const [history, setHistory] = useState<GradeHistoryEntry[] | null>(null)
-  const [currentGrade, setCurrentGrade] = useState<string | null>(null)
-  const [gradesError, setGradesError] = useState<string | null>(null)
-  const [historyOpen, setHistoryOpen] = useState(false)
-
-  // One grade write at a time: true until its refresh has landed too, and kept
-  // apart from the dialogs, which can be closed before that.
-  const [busy, setBusy] = useState(false)
-
-  // Edit grade dialog state
-  const [editOpen, setEditOpen] = useState(false)
-  const [selectedGrade, setSelectedGrade] = useState<string>("")
-  const [awardedAt, setAwardedAt] = useState<string>("")
-  const [saveError, setSaveError] = useState<string | null>(null)
-
-  // Propose grade dialog state
-  const [proposeOpen, setProposeOpen] = useState(false)
-  const [proposedGrade, setProposedGrade] = useState<string>("")
-  const [proposedAt, setProposedAt] = useState<string>("")
-  const [proposeError, setProposeError] = useState<string | null>(null)
-
-  // Keyed by entry id, so each error shows beside the entry it is about.
-  const [actionErrors, setActionErrors] = useState<Record<string, string | null>>({})
-
-  const setActionError = (entryId: string, message: string | null) =>
-    setActionErrors((prev) => ({ ...prev, [entryId]: message }))
-
-  const latestLoad = useRef(0)
-
-  // Never throws: once `after` has been written, nothing that fails here may be
-  // taken for a failed write (#703).
-  const loadGrades = useCallback(
-    (after?: GradeWrite): Promise<void> => {
-      const load = ++latestLoad.current
-      return Promise.allSettled([getGradeHistory(memberId), getCurrentGrade(memberId)]).then(
-        ([entries, current]) => {
-          // The page's first load can land after the refresh that follows a write.
-          if (load !== latestLoad.current) return
-
-          if (entries.status === "fulfilled") setHistory(entries.value)
-          if (current.status === "fulfilled") {
-            // The server owns the current-Grade rule (#565): no current Grade is Mukyū.
-            setCurrentGrade(current.value?.display_name ?? "Mukyū")
-          }
-
-          if (entries.status === "fulfilled" && current.status === "fulfilled") {
-            setGradesError(null)
-          } else if (after !== undefined) {
-            const messages = REFRESH_FAILED[after]
-            if (current.status === "fulfilled") setGradesError(messages.history)
-            else if (entries.status === "fulfilled") setGradesError(messages.current)
-            else setGradesError(messages.both)
-          } else if (entries.status === "rejected") {
-            setGradesError(errorMessage(entries.reason, "Failed to load grade history"))
-          } else if (current.status === "rejected") {
-            setGradesError(errorMessage(current.reason, "Failed to load current grade"))
-          }
-        },
-      )
-    },
-    [memberId],
-  )
-
-  useEffect(() => {
-    void loadGrades()
-  }, [loadGrades])
-
-  const openEditDialog = () => {
-    setSelectedGrade("")
-    setAwardedAt("")
-    setSaveError(null)
-    setEditOpen(true)
-  }
-
-  const openProposeDialog = () => {
-    setProposedGrade("")
-    setProposedAt("")
-    setProposeError(null)
-    setProposeOpen(true)
-  }
-
-  const handleSetGrade = async () => {
-    if (!selectedGrade) return
-    setBusy(true)
-    setSaveError(null)
-    try {
-      const body: { grade: string; awarded_at?: string } = { grade: selectedGrade }
-      if (awardedAt) body.awarded_at = new Date(awardedAt).toISOString()
-      await setMemberGrade(memberId, body)
-      await loadGrades("saved")
-      setEditOpen(false)
-    } catch (err) {
-      setSaveError(errorMessage(err, "Failed to set grade"))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const handleProposeGrade = async () => {
-    if (!proposedGrade) return
-    setBusy(true)
-    setProposeError(null)
-    try {
-      const body: { grade: string; awarded_at?: string } = { grade: proposedGrade }
-      if (proposedAt) body.awarded_at = new Date(proposedAt).toISOString()
-      await proposeGrade(memberId, body)
-      await loadGrades("submitted")
-      setProposeOpen(false)
-    } catch (err) {
-      setProposeError(errorMessage(err, "Failed to propose grade"))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const handleApprove = async (entryId: string) => {
-    setBusy(true)
-    setActionError(entryId, null)
-    try {
-      const updated = await approveGrade(memberId, entryId)
-      setHistory((prev) =>
-        prev === null ? null : prev.map((e) => (e.id === updated.id ? updated : e))
-      )
-      await loadGrades("approved")
-    } catch (err) {
-      setActionError(entryId, errorMessage(err, "Failed to approve grade"))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const handleReject = async (entryId: string) => {
-    setBusy(true)
-    setActionError(entryId, null)
-    try {
-      await rejectGrade(memberId, entryId)
-      setHistory((prev) =>
-        prev === null ? null : prev.filter((e) => e.id !== entryId)
-      )
-    } catch (err) {
-      setActionError(entryId, errorMessage(err, "Failed to reject grade"))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <>
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle>Grade</CardTitle>
-          <div className="flex gap-2">
-            {isOwnProfile && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={openProposeDialog}
-                disabled={busy}
-                aria-label="Submit my grade"
-              >
-                Submit my grade
-              </Button>
-            )}
-            {isAdmin && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={openEditDialog}
-                disabled={busy}
-                aria-label="Edit member grade"
-              >
-                <PencilIcon className="h-4 w-4 mr-1" aria-hidden="true" />
-                Edit grade
-              </Button>
-            )}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {history === null && currentGrade === null && gradesError === null ? (
-            <Skeleton className="h-5 w-32" />
-          ) : (
-            <>
-              {currentGrade !== null && (
-                <p className="text-sm font-medium">{currentGrade}</p>
-              )}
-              <ErrorText>{gradesError}</ErrorText>
-
-              {history !== null && history.length > 0 && (
-                <div>
-                  <button
-                    type="button"
-                    className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
-                    onClick={() => setHistoryOpen((o) => !o)}
-                    aria-expanded={historyOpen}
-                    aria-controls="grade-history-list"
-                  >
-                    {historyOpen ? (
-                      <ChevronUpIcon className="h-3 w-3" aria-hidden="true" />
-                    ) : (
-                      <ChevronDownIcon className="h-3 w-3" aria-hidden="true" />
-                    )}
-                    {historyOpen ? "Hide" : "Show"} grade history ({history.length})
-                  </button>
-
-                  {historyOpen && (
-                    <ol
-                      id="grade-history-list"
-                      className="mt-2 space-y-1 border-l-2 border-border pl-3"
-                    >
-                      {history.map((entry) => (
-                        <li key={entry.id} className="text-sm flex items-center gap-2 flex-wrap">
-                          <span className="font-medium">{entry.display_name}</span>
-                          {entry.status === "pending" && (
-                            <Badge variant="warning">awaiting confirmation</Badge>
-                          )}
-                          <span className="text-muted-foreground text-xs">
-                            {formatMemberDate(entry.promoted_at)}
-                          </span>
-                          {isAdmin && entry.status === "pending" && (
-                            <span className="flex gap-1 ml-auto">
-                              <Button
-                                variant="outline"
-                                size="xs"
-                                className="text-destructive"
-                                onClick={() => void handleReject(entry.id)}
-                                disabled={busy}
-                                aria-label={`Reject ${entry.display_name}`}
-                              >
-                                Reject
-                              </Button>
-                              <Button
-                                variant="outline"
-                                size="xs"
-                                className="text-success"
-                                onClick={() => void handleApprove(entry.id)}
-                                disabled={busy}
-                                aria-label={`Approve ${entry.display_name}`}
-                              >
-                                Approve
-                              </Button>
-                            </span>
-                          )}
-                          <ErrorText size="sm" className="w-full text-right">
-                            {actionErrors[entry.id]}
-                          </ErrorText>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                </div>
-              )}
-            </>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Edit grade dialog */}
-      <Dialog open={editOpen} onOpenChange={(o) => { if (!o) setEditOpen(false) }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Set grade</DialogTitle>
-            <DialogDescription>
-              Assign a confirmed grade to this member.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-1">
-            <div className="space-y-1">
-              <Label htmlFor="grade_select_trigger">Grade</Label>
-              <Select value={selectedGrade} onValueChange={(v) => setSelectedGrade(v ?? "")}>
-                <SelectTrigger id="grade_select_trigger" className="w-full" aria-label="Select grade">
-                  <SelectValue placeholder="Select a grade…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {ASSIGNABLE_GRADES.map((g) => (
-                    <SelectItem key={g.value} value={g.value}>
-                      {g.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="awarded_at_input">Date awarded (optional)</Label>
-              <Input
-                id="awarded_at_input"
-                type="date"
-                value={awardedAt}
-                onChange={(e) => setAwardedAt(e.target.value)}
-                placeholder="Leave blank for today"
-              />
-            </div>
-
-            <ErrorText>{saveError}</ErrorText>
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setEditOpen(false)}
-              disabled={busy}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={() => void handleSetGrade()}
-              disabled={busy || !selectedGrade}
-              aria-label="Save grade"
-            >
-              {busy ? "Saving…" : "Save"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Propose grade dialog */}
-      <Dialog open={proposeOpen} onOpenChange={(o) => { if (!o) setProposeOpen(false) }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Submit my grade</DialogTitle>
-            <DialogDescription>
-              Propose your own grade for admin confirmation.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-1">
-            <div className="space-y-1">
-              <Label htmlFor="propose_grade_select_trigger">Grade</Label>
-              <Select value={proposedGrade} onValueChange={(v) => setProposedGrade(v ?? "")}>
-                <SelectTrigger id="propose_grade_select_trigger" className="w-full" aria-label="Select grade to propose">
-                  <SelectValue placeholder="Select a grade…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {ASSIGNABLE_GRADES.map((g) => (
-                    <SelectItem key={g.value} value={g.value}>
-                      {g.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="proposed_at_input">Date awarded (optional)</Label>
-              <Input
-                id="proposed_at_input"
-                type="date"
-                value={proposedAt}
-                onChange={(e) => setProposedAt(e.target.value)}
-                placeholder="Leave blank for today"
-              />
-            </div>
-
-            <ErrorText>{proposeError}</ErrorText>
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setProposeOpen(false)}
-              disabled={busy}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={() => void handleProposeGrade()}
-              disabled={busy || !proposedGrade}
-              aria-label="Submit grade proposal"
-            >
-              {busy ? "Submitting…" : "Submit"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
-  )
-}
 
 // ── Recovery token card ───────────────────────────────────────────────────────
 
@@ -631,7 +208,6 @@ const MemberDetailPage = () => {
 
   const [member, setMember] = useState<MemberResponse | null>(null)
   const [currentUser, setCurrentUser] = useState<AccountClaims | null>(null)
-  const [myMember, setMyMember] = useState<MemberResponse | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
   const [editing, setEditing] = useState(false)
@@ -654,11 +230,10 @@ const MemberDetailPage = () => {
 
   useEffect(() => {
     if (!id) return
-    Promise.all([getMember(id), getMe(), getMyMember()])
-      .then(([m, u, mine]) => {
+    Promise.all([getMember(id), getMe()])
+      .then(([m, u]) => {
         setMember(m)
         setCurrentUser(u)
-        setMyMember(mine)
       })
       .catch((err: unknown) => {
         setLoadError(errorMessage(err, "Failed to load member"))
@@ -666,7 +241,6 @@ const MemberDetailPage = () => {
   }, [id])
 
   const isAdmin = currentUser?.role === "admin"
-  const isOwnProfile = !isAdmin && member !== null && myMember !== null && member.id === myMember.id
   const isErased = member !== null && member.anonymised_at !== null
 
   const startEdit = () => {
@@ -865,7 +439,8 @@ const MemberDetailPage = () => {
             </CardContent>
           </Card>
 
-          <GradeCard memberId={member.id} isAdmin={isAdmin} isOwnProfile={isOwnProfile} />
+          {/* Only Admins reach this page (App.tsx). */}
+          <GradeCard memberId={member.id} mode="manage" />
 
           {federationStore !== null && (
             <FederationMembershipsCard store={federationStore} />
