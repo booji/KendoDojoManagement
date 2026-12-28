@@ -40,6 +40,14 @@ Forms that only look alike but follow different rules stay separate.
 
 The change that adds a shared component also adds it to the table above.
 
+### Tables
+A row's actions stay in view, with no sideways scroll, from 768px up, where the
+sidebar and the Admin Settings menu leave a table as little as 210px. Bring in
+columns with `FROM_LG` and `FROM_XL` and wrap free text with `WRAP_ANYWHERE`
+(`frontend/src/components/ui/table-classes.ts`). What a hidden column held must
+still be on the row's own page or dialog, or labelled in the first cell. Cover
+the table in `backend/tests/test_e2e_table_widths.py`.
+
 ### Error Messages
 Get the text of a caught error from `errorMessage(err, fallback)` in
 `frontend/src/api/client.ts`; do not hand-roll a `"message" in err` check.

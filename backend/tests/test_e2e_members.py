@@ -8,11 +8,13 @@ which creates a real Account and its Member; the session cookie is set on the pa
 import asyncio
 import concurrent.futures
 import os
+import re
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 
 import asyncpg
+import pytest
 import requests
 from playwright.sync_api import Page, expect
 
@@ -131,6 +133,28 @@ def test_admin_sees_full_member_profile(page: Page) -> None:
         timeout=8000
     )
     expect(page.get_by_text(email)).to_be_visible()
+
+
+# ---------------------------------------------------------------------------
+# #705 — a Member who opens a member page by its address is turned away
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("whose", ["their own", "another Member's"])
+def test_member_cannot_open_a_member_page_by_address(page: Page, whose: str) -> None:
+    member_token = _make_token("member")
+    if whose == "their own":
+        member_id = complete_onboarding(member_token)["id"]
+    else:
+        member_id = _create_member_via_api(_make_token("admin"), "Private Person")
+    _inject_cookie(page, member_token)
+
+    page.goto(f"{BASE_URL}/members/{member_id}")
+
+    expect(page).to_have_url(f"{BASE_URL}/", timeout=8000)
+    # The home page took its place, rather than a blank screen.
+    expect(page.get_by_role("link", name="Sessions").first).to_be_visible()
+    expect(page.get_by_role("heading", name=re.compile("Person|User"))).to_have_count(0)
 
 
 # ---------------------------------------------------------------------------

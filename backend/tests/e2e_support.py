@@ -195,6 +195,13 @@ def authenticate(
     return token
 
 
+def deactivate_federation(token: str, federation_id: str) -> None:
+    """Deactivate the federation as the Admin ``token`` signs in."""
+    requests.delete(
+        f"{API_URL}/federations/{federation_id}", cookies={"access_token": token}
+    ).raise_for_status()
+
+
 def select_segment_type(page: Page, segment: Locator, type_name: str) -> None:
     """Tick a session type for ``segment`` via its SessionTypeMultiSelect popover.
 
@@ -216,9 +223,8 @@ def select_segment_type(page: Page, segment: Locator, type_name: str) -> None:
 def list_with(page: Page, path: str, item_id: str, **fields: Any) -> None:
     """Make the list at ``path`` answer the page with ``fields`` set on one item.
 
-    ``GET /sessions`` leaves out cancelled Sessions and ``GET /federations``
-    inactive federations, so the server alone never shows a row in the look the
-    tables have for them.
+    ``GET /sessions`` leaves out cancelled Sessions, so the server alone never
+    shows a row in the look the table has for them.
     """
 
     def patch(route: Route) -> None:

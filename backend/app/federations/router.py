@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
@@ -13,6 +13,7 @@ from app.federations.dependencies import get_federation_repo
 from app.federations.repository import AbstractFederationRepository, FederationRecord
 from app.federations.schemas import (
     FederationCreate,
+    FederationFilters,
     FederationResponse,
     FederationUpdate,
 )
@@ -23,6 +24,7 @@ _Repo = Annotated[AbstractFederationRepository, Depends(get_federation_repo)]
 _UoW = Annotated[AbstractUnitOfWork, Depends(get_uow)]
 _Admin = Annotated[AccountClaims, Depends(REQUIRE_ADMIN)]
 _Member = Annotated[AccountClaims, Depends(REQUIRE_MEMBER)]
+_Filters = Annotated[FederationFilters, Query()]
 
 
 def _to_response(record: FederationRecord) -> FederationResponse:
@@ -56,15 +58,23 @@ async def create_federation(
 async def list_federations(
     _claims: _Member,
     repo: _Repo,
-    type: str | None = None,
-    continental_grouping: str | None = None,
-    search: str | None = None,
+    filters: _Filters,
 ) -> list[FederationResponse]:
-    records = await repo.list(
-        type=type,
-        continental_grouping=continental_grouping,
-        search=search,
-    )
+    records = await repo.list(**filters.model_dump())
+    return [_to_response(r) for r in records]
+
+
+# Before /federations/{federation_id}, which would take "catalogue" for an id.
+@router.get("/federations/catalogue")
+async def list_federation_catalogue(
+    _claims: _Admin,
+    repo: _Repo,
+    filters: _Filters,
+) -> list[FederationResponse]:
+    """`GET /federations` with the inactive ones, so an Admin can reactivate
+    one. A route of its own rather than a query parameter, so that its guard
+    says who may see them (#702)."""
+    records = await repo.list(**filters.model_dump(), include_inactive=True)
     return [_to_response(r) for r in records]
 
 

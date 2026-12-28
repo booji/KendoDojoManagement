@@ -42,6 +42,7 @@ def _to_response(record: MemberFederationRecord) -> MemberFederationResponse:
         id=record.id,
         member_id=record.member_id,
         federation_id=record.federation_id,
+        federation_name=record.federation_name,
         member_number=record.member_number,
         renewal_date=record.renewal_date,
         renewal_status=compute_renewal_status(record.renewal_date),
@@ -57,10 +58,17 @@ async def _add_federation_membership(
     # Checked here rather than left to the foreign key, whose violation would
     # surface as an unmapped 500 (#586). A 422, not a 404: the federation is
     # named in the body, not the path.
-    if await fed_repo.get(str(payload.federation_id)) is None:
+    federation = await fed_repo.get(str(payload.federation_id))
+    if federation is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Federation not found",
+        )
+    # Only a new membership: one that predates the deactivation stays editable.
+    if not federation.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Federation is inactive",
         )
     data = payload.model_dump(mode="json")
     data["member_id"] = member_id

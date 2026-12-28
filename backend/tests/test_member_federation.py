@@ -26,6 +26,7 @@ from typing import Any
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.auth.db_models import Account
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.federations.db_models import Federation
@@ -119,7 +120,11 @@ class StubMemberFederationRepo:
     async def add(self, data: dict[str, Any]) -> MemberFederationRecord:
         new_id = str(uuid.uuid4())
         # The column is nullable: left out, it reads back as None.
-        row = {"renewal_date": None, **_iso_dates(data)}
+        row = {
+            "federation_name": "All Japan Kendo Federation",
+            "renewal_date": None,
+            **_iso_dates(data),
+        }
         record = MemberFederationRecord(id=new_id, **row)
         self._store[new_id] = record
         return record
@@ -314,6 +319,30 @@ async def test_add_federation_membership_unknown_federation_returns_422(
         )
     assert response.status_code == 422
     assert response.json()["detail"] == "Federation not found"
+    assert mf_repo._store == {}
+
+
+@pytest.mark.parametrize(
+    ("path", "override"),
+    [
+        (f"/members/{_MEMBER_A_ID}/federations", REQUIRE_ADMIN),
+        ("/accounts/me/federations", REQUIRE_MEMBER),
+    ],
+)
+async def test_add_federation_membership_inactive_federation_returns_422(
+    member_repo, fed_repo, mf_repo, path, override
+) -> None:
+    """#702: leaving it out of the picker is not enough; the API refuses it."""
+    app.dependency_overrides[override] = _member_a_override
+    await fed_repo.deactivate(_FED_ID)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test/api"
+    ) as c:
+        response = await c.post(
+            path, json={"federation_id": _FED_ID, "member_number": "123"}
+        )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Federation is inactive"
     assert mf_repo._store == {}
 
 
@@ -943,3 +972,49 @@ async def test_update_refuses_a_key_that_is_not_a_column(db_session) -> None:
 
     with pytest.raises(TypeError, match="not a column"):
         await repo.update(record.id, {"membre_number": "typo"})
+
+
+@pytest.mark.parametrize("own", [False, True], ids=["admin", "own"])
+async def test_a_membership_of_a_deactivated_federation_stays_usable(
+    db_client, own
+) -> None:
+    """#702: it still says which federation it is with, and can be edited.
+
+    The federations a Member can list no longer include it, so the membership
+    itself carries the name.
+    """
+    member_id, federation_id = await _seed_member_and_federation(db_client)
+    account = Account(role="member", member_id=member_id)
+    db_client.add(account)
+    await db_client.flush()
+    claims = AccountClaims(sub=account.id, email="seam@dojo.test", role="member")
+    app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
+    app.dependency_overrides[REQUIRE_MEMBER] = lambda: claims
+    path = "/accounts/me/federations" if own else f"/members/{member_id}/federations"
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test/api"
+    ) as c:
+        added = await c.post(
+            path, json={"federation_id": federation_id, "member_number": "OLD"}
+        )
+        await c.delete(f"/federations/{federation_id}")
+        listed = await c.get(path)
+        edited = await c.put(
+            f"{path}/{added.json()['id']}", json={"member_number": "NEW"}
+        )
+        removed = await c.delete(f"{path}/{added.json()['id']}")
+
+    body = {
+        "id": added.json()["id"],
+        "member_id": member_id,
+        "federation_id": federation_id,
+        "federation_name": "Seam Federation",
+        "member_number": "OLD",
+        "renewal_date": None,
+        "renewal_status": None,
+    }
+    assert added.json() == body
+    assert listed.json() == [body]
+    assert edited.json() == {**body, "member_number": "NEW"}
+    assert removed.status_code == 204

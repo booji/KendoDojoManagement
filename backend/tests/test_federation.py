@@ -12,8 +12,10 @@ Acceptance criteria exercised here:
  14.  Admins can deactivate a federation (DELETE /federations/{id} sets is_active=false)
  15.  Admins can reactivate a deactivated federation (PUT /federations/{id} with is_active=true)
  16.  GET /federations returns active, ordered pinned-first, supports filters
- 17.  POST/PUT/DELETE are admin-only; GET requires any authenticated user
- 19.  Inactive federations hidden from list but preserved for referential integrity
+ 17.  POST/PUT/DELETE and GET /federations/catalogue are admin-only; the other
+      GETs require any authenticated user
+ 19.  Inactive federations are left out of GET /federations but kept, and listed
+      in the Admin catalogue (#702)
  20.  federation_number column no longer on members table
 """
 
@@ -26,6 +28,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
+from app.federations.db_models import Federation
 from app.federations.dependencies import get_federation_repo  # noqa: F401 — red
 from app.main import app
 from tests.fake_repositories import InMemoryFederationRepository
@@ -342,6 +345,53 @@ async def test_get_federations_returns_active_only(fed_repo) -> None:
     names = [r["name"] for r in response.json()]
     assert "Active Fed" in names
     assert "Inactive Fed" not in names
+
+
+async def test_only_an_admin_lists_inactive_federations(db_client) -> None:
+    """#702: the catalogue is where a federation is reactivated, so it
+    has the inactive ones; nothing a Member can ask for lists them."""
+    from tests.auth_support import sign_in
+
+    db_client.add_all(
+        [
+            Federation(name="Catalogue Dormant", type="National", is_active=False),
+            Federation(name="Catalogue Running", type="National"),
+            Federation(name="Catalogue Global", type="Global Body"),
+        ]
+    )
+    await db_client.flush()
+
+    async def names(claims: AccountClaims, path: str) -> list[str]:
+        cookies = {"access_token": sign_in(claims)}
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test/api",
+            cookies=cookies,
+        ) as c:
+            response = await c.get(path)
+        assert response.status_code == 200, path
+        return [r["name"] for r in response.json()]
+
+    filters = "search=catalogue&type=National"
+    active = ["Catalogue Running"]
+    everything = ["Catalogue Dormant", "Catalogue Running"]
+    assert await names(_ADMIN, f"/federations/catalogue?{filters}") == everything
+    assert await names(_ADMIN, f"/federations?{filters}") == active
+    assert await names(_MEMBER, f"/federations?{filters}") == active
+    asked = f"/federations?{filters}&include_inactive=true"
+    assert await names(_MEMBER, asked) == active
+
+
+async def test_member_cannot_read_the_admin_catalogue(fed_repo) -> None:
+    from tests.auth_support import sign_in
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test/api",
+        cookies={"access_token": sign_in(_MEMBER)},
+    ) as c:
+        response = await c.get("/federations/catalogue")
+    assert response.status_code == 403
 
 
 async def test_get_federations_pinned_first_alphabetical(fed_repo) -> None:

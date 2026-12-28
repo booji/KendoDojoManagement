@@ -10,11 +10,11 @@
  *   myFederationMemberships              (a Member's own)
  *   memberFederationMemberships(id)      (an Admin, on any Member)
  *
- * The Federation catalogue itself does not vary between the two views, so it
+ * The list of active federations does not vary between the two views, so it
  * stays a direct call rather than a fifth store method.
  *
  * The two copies this replaced had drifted: only the self-service one filtered
- * the catalogue down to active federations, and only it let you clear a chosen
+ * that list down to active federations, and only it let you clear a chosen
  * federation. Both behaviours are now the single behaviour.
  */
 
@@ -108,8 +108,6 @@ const FederationMembershipsCard = ({ store }: FederationMembershipsCardProps) =>
       })
   }, [store])
 
-  const fedMap = new Map(federations.map((f) => [f.id, f]))
-
   const filteredFederations = form.search.trim()
     ? federations.filter(
         (f) =>
@@ -131,7 +129,7 @@ const FederationMembershipsCard = ({ store }: FederationMembershipsCardProps) =>
       federation_id: mf.federation_id,
       member_number: mf.member_number,
       renewal_date: mf.renewal_date ?? "",
-      search: fedMap.get(mf.federation_id)?.name ?? "",
+      search: "",
     })
     setEditingId(mf.id)
     setSaveError(null)
@@ -194,43 +192,40 @@ const FederationMembershipsCard = ({ store }: FederationMembershipsCardProps) =>
             <p className="text-sm text-muted-foreground">No federation memberships yet.</p>
           ) : (
             <ul className="divide-y divide-border">
-              {memberships.map((mf) => {
-                const fed = fedMap.get(mf.federation_id)
-                return (
-                  <li key={mf.id} className="py-3 flex flex-wrap items-start justify-between gap-2">
-                    <div className="space-y-0.5 min-w-0">
-                      <p className="text-sm font-medium">{fed?.name ?? mf.federation_id}</p>
-                      <p className="text-xs text-muted-foreground">
-                        Member #{mf.member_number}
-                        {mf.renewal_date !== null && (
-                          <> · Renews {mf.renewal_date}</>
-                        )}
-                      </p>
-                      <RenewalBadge status={mf.renewal_status} />
-                    </div>
-                    <div className="flex gap-1 shrink-0">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-8 w-8 p-0"
-                        onClick={() => openEdit(mf)}
-                        aria-label={`Edit ${fed?.name ?? "federation"} membership`}
-                      >
-                        <Pencil className="h-4 w-4" aria-hidden="true" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-8 w-8 p-0 text-destructive hover:text-destructive"
-                        onClick={() => setRemoveId(mf.id)}
-                        aria-label={`Remove ${fed?.name ?? "federation"} membership`}
-                      >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      </Button>
-                    </div>
-                  </li>
-                )
-              })}
+              {memberships.map((mf) => (
+                <li key={mf.id} className="py-3 flex flex-wrap items-start justify-between gap-2">
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="text-sm font-medium">{mf.federation_name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      Member #{mf.member_number}
+                      {mf.renewal_date !== null && (
+                        <> · Renews {mf.renewal_date}</>
+                      )}
+                    </p>
+                    <RenewalBadge status={mf.renewal_status} />
+                  </div>
+                  <div className="flex gap-1 shrink-0">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 w-8 p-0"
+                      onClick={() => openEdit(mf)}
+                      aria-label={`Edit ${mf.federation_name} membership`}
+                    >
+                      <Pencil className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 w-8 p-0 text-destructive hover:text-destructive"
+                      onClick={() => setRemoveId(mf.id)}
+                      aria-label={`Remove ${mf.federation_name} membership`}
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                </li>
+              ))}
             </ul>
           )}
         </CardContent>
@@ -295,7 +290,9 @@ const FederationMembershipsCard = ({ store }: FederationMembershipsCardProps) =>
             {editingId !== null && (
               <div className="space-y-0.5">
                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Federation</p>
-                <p className="text-sm">{fedMap.get(form.federation_id)?.name ?? form.federation_id}</p>
+                <p className="text-sm">
+                  {memberships?.find((m) => m.id === editingId)?.federation_name}
+                </p>
               </div>
             )}
 

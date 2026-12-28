@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import {
-  listFederations,
+  listFederationCatalogue,
   createFederation,
   updateFederation,
   deactivateFederation,
@@ -32,6 +32,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { FROM_LG, FROM_XL, WRAP_ANYWHERE } from "@/components/ui/table-classes"
 import {
   Select,
   SelectContent,
@@ -94,8 +95,6 @@ type SettledCatalogue = Exclude<CatalogueLoadState, { status: "loading" }> & {
 // Beside the sidebar and the sub-page list, this table has about 210px at `md`,
 // so columns appear as there is room for them (#684). The Edit dialog has every
 // field at any width.
-const FROM_LG = "hidden lg:table-cell"
-const FROM_XL = "hidden xl:table-cell"
 
 export const AdminFederationCatalogue = () => {
   const [catResult, setCatResult] = useState<SettledCatalogue | null>(null)
@@ -121,27 +120,36 @@ export const AdminFederationCatalogue = () => {
   const catState: CatalogueLoadState =
     catResult && catResult.filters === filterKey ? catResult : { status: "loading" }
 
-  const loadFederations = useCallback(() => {
-    listFederations({
+  // Bumped by a write to load the list again. The effect then reads the filters
+  // of that moment, not those the write began under, and drops whatever an
+  // earlier load still brings: a late one would leave the table loading.
+  const [revision, setRevision] = useState(0)
+  const reload = () => setRevision((r) => r + 1)
+
+  useEffect(() => {
+    let superseded = false
+    const settle = (result: SettledCatalogue) => {
+      if (!superseded) setCatResult(result)
+    }
+    listFederationCatalogue({
       search: debouncedSearch || undefined,
       type: typeFilter || undefined,
       continental_grouping: groupingFilter || undefined,
     })
       .then((feds) =>
-        setCatResult({ status: "ready", federations: feds, filters: filterKey })
+        settle({ status: "ready", federations: feds, filters: filterKey })
       )
       .catch((err: unknown) => {
-        setCatResult({
+        settle({
           status: "error",
           message: errorMessage(err, "Failed to load federations"),
           filters: filterKey,
         })
       })
-  }, [debouncedSearch, typeFilter, groupingFilter, filterKey])
-
-  useEffect(() => {
-    loadFederations()
-  }, [loadFederations])
+    return () => {
+      superseded = true
+    }
+  }, [debouncedSearch, typeFilter, groupingFilter, filterKey, revision])
 
   const openAdd = () => {
     setCatForm(EMPTY_CAT_FORM)
@@ -196,7 +204,7 @@ export const AdminFederationCatalogue = () => {
         await createFederation(body)
       }
       setModalOpen(false)
-      loadFederations()
+      reload()
     } catch (err) {
       setFormError(errorMessage(err, "Failed to save"))
     } finally {
@@ -208,7 +216,7 @@ export const AdminFederationCatalogue = () => {
     setToggleError(null)
     try {
       await updateFederation(fed.id, { is_pinned: !fed.is_pinned })
-      loadFederations()
+      reload()
     } catch (err) {
       setToggleError(errorMessage(err, "Failed to update pin"))
     }
@@ -222,7 +230,7 @@ export const AdminFederationCatalogue = () => {
       } else {
         await updateFederation(fed.id, { is_active: true })
       }
-      loadFederations()
+      reload()
     } catch (err) {
       setToggleError(errorMessage(err, "Failed to update status"))
     }
@@ -328,13 +336,13 @@ export const AdminFederationCatalogue = () => {
                       key={fed.id}
                       className={fed.is_active ? undefined : "text-muted-foreground"}
                     >
-                      <TableCell className="min-w-24 font-medium whitespace-normal wrap-anywhere lg:min-w-40">
+                      <TableCell className={cn(WRAP_ANYWHERE, "min-w-24 font-medium lg:min-w-40")}>
                         {fed.name}{" "}
                         {!fed.is_active && (
                           <Badge variant="secondary">Inactive</Badge>
                         )}
                       </TableCell>
-                      <TableCell className={cn(FROM_LG, "min-w-16 text-muted-foreground whitespace-normal wrap-anywhere")}>
+                      <TableCell className={cn(FROM_LG, WRAP_ANYWHERE, "min-w-16 text-muted-foreground")}>
                         {fed.abbreviation ?? "—"}
                       </TableCell>
                       <TableCell className={FROM_XL}>{fed.type ?? "—"}</TableCell>

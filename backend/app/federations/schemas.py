@@ -50,6 +50,14 @@ class FederationUpdate(PartialUpdate):
         return _validate_url(v)
 
 
+class FederationFilters(BaseModel):
+    """The query parameters of both federation lists."""
+
+    type: str | None = None
+    continental_grouping: str | None = None
+    search: str | None = None
+
+
 class FederationResponse(BaseModel):
     id: str
     name: str

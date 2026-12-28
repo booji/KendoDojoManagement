@@ -1,10 +1,11 @@
-"""Row actions stay in view in the Sessions and Federations tables (#684).
+"""Row actions stay in view in the Admin and Sessions tables (#684, #704).
 
-Both tables were wider than their frame at common widths, which hid the last
+The tables were wider than their frame at common widths, which hid the last
 column until you scrolled sideways. jsdom has no layout, so only a browser can
 tell. The sidebar takes 256px from 768px up, which makes 768px the tightest.
 """
 
+import re
 import uuid
 
 import pytest
@@ -15,6 +16,8 @@ from tests.e2e_support import (
     API_URL,
     BASE_URL,
     authenticate,
+    complete_onboarding,
+    deactivate_federation,
     list_with,
     make_token,
 )
@@ -151,10 +154,11 @@ def test_federation_edit_needs_no_sideways_scroll(page: Page, width: int) -> Non
     token = authenticate(page, "admin")
     active = _create_long_federation(token)
     inactive = _create_long_federation(token)
-    list_with(page, "/federations", inactive["id"], is_active=False)
+    deactivate_federation(token, inactive["id"])
 
     _open(page, width, "/admin/settings/federations")
-    expect(page.get_by_text("Inactive", exact=True)).to_be_visible()
+    row = page.get_by_role("row").filter(has_text=inactive["name"])
+    expect(row.get_by_text("Inactive", exact=True)).to_be_visible()
     for federation in (active, inactive):
         edit = page.get_by_role("button", name=f"Edit {federation['name']}")
         _expect_inside_table_frame(edit)
@@ -173,3 +177,104 @@ def test_federation_edit_dialog_has_the_pin_the_table_hides(page: Page) -> None:
     expect(pinned).to_be_in_viewport()
     pinned.click()
     expect(pinned).to_be_checked()
+
+
+# As the page writes it in the browser's locale: "12/28/2026, 5:30:00 PM".
+_EXPIRY = re.compile(r"\d+/\d+/\d{4}, \d+:\d\d:\d\d")
+
+
+def _create_long_invite(token: str) -> dict:
+    return _post(
+        token,
+        "/auth/admin/invites",
+        {
+            "email": f"{uuid.uuid4().hex}{'x' * 30}@{'long-domain-name' * 3}.test",
+            "first_name": "Donaudampfschiff" * 3,
+            "surname": _LONG,
+        },
+    )
+
+
+@pytest.mark.parametrize("width", _WIDTHS)
+def test_invite_revoke_needs_no_sideways_scroll(page: Page, width: int) -> None:
+    invite = _create_long_invite(authenticate(page, "admin"))
+    # Never answered, so the button keeps its widest label, "Revoking…".
+    page.route("**/api/auth/admin/invites/*/revoke", lambda route: None)
+
+    _open(page, width, "/admin/settings/invites")
+    row = page.get_by_role("row").filter(has_text=invite["email"])
+    # No other page lists an invite, so each value shows here, once.
+    for text in (invite["email"], "Pending", _EXPIRY):
+        _expect_inside_table_frame(row.get_by_text(text).filter(visible=True))
+    _expect_inside_table_frame(row.get_by_role("button", name="Revoke"))
+
+    row.get_by_role("button", name="Revoke").click()
+    _expect_inside_table_frame(row.get_by_role("button", name="Revoking…"))
+
+
+@pytest.mark.parametrize("width", [640, *_WIDTHS])
+def test_invite_form_fits_its_card(page: Page, width: int) -> None:
+    """Three inputs and a button in one row need more than Admin Settings has at
+    768px: the button was cut off and the inputs were a few characters wide."""
+    authenticate(page, "admin")
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(f"{BASE_URL}/admin/settings/invites")
+
+    submit = page.get_by_test_id("invite-submit")
+    expect(submit).to_be_visible()
+    for control in (
+        page.get_by_label("First name"),
+        page.get_by_label("Surname"),
+        page.get_by_label("Email"),
+        submit,
+    ):
+        size = control.evaluate(
+            """el => {
+                const box = el.getBoundingClientRect()
+                const form = el.closest("form").getBoundingClientRect()
+                return { width: box.width, past: box.right - form.right }
+            }"""
+        )
+        assert size["past"] <= 0.5, size
+        assert control == submit or size["width"] >= 150, size
+
+
+def _propose_grade(first_name: str, surname: str) -> dict:
+    """A pending Grade proposal from a new Member with this name."""
+    token = make_token("member")
+    member = complete_onboarding(token, first_name=first_name, surname=surname)
+    return _post(token, f"/members/{member['id']}/grades/propose", {"grade": "ROKKYUU"})
+
+
+@pytest.mark.parametrize("width", _WIDTHS)
+def test_grade_review_needs_no_sideways_scroll(page: Page, width: int) -> None:
+    admin_token = authenticate(page, "admin")
+    surname = f"{_LONG} {uuid.uuid4().hex}"
+    entry = _propose_grade("Donaudampfschiff" * 3, surname)
+    # The server's own Grade names are all short.
+    list_with(page, "/grades/pending", entry["id"], display_name=_LONG)
+
+    _open(page, width, "/admin/settings/grades")
+    row = page.get_by_role("row").filter(has_text=surname)
+    reject = row.get_by_role("button", name="Reject")
+    approve = row.get_by_role("button", name="Approve")
+    # Under "Member" there is no column header to say what each value is.
+    in_columns = width >= 1024
+    grade = "" if in_columns else "Proposed grade: "
+    date = "" if in_columns else "Proposed date: "
+    for text in (
+        re.compile(f"^{grade}{_LONG}$"),
+        re.compile(rf"^{date}\d+ \w{{3}} \d{{4}}$"),
+    ):
+        _expect_inside_table_frame(row.get_by_text(text).filter(visible=True))
+    _expect_inside_table_frame(reject)
+    _expect_inside_table_frame(approve)
+
+    # Already rejected elsewhere, so this shows the error, the widest state.
+    requests.delete(
+        f"{API_URL}/members/{entry['member_id']}/grades/{entry['id']}",
+        cookies={"access_token": admin_token},
+    ).raise_for_status()
+    approve.click()
+    expect(row.get_by_role("alert")).to_be_visible()
+    _expect_inside_table_frame(approve)
