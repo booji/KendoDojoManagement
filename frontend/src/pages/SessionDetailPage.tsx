@@ -26,6 +26,7 @@ import SegmentEditor from "@/components/SegmentEditor"
 import { getMe } from "@/api/auth"
 import { getSessionAttendance } from "@/api/attendance"
 import type { AttendanceRecord } from "@/api/attendance"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -522,11 +523,7 @@ const SessionDetailPage = () => {
             </div>
           )}
 
-          {session.cancelled && (
-            <span className="inline-block rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-              Cancelled
-            </span>
-          )}
+          {session.cancelled && <Badge variant="secondary">Cancelled</Badge>}
 
           {isAdmin && (
             <div className="space-y-1">

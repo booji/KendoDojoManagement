@@ -326,7 +326,7 @@ export const AdminFederationCatalogue = () => {
                   {catState.federations.map((fed) => (
                     <TableRow
                       key={fed.id}
-                      className={!fed.is_active ? "opacity-50" : undefined}
+                      className={fed.is_active ? undefined : "text-muted-foreground"}
                     >
                       <TableCell className="min-w-24 font-medium whitespace-normal wrap-anywhere lg:min-w-40">
                         {fed.name}{" "}
@@ -345,7 +345,10 @@ export const AdminFederationCatalogue = () => {
                             href={fed.website}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-primary underline-offset-4 hover:underline truncate block max-w-28"
+                            className={cn(
+                              "underline-offset-4 hover:underline truncate block max-w-28",
+                              fed.is_active && "text-primary",
+                            )}
                             title={fed.website}
                           >
                             {fed.website.replace(/^https?:\/\//, "").replace(/\/$/, "")}
@@ -380,7 +383,7 @@ export const AdminFederationCatalogue = () => {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-8 w-8 p-0"
+                          className="h-8 w-8 p-0 text-foreground"
                           onClick={() => openEdit(fed)}
                           aria-label={`Edit ${fed.name}`}
                         >
