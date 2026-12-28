@@ -28,14 +28,13 @@ raising on a column that does not exist. A test seeding a field the schema has
 never had fails at the seed, not three assertions later.
 
 The record projections below deliberately mirror ``_instance_to_dict`` /
-``_template_to_dict`` / ``_type_to_dict`` in ``app/sessions/repository.py``, and
+``_template_to_record`` / ``_type_to_record`` in ``app/sessions/repository.py``, and
 reuse that module's envelope helpers rather than recomputing the derivation, so
 there is exactly one definition of a session's displayed time.
 """
 
 from __future__ import annotations
 
-import json
 import uuid
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -46,13 +45,30 @@ from typing import Any
 # guarantee that without a second copy of it drifting.
 from sqlalchemy.exc import IntegrityError
 
+from app.attendance.repository import (
+    AttendanceFiguresRecord,
+    AttendanceRecord,
+    MemberAttendanceRecord,
+    NamedAttendanceRecord,
+)
 from app.auth.account_repository import AccountRecord
 from app.auth.passkey_repository import PasskeyRecord
-from app.grades.repository import AbstractGradeRepository
+from app.grades.repository import (
+    AbstractGradeRepository,
+    PendingPromotionRecord,
+    PromotionRecord,
+)
 from app.grades.schemas import Grade
 from app.members.repository import MemberRecord
 from app.reports.facts import HeldSession, ReportMember
-from app.sessions.repository import _minutes_between, _segments_envelope
+from app.sessions.repository import (
+    SegmentRecord,
+    SessionTemplateRecord,
+    SessionTypeRecord,
+    _minutes_between,
+    _recurrence_days,
+    _segments_envelope,
+)
 from app.settings.repository import DEFAULT_DOJO_SETTINGS, DojoSettingsRecord
 
 # ---------------------------------------------------------------------------
@@ -79,7 +95,6 @@ def _segments(segments_data: list[dict[str, Any]] | None) -> list[dict[str, Any]
             "start_time": seg["start_time"],
             "duration_minutes": seg["duration_minutes"],
             "title": seg.get("title"),
-            "note": seg.get("note"),
             "type_ids": list(seg.get("type_ids") or []),
         }
         for seg in segments_data or []
@@ -94,7 +109,6 @@ def _default_segments() -> list[dict[str, Any]]:
             "start_time": "19:00",
             "duration_minutes": 90,
             "title": None,
-            "note": None,
             "type_ids": [],
         }
     ]
@@ -117,10 +131,10 @@ class InMemorySessionTypeRepository:
 
     # -- seeding ------------------------------------------------------------
 
-    def seed(self, **overrides: Any) -> dict[str, Any]:
+    def seed(self, **overrides: Any) -> SessionTypeRecord:
         return self._insert(overrides)
 
-    def _insert(self, data: dict[str, Any]) -> dict[str, Any]:
+    def _insert(self, data: dict[str, Any]) -> SessionTypeRecord:
         row = _row(self._DEFAULTS, data)
         if row["name"] is None:
             raise TypeError("a session type needs a name")
@@ -128,33 +142,38 @@ class InMemorySessionTypeRepository:
             raise ValueError(f"Session type '{row['name']}' already exists")
         row["id"] = row["id"] or str(uuid.uuid4())
         self._store[row["id"]] = row
-        return dict(row)
+        return SessionTypeRecord(**row)
 
     # -- interface ----------------------------------------------------------
 
-    async def add(self, name: str) -> dict[str, Any]:
+    async def add(self, name: str) -> SessionTypeRecord:
         return self._insert({"name": name})
 
-    async def get_by_name(self, name: str) -> dict[str, Any] | None:
-        return next((dict(r) for r in self._store.values() if r["name"] == name), None)
+    async def get_by_name(self, name: str) -> SessionTypeRecord | None:
+        return next(
+            (SessionTypeRecord(**r) for r in self._store.values() if r["name"] == name),
+            None,
+        )
 
-    async def get(self, type_id: str) -> dict[str, Any] | None:
+    async def get(self, type_id: str) -> SessionTypeRecord | None:
         row = self._store.get(type_id)
-        return dict(row) if row else None
+        return SessionTypeRecord(**row) if row else None
 
-    async def list(self) -> list[dict[str, Any]]:
-        return [dict(r) for r in self._store.values()]
+    async def list(self) -> list[SessionTypeRecord]:
+        return [SessionTypeRecord(**r) for r in self._store.values()]
 
-    async def update(self, type_id: str, colour: str | None) -> dict[str, Any] | None:
+    async def update(
+        self, type_id: str, colour: str | None
+    ) -> SessionTypeRecord | None:
         row = self._store.get(type_id)
         if row is None:
             return None
         row["colour"] = colour
-        return dict(row)
+        return SessionTypeRecord(**row)
 
-    async def delete(self, type_id: str) -> dict[str, Any] | None:
+    async def delete(self, type_id: str) -> SessionTypeRecord | None:
         row = self._store.pop(type_id, None)
-        return dict(row) if row else None
+        return SessionTypeRecord(**row) if row else None
 
 
 # ---------------------------------------------------------------------------
@@ -188,10 +207,10 @@ class InMemorySessionTemplateRepository:
 
     # -- seeding ------------------------------------------------------------
 
-    def seed(self, **overrides: Any) -> dict[str, Any]:
+    def seed(self, **overrides: Any) -> SessionTemplateRecord:
         return self._insert(overrides)
 
-    def _insert(self, data: dict[str, Any]) -> dict[str, Any]:
+    def _insert(self, data: dict[str, Any]) -> SessionTemplateRecord:
         row = _row(self._DEFAULTS, data)
         row["id"] = row["id"] or str(uuid.uuid4())
         row["start_date"] = row["start_date"] or date.today().isoformat()
@@ -204,19 +223,19 @@ class InMemorySessionTemplateRepository:
 
     # -- interface ----------------------------------------------------------
 
-    async def add(self, data: dict[str, Any]) -> dict[str, Any]:
+    async def add(self, data: dict[str, Any]) -> SessionTemplateRecord:
         return self._insert(data)
 
-    async def get(self, template_id: str) -> dict[str, Any] | None:
+    async def get(self, template_id: str) -> SessionTemplateRecord | None:
         row = self._store.get(template_id)
         return _template_record(row) if row else None
 
-    async def list(self) -> list[dict[str, Any]]:
+    async def list(self) -> list[SessionTemplateRecord]:
         return [_template_record(r) for r in self._store.values()]
 
     async def update(
         self, template_id: str, data: dict[str, Any]
-    ) -> dict[str, Any] | None:
+    ) -> SessionTemplateRecord | None:
         row = self._store.get(template_id)
         if row is None:
             return None
@@ -225,7 +244,7 @@ class InMemorySessionTemplateRepository:
             row[key] = _segments(value) if key == "segments" else updates[key]
         return _template_record(row)
 
-    async def deactivate(self, template_id: str) -> dict[str, Any] | None:
+    async def deactivate(self, template_id: str) -> SessionTemplateRecord | None:
         row = self._store.get(template_id)
         if row is None:
             return None
@@ -233,35 +252,30 @@ class InMemorySessionTemplateRepository:
         return _template_record(row)
 
 
-def _template_record(row: dict[str, Any]) -> dict[str, Any]:
-    """Mirror of ``_template_to_dict`` in app/sessions/repository.py."""
+def _template_record(row: dict[str, Any]) -> SessionTemplateRecord:
+    """Mirror of ``_template_to_record`` in app/sessions/repository.py."""
     raw_days = row["recurrence_days"]
-    if isinstance(raw_days, str):
-        try:
-            recurrence_days = json.loads(raw_days)
-        except json.JSONDecodeError:
-            recurrence_days = []
-    else:
-        recurrence_days = list(raw_days or [])
-    segments = [dict(s) for s in row["segments"]]
+    segments = [SegmentRecord(**s) for s in row["segments"]]
     start_time, end_time = _segments_envelope(segments)
-    return {
-        "id": row["id"],
-        "title": row["title"],
-        "start_date": row["start_date"],
-        "end_date": row["end_date"],
-        "start_time": start_time,
-        "duration_minutes": _minutes_between(start_time, end_time) if segments else 0,
-        "recurrence": row["recurrence"],
-        "day_of_week": row["day_of_week"],
-        "location": row["location"],
-        "recurrence_days": recurrence_days,
-        "interval_weeks": row["interval_weeks"] if row["interval_weeks"] else 1,
-        "info": row["info"],
-        "coach_notes": row["coach_notes"],
-        "is_active": row["is_active"],
-        "segments": segments,
-    }
+    return SessionTemplateRecord(
+        id=row["id"],
+        title=row["title"],
+        start_date=row["start_date"],
+        end_date=row["end_date"],
+        start_time=start_time,
+        duration_minutes=_minutes_between(start_time, end_time),
+        recurrence=row["recurrence"],
+        day_of_week=row["day_of_week"],
+        location=row["location"],
+        recurrence_days=list(raw_days)
+        if isinstance(raw_days, list)
+        else _recurrence_days(raw_days),
+        interval_weeks=row["interval_weeks"],
+        info=row["info"],
+        coach_notes=row["coach_notes"],
+        is_active=row["is_active"],
+        segments=segments,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -388,7 +402,7 @@ class InMemorySessionInstanceRepository:
 
 def _instance_record(row: dict[str, Any]) -> dict[str, Any]:
     """Mirror of ``_instance_to_dict`` in app/sessions/repository.py."""
-    segments = [dict(s) for s in row["segments"]]
+    segments = [SegmentRecord(**s) for s in row["segments"]]
     start_time, end_time = _segments_envelope(segments)
     return {
         "id": row["id"],
@@ -408,7 +422,7 @@ def _instance_record(row: dict[str, Any]) -> dict[str, Any]:
         "coach_notes": row["coach_notes"],
         "checkin_window_before_minutes": row["checkin_window_before_minutes"],
         "checkin_window_after_minutes": row["checkin_window_after_minutes"],
-        "segments": segments,
+        "segments": [s.model_dump() for s in segments],
     }
 
 
@@ -442,33 +456,35 @@ class InMemoryAttendanceRepository:
         records: list[dict[str, Any]] | None = None,
         display_names: dict[str, str] | None = None,
     ) -> None:
-        self._store: list[dict[str, Any]] = []
+        self._store: list[AttendanceRecord] = []
         self.display_names = dict(display_names or {})
         for record in records or []:
             self._insert(record)
 
     # -- seeding ------------------------------------------------------------
 
-    def seed(self, **overrides: Any) -> dict[str, Any]:
+    def seed(self, **overrides: Any) -> AttendanceRecord:
         return self._insert(overrides)
 
-    def _insert(self, data: dict[str, Any]) -> dict[str, Any]:
+    def _insert(self, data: dict[str, Any]) -> AttendanceRecord:
         row = _row(self._DEFAULTS, data)
         row["id"] = row["id"] or str(uuid.uuid4())
         row["checked_in_at"] = row["checked_in_at"] or datetime.now(UTC).isoformat()
-        self._store.append(row)
-        return dict(row)
+        row["recorded_by"] = row["recorded_by"] or str(uuid.uuid4())
+        record = AttendanceRecord(**row)
+        self._store.append(record)
+        return record
 
-    def _named(self, row: dict[str, Any]) -> dict[str, Any]:
-        return {**row, "display_name": self.display_names.get(row["member_id"])}
+    def _named(self, record: AttendanceRecord) -> NamedAttendanceRecord:
+        name = self.display_names.get(record.member_id) if record.member_id else None
+        return NamedAttendanceRecord(**record.model_dump(), display_name=name)
 
     # -- interface ----------------------------------------------------------
 
     def _refuse_duplicate(self, session_id: str, member_id: str) -> None:
         # Mirrors uq_attendance_session_member (#431), as the database says it.
         if any(
-            r["session_id"] == session_id and r["member_id"] == member_id
-            for r in self._store
+            r.session_id == session_id and r.member_id == member_id for r in self._store
         ):
             raise IntegrityError(
                 "INSERT INTO attendance",
@@ -478,7 +494,7 @@ class InMemoryAttendanceRepository:
 
     async def check_in(
         self, session_id: str, member_id: str, recorded_by: str
-    ) -> dict[str, Any]:
+    ) -> AttendanceRecord:
         self._refuse_duplicate(session_id, member_id)
         return self._insert(
             {
@@ -488,24 +504,24 @@ class InMemoryAttendanceRepository:
             }
         )
 
-    async def list_for_session(self, session_id: str) -> list[dict[str, Any]]:
-        return [self._named(r) for r in self._store if r["session_id"] == session_id]
+    async def list_for_session(self, session_id: str) -> list[NamedAttendanceRecord]:
+        return [self._named(r) for r in self._store if r.session_id == session_id]
 
     async def get_by_session_member(
         self, session_id: str, member_id: str
-    ) -> dict[str, Any] | None:
+    ) -> AttendanceRecord | None:
         return next(
             (
-                dict(r)
+                r
                 for r in self._store
-                if r["session_id"] == session_id and r["member_id"] == member_id
+                if r.session_id == session_id and r.member_id == member_id
             ),
             None,
         )
 
     async def admin_mark_attended(
         self, session_id: str, member_id: str, recorded_by: str
-    ) -> dict[str, Any]:
+    ) -> NamedAttendanceRecord:
         self._refuse_duplicate(session_id, member_id)
         record = self._insert(
             {
@@ -519,14 +535,14 @@ class InMemoryAttendanceRepository:
 
     async def remove_attendance(self, session_id: str, member_id: str) -> bool:
         for index, row in enumerate(self._store):
-            if row["session_id"] == session_id and row["member_id"] == member_id:
+            if row.session_id == session_id and row.member_id == member_id:
                 del self._store[index]
                 return True
         return False
 
     async def add_visitor(
         self, session_id: str, visitor_name: str, recorded_by: str
-    ) -> dict[str, Any]:
+    ) -> AttendanceRecord:
         return self._insert(
             {
                 "session_id": session_id,
@@ -536,34 +552,32 @@ class InMemoryAttendanceRepository:
             }
         )
 
-    async def list_for_member(self, member_id: str) -> list[dict[str, Any]]:
+    async def list_for_member(self, member_id: str) -> list[MemberAttendanceRecord]:
         # ponytail: stands in for the SQL join against Session with blanks;
         # test_member_attendance_history_db.py covers the real values.
         return [
-            {**r, "session_title": "", "session_date": ""}
+            MemberAttendanceRecord(**r.model_dump(), session_title="", session_date="")
             for r in self._store
-            if r["member_id"] == member_id
+            if r.member_id == member_id
         ]
 
     async def summary_for_sessions(
         self, session_ids: list[str], member_id: str | None
-    ) -> dict[str, dict[str, Any]]:
+    ) -> dict[str, AttendanceFiguresRecord]:
         wanted = set(session_ids)
-        rows = [r for r in self._store if r["session_id"] in wanted]
+        rows = [r for r in self._store if r.session_id in wanted]
         return {
-            session_id: {
-                "attendance_count": sum(
-                    1 for r in rows if r["session_id"] == session_id
-                ),
+            session_id: AttendanceFiguresRecord(
+                attendance_count=sum(1 for r in rows if r.session_id == session_id),
                 # member_id None (a user with no member record) is never
                 # checked in -- matching it against a visitor row's NULL
                 # member_id is the bug the SQL path guards too (#340).
-                "is_checked_in": member_id is not None
+                is_checked_in=member_id is not None
                 and any(
-                    r["session_id"] == session_id and r["member_id"] == member_id
+                    r.session_id == session_id and r.member_id == member_id
                     for r in rows
                 ),
-            }
+            )
             for session_id in session_ids
         }
 
@@ -945,36 +959,37 @@ class InMemoryGradeRepository(AbstractGradeRepository):
         records: list[dict[str, Any]] | None = None,
         member_names: dict[str, str] | None = None,
     ) -> None:
-        self._store: list[dict[str, Any]] = []
+        self._store: list[PromotionRecord] = []
         self._member_names = member_names or {}
         for record in records or []:
             self._insert(record)
 
-    def _insert(self, data: dict[str, Any]) -> dict[str, Any]:
+    def _insert(self, data: dict[str, Any]) -> PromotionRecord:
         row = _row(self._DEFAULTS, data)
         row["id"] = row["id"] or str(uuid.uuid4())
-        self._store.append(row)
-        return dict(row)
+        record = PromotionRecord(**row)
+        self._store.append(record)
+        return record
 
-    def _by_date(self, member_id: str | None = None) -> list[dict[str, Any]]:
+    def _by_date(self, member_id: str | None = None) -> list[PromotionRecord]:
         return sorted(
-            (r for r in self._store if member_id in (None, r["member_id"])),
-            key=lambda r: r["promoted_at"],
+            (r for r in self._store if member_id in (None, r.member_id)),
+            key=lambda r: r.promoted_at,
         )
 
-    def _find(self, member_id: str, entry_id: str) -> dict[str, Any]:
+    def _find(self, member_id: str, entry_id: str) -> PromotionRecord:
         for row in self._store:
-            if row["id"] == entry_id and row["member_id"] == member_id:
+            if row.id == entry_id and row.member_id == member_id:
                 return row
         raise KeyError(f"Entry {entry_id} not found")
 
     async def get_current_grades(
         self, member_ids: list[str]
-    ) -> dict[str, dict[str, Any]]:
+    ) -> dict[str, PromotionRecord]:
         return {
-            r["member_id"]: dict(r)
+            r.member_id: r
             for r in self._by_date()
-            if r["member_id"] in member_ids and r["status"] == "confirmed"
+            if r.member_id in member_ids and r.status == "confirmed"
         }
 
     async def add_promotion(
@@ -985,7 +1000,7 @@ class InMemoryGradeRepository(AbstractGradeRepository):
         assigned_by: str | None,
         promoted_at: str,
         status: str = "confirmed",
-    ) -> dict[str, Any]:
+    ) -> PromotionRecord:
         return self._insert(
             {
                 "member_id": member_id,
@@ -997,30 +1012,34 @@ class InMemoryGradeRepository(AbstractGradeRepository):
             }
         )
 
-    async def get_history(self, member_id: str) -> list[dict[str, Any]]:
-        return [dict(r) for r in self._by_date(member_id)]
+    async def get_history(self, member_id: str) -> list[PromotionRecord]:
+        return self._by_date(member_id)
 
     async def approve_entry(
         self, member_id: str, entry_id: str, approved_by: str
-    ) -> dict[str, Any]:
+    ) -> PromotionRecord:
         row = self._find(member_id, entry_id)
-        if row["status"] != "pending":
+        if row.status != "pending":
             raise ValueError("Entry is not pending")
-        row["status"] = "confirmed"
-        row["assigned_by"] = approved_by
-        return dict(row)
+        confirmed = row.model_copy(
+            update={"status": "confirmed", "assigned_by": approved_by}
+        )
+        self._store[self._store.index(row)] = confirmed
+        return confirmed
 
     async def delete_entry(self, member_id: str, entry_id: str) -> None:
         row = self._find(member_id, entry_id)
-        if row["status"] != "pending":
+        if row.status != "pending":
             raise ValueError("Only pending entries may be deleted")
         self._store.remove(row)
 
-    async def list_pending(self) -> list[dict[str, Any]]:
+    async def list_pending(self) -> list[PendingPromotionRecord]:
         return [
-            {**r, "member_name": self._member_names.get(r["member_id"])}
+            PendingPromotionRecord(
+                **r.model_dump(), member_name=self._member_names[r.member_id]
+            )
             for r in self._by_date()
-            if r["status"] == "pending"
+            if r.status == "pending"
         ]
 
 

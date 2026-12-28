@@ -21,7 +21,6 @@ app.dependency_overrides to inject in-memory stubs.
 from __future__ import annotations
 
 import uuid
-from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -30,6 +29,7 @@ from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.main import app
 from app.sessions.dependencies import get_session_type_repo
+from app.sessions.repository import SessionTypeRecord
 from tests.fake_repositories import (
     InMemorySessionTypeRepository,
 )
@@ -75,13 +75,8 @@ def type_repo() -> InMemorySessionTypeRepository:
 
 async def _seed_type(
     repo: InMemorySessionTypeRepository, *, name: str = "Keiko"
-) -> dict[str, Any]:
-    """Add a session type directly to the stub store.
-
-    The stub's add() does not include a 'colour' key; any colour in the
-    HTTP response must come from the router's response model applying its
-    default.
-    """
+) -> SessionTypeRecord:
+    """Add a session type, which starts with no colour."""
     return await repo.add(name)
 
 
@@ -119,7 +114,7 @@ async def test_list_session_types_returns_colour_when_set(type_repo) -> None:
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         put_response = await c.put(
-            f"/session-types/{st['id']}", json={"colour": "#ff5733"}
+            f"/session-types/{st.id}", json={"colour": "#ff5733"}
         )
         assert put_response.status_code == 200
         response = await c.get("/session-types")
@@ -142,10 +137,10 @@ async def test_put_session_type_colour_succeeds_for_admin(type_repo) -> None:
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.put(f"/session-types/{st['id']}", json=payload)
+        response = await c.put(f"/session-types/{st.id}", json=payload)
     assert response.status_code == 200
     body = response.json()
-    assert body["id"] == st["id"]
+    assert body["id"] == st.id
     assert body["colour"] == "#3498db"
 
 
@@ -157,11 +152,11 @@ async def test_put_session_type_colour_persisted_on_get(type_repo) -> None:
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        await c.put(f"/session-types/{st['id']}", json={"colour": "#e74c3c"})
+        await c.put(f"/session-types/{st.id}", json={"colour": "#e74c3c"})
         list_response = await c.get("/session-types")
     assert list_response.status_code == 200
     data = list_response.json()
-    matching = [item for item in data if item["id"] == st["id"]]
+    matching = [item for item in data if item["id"] == st.id]
     assert len(matching) == 1
     assert matching[0]["colour"] == "#e74c3c"
 
@@ -188,7 +183,7 @@ async def test_put_session_type_colour_forbidden_for_member(type_repo) -> None:
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.put(
-            f"/session-types/{st['id']}",
+            f"/session-types/{st.id}",
             json={"colour": "#aabbcc"},
             cookies={"access_token": token},
         )
@@ -200,11 +195,11 @@ async def test_put_session_type_colour_null_clears_colour(type_repo) -> None:
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
     st = await _seed_type(type_repo, name="Bojutsu")
     # First set a colour
-    await type_repo.update(st["id"], "#123456")
+    await type_repo.update(st.id, "#123456")
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.put(f"/session-types/{st['id']}", json={"colour": None})
+        response = await c.put(f"/session-types/{st.id}", json={"colour": None})
     assert response.status_code == 200
     body = response.json()
     assert body["colour"] is None

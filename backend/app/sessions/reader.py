@@ -92,7 +92,17 @@ class SessionReader:
         figures = await self._attendance.summary_for_sessions(
             [r["id"] for r in records], caller.member_id
         )
-        reads = [read_as(model, {**r, **figures[r["id"]]}) for r in records]
+        reads = [
+            read_as(
+                model,
+                {
+                    **r,
+                    "attendance_count": figures[r["id"]].attendance_count,
+                    "is_checked_in": figures[r["id"]].is_checked_in,
+                },
+            )
+            for r in records
+        ]
         # The repositories return storage order, and the calendar and Sessions
         # page group in arrival order (#644).
         return sorted(reads, key=lambda s: (s.date, s.start_time))

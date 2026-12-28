@@ -25,8 +25,6 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 UNCONVERTED: frozenset[str] = frozenset(
     {
         # app/attendance
-        "app.attendance.repository:AbstractAttendanceRepository",
-        "app.attendance.repository:SqlAttendanceRepository",
         # app/auth: Auth Sessions
         "app.auth.auth_session_repository:AbstractAuthSessionRepository",
         "app.auth.auth_session_repository:SqlAuthSessionRepository",
@@ -44,15 +42,9 @@ UNCONVERTED: frozenset[str] = frozenset(
         "app.federations.repository:AbstractFederationRepository",
         "app.federations.repository:SqlFederationRepository",
         # app/grades
-        "app.grades.repository:AbstractGradeRepository",
-        "app.grades.repository:SqlGradeRepository",
         # app/members
         # app/sessions: Session Types
-        "app.sessions.repository:AbstractSessionTypeRepository",
-        "app.sessions.repository:SqlSessionTypeRepository",
         # app/sessions: Session Templates
-        "app.sessions.repository:AbstractSessionTemplateRepository",
-        "app.sessions.repository:SqlSessionTemplateRepository",
         # app/sessions: Sessions
         "app.sessions.repository:AbstractSessionInstanceRepository",
         "app.sessions.repository:SqlSessionInstanceRepository",
