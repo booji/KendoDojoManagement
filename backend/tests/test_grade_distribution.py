@@ -52,7 +52,7 @@ async def _member(session, status: str = "active") -> str:
             "membership_status": status,
         }
     )
-    return member["id"]
+    return member.id
 
 
 async def _promote(session, member_id: str, grade: str, status: str = "confirmed"):

@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.members.repository import MemberRecord
+
 # Attendance is not here: it is kept, pointing at the anonymised Member, so
 # session head-counts stay true, and one check-in among many identifies no one.
 # Grade history is deleted rather than kept the same way: a grade and the date
@@ -61,19 +63,19 @@ def build_erasure_plan() -> ErasurePlan:
     return ErasurePlan(scrub=scrub, delete=_RELATED_RECORDS_TO_DELETE)
 
 
-def can_erase(actor_user_id: str, member: dict[str, Any]) -> ErasureDecision:
+def can_erase(actor_user_id: str, member: MemberRecord) -> ErasureDecision:
     """Decide whether `member` may be erased by `actor_user_id`.
 
     There is no last-admin check here: only an archived Member can be erased,
     and an archived Member's Account is no Admin who may sign in, so the last
     such Admin is protected when their status changes instead (#484).
     """
-    if member.get("membership_status") != "archived":
+    if member.membership_status != "archived":
         return ErasureDecision(
             allowed=False,
             reason="Member must be archived before erasure",
         )
-    if member.get("user_id") == actor_user_id:
+    if member.user_id == actor_user_id:
         return ErasureDecision(
             allowed=False,
             reason="You cannot erase yourself",

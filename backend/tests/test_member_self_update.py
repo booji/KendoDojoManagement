@@ -29,6 +29,7 @@ from app.auth.schemas import AccountClaims
 from app.dependencies import get_uow
 from app.main import app
 from app.members.dependencies import get_member_repo
+from app.members.repository import MemberRecord
 from tests.fake_repositories import InMemoryMemberRepository, RecordingUnitOfWork
 
 # ---------------------------------------------------------------------------
@@ -203,9 +204,7 @@ async def test_put_my_member_updates_first_name(member_repo) -> None:
 class _VanishingMemberRepository(InMemoryMemberRepository):
     """The record is found, then deleted by someone else before the update."""
 
-    async def update(
-        self, member_id: str, data: dict[str, Any]
-    ) -> dict[str, Any] | None:
+    async def update(self, member_id: str, data: dict[str, Any]) -> MemberRecord | None:
         return None
 
 
