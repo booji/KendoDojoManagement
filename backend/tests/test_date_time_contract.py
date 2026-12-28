@@ -72,7 +72,7 @@ async def test_values_read_back_as_the_strings_the_app_wrote(db_session) -> None
 
     [session] = await instances.list_in_range(date(2026, 10, 1), date(2026, 10, 1))
     assert session.date == "2026-10-01"
-    assert session.scheduled_at == "2026-10-01T07:30:00"
+    assert (session.start_time, session.end_time) == ("07:30", "09:00")
     assert session.segments[0].start_time == "07:30"
 
     [checked_in] = await SqlAttendanceRepository(db_session).list_for_session(

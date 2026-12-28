@@ -72,7 +72,6 @@ class SessionInstanceRecord(Record):
     title: str
     date: str  # "YYYY-MM-DD"
     # Derived from the segments, not columns.
-    scheduled_at: str  # "YYYY-MM-DDTHH:MM:SS"
     start_time: str
     # For the check-in window; no response includes it. "24:00" or beyond when
     # a segment runs to or past midnight.
@@ -83,7 +82,6 @@ class SessionInstanceRecord(Record):
     # The slot this Session covers in its template's recurrence (#578).
     original_date: str | None
     edited: bool
-    status: str  # "scheduled" or "cancelled"
     cancelled: bool
     info: str | None
     # Admins only (#619).
@@ -224,7 +222,6 @@ def _instance_to_record(obj: SessionInstance) -> SessionInstanceRecord:
         id=obj.id,
         title=obj.title,
         date=obj.date,
-        scheduled_at=f"{obj.date}T{start_time}:00",
         start_time=start_time,
         end_time=end_time,
         duration_minutes=_minutes_between(start_time, end_time),
@@ -232,7 +229,6 @@ def _instance_to_record(obj: SessionInstance) -> SessionInstanceRecord:
         template_id=obj.template_id,
         original_date=obj.original_date,
         edited=obj.edited,
-        status="cancelled" if obj.cancelled else "scheduled",
         cancelled=obj.cancelled,
         info=obj.info,
         coach_notes=obj.coach_notes,

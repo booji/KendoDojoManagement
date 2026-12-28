@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.record import Record
 from app.grades.db_models import GradeHistory
+from app.grades.schemas import PromotionStatus
 from app.members.db_models import Member
 from app.members.schemas import member_name
 
@@ -29,7 +30,7 @@ class PromotionRecord(Record):
     promoted_at: str
     # None until an Admin confirms a Promotion the Member proposed.
     assigned_by: str | None
-    status: str
+    status: PromotionStatus
 
 
 class PendingPromotionRecord(PromotionRecord):
@@ -64,7 +65,7 @@ class AbstractGradeRepository(ABC):
         display_name: str,
         assigned_by: str | None,
         promoted_at: str,
-        status: str = "confirmed",
+        status: PromotionStatus = "confirmed",
     ) -> PromotionRecord: ...
 
     @abstractmethod
@@ -134,7 +135,7 @@ class SqlGradeRepository(AbstractGradeRepository):
         display_name: str,
         assigned_by: str | None,
         promoted_at: str,
-        status: str = "confirmed",
+        status: PromotionStatus = "confirmed",
     ) -> PromotionRecord:
         obj = GradeHistory(
             id=str(uuid4()),

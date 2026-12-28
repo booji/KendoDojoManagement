@@ -112,9 +112,7 @@ async def test_session_list_date_and_segment_times(db_client) -> None:
 
     [listed] = [s for s in body if s["id"] == session_id]
     assert listed["date"] == "2026-10-01"
-    # scheduled_at is the repository's, not the API's: SessionInstanceRead
-    # drops it, and test_date_time_contract.py covers it there.
-    assert "scheduled_at" not in listed
+    assert listed["start_time"] == "07:30"
     assert [s["start_time"] for s in listed["segments"]] == ["07:30"]
 
 

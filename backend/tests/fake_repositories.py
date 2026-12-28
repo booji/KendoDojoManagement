@@ -65,7 +65,7 @@ from app.grades.repository import (
     PromotionNotPending,
     PromotionRecord,
 )
-from app.grades.schemas import Grade
+from app.grades.schemas import Grade, PromotionStatus
 from app.members.repository import MemberEmailTaken, MemberRecord
 from app.reports.facts import HeldSession, ReportMember
 from app.sessions.repository import (
@@ -419,7 +419,6 @@ def _instance_record(row: dict[str, Any]) -> SessionInstanceRecord:
         id=row["id"],
         title=row["title"],
         date=row["date"],
-        scheduled_at=f"{row['date']}T{start_time}:00",
         start_time=start_time,
         end_time=end_time,
         duration_minutes=_minutes_between(start_time, end_time),
@@ -427,7 +426,6 @@ def _instance_record(row: dict[str, Any]) -> SessionInstanceRecord:
         template_id=row["template_id"],
         original_date=row["original_date"],
         edited=row["edited"],
-        status="cancelled" if row["cancelled"] else "scheduled",
         cancelled=row["cancelled"],
         info=row["info"],
         coach_notes=row["coach_notes"],
@@ -1130,7 +1128,7 @@ class InMemoryGradeRepository(AbstractGradeRepository):
         display_name: str,
         assigned_by: str | None,
         promoted_at: str,
-        status: str = "confirmed",
+        status: PromotionStatus = "confirmed",
     ) -> PromotionRecord:
         return self._insert(
             {
@@ -1182,28 +1180,27 @@ class InMemoryGradeRepository(AbstractGradeRepository):
 class InMemoryFederationRepository:
     """Seeded with the fields each Federation starts from."""
 
+    _DEFAULTS: dict[str, Any] = {
+        "id": None,
+        "name": None,
+        "abbreviation": None,
+        "iso_code": None,
+        "website": None,
+        "continental_grouping": None,
+        "type": None,
+        "is_pinned": False,
+        "is_active": True,
+    }
+
     def __init__(self, seed: list[dict[str, Any]] | None = None) -> None:
         self._store: dict[str, FederationRecord] = {}
         for data in seed or []:
             self._insert(data)
 
     def _insert(self, data: dict[str, Any]) -> FederationRecord:
-        unknown = set(data) - set(FederationRecord.model_fields)
-        if unknown:
-            raise TypeError(f"{sorted(unknown)} is not a column of federations")
-        # The table's own defaults.
-        fields = {
-            "id": str(uuid.uuid4()),
-            "abbreviation": None,
-            "iso_code": None,
-            "website": None,
-            "continental_grouping": None,
-            "type": None,
-            "is_pinned": False,
-            "is_active": True,
-            **data,
-        }
-        record = FederationRecord(**fields)
+        row = _row(self._DEFAULTS, data)
+        row["id"] = row["id"] or str(uuid.uuid4())
+        record = FederationRecord(**row)
         self._store[record.id] = record
         return record
 
