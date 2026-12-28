@@ -31,6 +31,11 @@ certs-force:
 dev: certs
 	$(COMPOSE_DEV) down --remove-orphans 2>/dev/null || true
 	$(RUNTIME) rm -f kendodojomanagement_db_1 kendodojomanagement_backend_1 kendodojomanagement_frontend_1 2>/dev/null || true
+	# --build below puts current frontend packages in the image, but Compose
+	# mounts this volume over them and only fills it when it is empty. Kept, it
+	# goes stale and Vite fails on any package added since. It holds only
+	# installed packages; the database volume is left alone.
+	$(RUNTIME) volume rm -f kendodojo-dev_frontend_node_modules
 	# --build for the same reason as the test target below (#221, #332): without
 	# it Compose reuses the cached backend-dev-deps image, so a newly pinned
 	# runtime dependency is simply absent and the backend dies at import with

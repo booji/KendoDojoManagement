@@ -13,6 +13,8 @@ import os
 import re
 from pathlib import Path
 
+import yaml
+
 ROOT = (
     Path(os.environ["REPO_ROOT"])
     if "REPO_ROOT" in os.environ
@@ -124,6 +126,39 @@ def test_the_certificate_script_is_executable():
     script = ROOT / "deploy" / "bin" / "dev-certs.sh"
     assert script.exists()
     assert script.stat().st_mode & 0o111, "`make certs` runs it directly"
+
+
+# ---------------------------------------------------------------------------
+# `make dev` never runs on stale frontend packages
+# ---------------------------------------------------------------------------
+
+
+def test_dev_discards_the_frontend_packages_before_starting():
+    """The image holds the current packages, but a volume that outlives the
+    rebuild hides them: `driver.js` stayed missing for a month after it was
+    added. Compose only refills the volume from the image when it is empty."""
+    compose = yaml.safe_load((ROOT / "docker-compose.dev.yml").read_text())
+    mount = next(
+        v
+        for v in compose["services"]["frontend"]["volumes"]
+        if v.endswith("/frontend/node_modules")
+    )
+    volume = mount.partition(":")[0]
+    assert volume in compose["volumes"], (
+        "node_modules needs a named volume, or `make dev` cannot find it to remove"
+    )
+
+    recipe = recipe_of("dev")
+    down = recipe.index("$(COMPOSE_DEV) down")
+    remove = recipe.find(f"volume rm -f {compose['name']}_{volume}\n")
+    up = recipe.index("$(COMPOSE_DEV) up")
+    assert down < remove < up, "remove it while no container is using it"
+
+
+def test_dev_keeps_the_database():
+    recipe = recipe_of("dev")
+    assert "postgres_dev_data" not in recipe
+    assert not re.search(r"down\b.*\s(-v|--volumes)\b", recipe)
 
 
 # ---------------------------------------------------------------------------
