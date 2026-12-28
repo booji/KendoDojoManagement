@@ -39,6 +39,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { cn } from "@/lib/utils"
 import { Pencil, Pin } from "lucide-react"
 
 // ── Federation Catalogue ──────────────────────────────────────────────────────
@@ -89,6 +90,12 @@ type CatalogueLoadState =
 type SettledCatalogue = Exclude<CatalogueLoadState, { status: "loading" }> & {
   filters: string
 }
+
+// Beside the sidebar and the sub-page list, this table has about 210px at `md`,
+// so columns appear as there is room for them (#684). The Edit dialog has every
+// field at any width.
+const FROM_LG = "hidden lg:table-cell"
+const FROM_XL = "hidden xl:table-cell"
 
 export const AdminFederationCatalogue = () => {
   const [catResult, setCatResult] = useState<SettledCatalogue | null>(null)
@@ -306,11 +313,11 @@ export const AdminFederationCatalogue = () => {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Name</TableHead>
-                    <TableHead>Abbr.</TableHead>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Region</TableHead>
-                    <TableHead>Website</TableHead>
-                    <TableHead className="text-center">Pinned</TableHead>
+                    <TableHead className={FROM_LG}>Abbr.</TableHead>
+                    <TableHead className={FROM_XL}>Type</TableHead>
+                    <TableHead className={FROM_XL}>Region</TableHead>
+                    <TableHead className={FROM_XL}>Website</TableHead>
+                    <TableHead className={cn(FROM_LG, "text-center")}>Pinned</TableHead>
                     <TableHead className="text-center">Active</TableHead>
                     <TableHead className="w-10" />
                   </TableRow>
@@ -321,26 +328,24 @@ export const AdminFederationCatalogue = () => {
                       key={fed.id}
                       className={!fed.is_active ? "opacity-50" : undefined}
                     >
-                      <TableCell className="font-medium max-w-48 truncate">
-                        <span className="flex items-center gap-1.5">
-                          {fed.name}
-                          {!fed.is_active && (
-                            <Badge variant="secondary" className="text-xs">Inactive</Badge>
-                          )}
-                        </span>
+                      <TableCell className="min-w-24 font-medium whitespace-normal wrap-anywhere lg:min-w-40">
+                        {fed.name}{" "}
+                        {!fed.is_active && (
+                          <Badge variant="secondary">Inactive</Badge>
+                        )}
                       </TableCell>
-                      <TableCell className="text-muted-foreground">
+                      <TableCell className={cn(FROM_LG, "min-w-16 text-muted-foreground whitespace-normal wrap-anywhere")}>
                         {fed.abbreviation ?? "—"}
                       </TableCell>
-                      <TableCell>{fed.type ?? "—"}</TableCell>
-                      <TableCell>{fed.continental_grouping ?? "—"}</TableCell>
-                      <TableCell className="max-w-40">
+                      <TableCell className={FROM_XL}>{fed.type ?? "—"}</TableCell>
+                      <TableCell className={FROM_XL}>{fed.continental_grouping ?? "—"}</TableCell>
+                      <TableCell className={cn(FROM_XL, "max-w-32")}>
                         {fed.website !== null && /^https?:\/\//i.test(fed.website) ? (
                           <a
                             href={fed.website}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-primary underline-offset-4 hover:underline truncate block max-w-36"
+                            className="text-primary underline-offset-4 hover:underline truncate block max-w-28"
                             title={fed.website}
                           >
                             {fed.website.replace(/^https?:\/\//, "").replace(/\/$/, "")}
@@ -349,7 +354,7 @@ export const AdminFederationCatalogue = () => {
                           <span className="text-muted-foreground">—</span>
                         )}
                       </TableCell>
-                      <TableCell className="text-center">
+                      <TableCell className={cn(FROM_LG, "text-center")}>
                         <button
                           type="button"
                           onClick={() => void handleTogglePin(fed)}

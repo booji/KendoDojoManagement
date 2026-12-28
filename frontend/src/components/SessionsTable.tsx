@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom"
 import SessionTypeDot from "@/components/SessionTypeDot"
 import type { SessionInstance, SessionType } from "@/api/sessions"
 import CheckInButton from "@/components/CheckInButton"
+import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Table,
@@ -14,6 +15,7 @@ import {
 } from "@/components/ui/table"
 import { formatSessionDate } from "@/lib/date"
 import { distinctSessionTypes } from "@/lib/sessionTypes"
+import { cn } from "@/lib/utils"
 
 export type SessionsTableProps = {
   sessions: SessionInstance[]
@@ -37,6 +39,13 @@ const CheckInCell = ({ session }: { session: SessionInstance }) => {
     </div>
   )
 }
+
+// The sidebar leaves this table about 480px at `md`, so the columns a Session's
+// own page also shows appear only once there is room (#684). Free text wraps
+// anywhere: one long word would otherwise push Check In out of view.
+const FROM_LG = "hidden lg:table-cell"
+const FROM_XL = "hidden xl:table-cell"
+const FREE_TEXT = "min-w-32 whitespace-normal wrap-anywhere"
 
 const SessionsTable = ({ sessions, typeMap, isAdmin }: SessionsTableProps) => {
   const [showPast, setShowPast] = useState(false)
@@ -62,14 +71,13 @@ const SessionsTable = ({ sessions, typeMap, isAdmin }: SessionsTableProps) => {
           <TableRow>
             <TableHead>Date</TableHead>
             <TableHead>Title</TableHead>
-            <TableHead>Type</TableHead>
+            <TableHead className={FROM_LG}>Type</TableHead>
             <TableHead>Time</TableHead>
-            <TableHead>Duration</TableHead>
-            <TableHead>Location</TableHead>
+            <TableHead className={FROM_XL}>Duration</TableHead>
+            <TableHead className={FROM_LG}>Location</TableHead>
             {isAdmin && (
-              <TableHead>Attendees</TableHead>
+              <TableHead className={FROM_XL}>Attendees</TableHead>
             )}
-            <TableHead>Status</TableHead>
             <TableHead>Actions</TableHead>
           </TableRow>
         </TableHeader>
@@ -89,8 +97,13 @@ const SessionsTable = ({ sessions, typeMap, isAdmin }: SessionsTableProps) => {
                   {formatDate(session.date)}
                 </Link>
               </TableCell>
-              <TableCell className="min-w-40 whitespace-normal">{session.title}</TableCell>
-              <TableCell>
+              <TableCell className={cn(FREE_TEXT, "min-w-40")}>
+                {session.title}{" "}
+                {session.cancelled && (
+                  <Badge variant="secondary">Cancelled</Badge>
+                )}
+              </TableCell>
+              <TableCell className={cn(FROM_LG, FREE_TEXT)}>
                 <div className="flex flex-wrap items-center gap-x-2">
                   {distinctSessionTypes(session.segments, typeMap).map((t) => (
                     <span key={t.id} className="inline-flex items-center gap-1 text-xs">
@@ -101,14 +114,11 @@ const SessionsTable = ({ sessions, typeMap, isAdmin }: SessionsTableProps) => {
                 </div>
               </TableCell>
               <TableCell>{session.start_time}</TableCell>
-              <TableCell>{session.duration_minutes} min</TableCell>
-              <TableCell className="whitespace-normal">{session.location ?? "—"}</TableCell>
+              <TableCell className={FROM_XL}>{session.duration_minutes} min</TableCell>
+              <TableCell className={cn(FROM_LG, FREE_TEXT)}>{session.location ?? "—"}</TableCell>
               {isAdmin && (
-                <TableCell>{session.attendance_count}</TableCell>
+                <TableCell className={FROM_XL}>{session.attendance_count}</TableCell>
               )}
-              <TableCell>
-                {session.cancelled && <span>Cancelled</span>}
-              </TableCell>
               {/* Wraps, so a check-in error does not widen the column. */}
               <TableCell className="whitespace-normal">
                 <div className="relative z-10">
