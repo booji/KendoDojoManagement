@@ -10,11 +10,11 @@
  *   myFederationMemberships              (a Member's own)
  *   memberFederationMemberships(id)      (an Admin, on any Member)
  *
- * The Federation catalogue itself does not vary between the two views, so it
+ * The list of active federations does not vary between the two views, so it
  * stays a direct call rather than a fifth store method.
  *
  * The two copies this replaced had drifted: only the self-service one filtered
- * the catalogue down to active federations, and only it let you clear a chosen
+ * that list down to active federations, and only it let you clear a chosen
  * federation. Both behaviours are now the single behaviour.
  */
 

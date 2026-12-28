@@ -980,8 +980,8 @@ async def test_a_membership_of_a_deactivated_federation_stays_usable(
 ) -> None:
     """#702: it still says which federation it is with, and can be edited.
 
-    The catalogue a Member can read no longer has the federation, so the
-    membership itself carries the name.
+    The federations a Member can list no longer include it, so the membership
+    itself carries the name.
     """
     member_id, federation_id = await _seed_member_and_federation(db_client)
     account = Account(role="member", member_id=member_id)

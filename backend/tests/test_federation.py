@@ -12,8 +12,10 @@ Acceptance criteria exercised here:
  14.  Admins can deactivate a federation (DELETE /federations/{id} sets is_active=false)
  15.  Admins can reactivate a deactivated federation (PUT /federations/{id} with is_active=true)
  16.  GET /federations returns active, ordered pinned-first, supports filters
- 17.  POST/PUT/DELETE are admin-only; GET requires any authenticated user
- 19.  Inactive federations hidden from list but preserved for referential integrity
+ 17.  POST/PUT/DELETE and GET /federations/catalogue are admin-only; the other
+      GETs require any authenticated user
+ 19.  Inactive federations are left out of GET /federations but kept, and listed
+      in the Admin catalogue (#702)
  20.  federation_number column no longer on members table
 """
 
@@ -346,7 +348,7 @@ async def test_get_federations_returns_active_only(fed_repo) -> None:
 
 
 async def test_only_an_admin_lists_inactive_federations(db_client) -> None:
-    """#702: the Admin catalogue is where a federation is reactivated, so it
+    """#702: the catalogue is where a federation is reactivated, so it
     has the inactive ones; nothing a Member can ask for lists them."""
     from tests.auth_support import sign_in
 

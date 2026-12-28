@@ -24,8 +24,9 @@ class MemberFederationRecord(Record):
     `hasattr(value, "isoformat")` — in the router and in this module both
     (#345).
 
-    `federation_name` comes from the federation's own row: a caller cannot look
-    it up in the catalogue, which leaves out inactive federations (#702).
+    `federation_name` comes from the federation's own row: a Member's
+    client cannot look it up, because `GET /federations` leaves out inactive
+    federations (#702).
     """
 
     id: str

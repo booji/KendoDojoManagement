@@ -195,6 +195,13 @@ def authenticate(
     return token
 
 
+def deactivate_federation(token: str, federation_id: str) -> None:
+    """Deactivate the federation as the Admin ``token`` signs in."""
+    requests.delete(
+        f"{API_URL}/federations/{federation_id}", cookies={"access_token": token}
+    ).raise_for_status()
+
+
 def select_segment_type(page: Page, segment: Locator, type_name: str) -> None:
     """Tick a session type for ``segment`` via its SessionTypeMultiSelect popover.
 

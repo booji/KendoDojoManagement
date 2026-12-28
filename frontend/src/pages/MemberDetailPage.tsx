@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useParams, useNavigate } from "react-router-dom"
 import {
   getMember,
@@ -131,71 +131,102 @@ type GradeCardProps = {
   isOwnProfile: boolean
 }
 
-const fetchGrades = async (memberId: string) => {
-  const [entries, current] = await Promise.all([
-    getGradeHistory(memberId),
-    getCurrentGrade(memberId),
-  ])
-  // The server owns the current-Grade rule (#565): no current Grade is Mukyū.
-  return { entries, current: current?.display_name ?? "Mukyū" }
+type GradeWrite = "saved" | "submitted" | "approved"
+
+// The write worked and only the reading back did not, so each message says so:
+// one that reads as a failed write invites a retry, which records the grade
+// twice (#703).
+const REFRESH_FAILED: Record<GradeWrite, { history: string; current: string; both: string }> = {
+  saved: {
+    history:
+      "The grade was saved, but the grade history could not be refreshed. Reload the page to see it.",
+    current:
+      "The grade was saved, but the current grade could not be refreshed. Reload the page to see it.",
+    both: "The grade was saved, but the current grade and the grade history could not be refreshed. Reload the page to see them.",
+  },
+  submitted: {
+    history:
+      "The grade was submitted, but the grade history could not be refreshed. Reload the page to see it.",
+    current:
+      "The grade was submitted, but the current grade could not be refreshed. Reload the page to see it.",
+    both: "The grade was submitted, but the current grade and the grade history could not be refreshed. Reload the page to see them.",
+  },
+  approved: {
+    history:
+      "The grade was approved, but the grade history could not be refreshed. Reload the page to see it.",
+    current:
+      "The grade was approved, but the current grade could not be refreshed. Reload the page to see it.",
+    both: "The grade was approved, but the current grade and the grade history could not be refreshed. Reload the page to see them.",
+  },
 }
 
 const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
   const [history, setHistory] = useState<GradeHistoryEntry[] | null>(null)
-  const [historyError, setHistoryError] = useState<string | null>(null)
+  const [currentGrade, setCurrentGrade] = useState<string | null>(null)
+  const [gradesError, setGradesError] = useState<string | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
+
+  // One grade write at a time: true until its refresh has landed too, and kept
+  // apart from the dialogs, which can be closed before that.
+  const [busy, setBusy] = useState(false)
 
   // Edit grade dialog state
   const [editOpen, setEditOpen] = useState(false)
   const [selectedGrade, setSelectedGrade] = useState<string>("")
   const [awardedAt, setAwardedAt] = useState<string>("")
-  const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
 
   // Propose grade dialog state
   const [proposeOpen, setProposeOpen] = useState(false)
   const [proposedGrade, setProposedGrade] = useState<string>("")
   const [proposedAt, setProposedAt] = useState<string>("")
-  const [proposing, setProposing] = useState(false)
   const [proposeError, setProposeError] = useState<string | null>(null)
 
-  const [actionInProgress, setActionInProgress] = useState<string | null>(null)
   // Keyed by entry id, so each error shows beside the entry it is about.
   const [actionErrors, setActionErrors] = useState<Record<string, string | null>>({})
 
   const setActionError = (entryId: string, message: string | null) =>
     setActionErrors((prev) => ({ ...prev, [entryId]: message }))
 
-  const [currentGrade, setCurrentGrade] = useState<string | null>(null)
-  const [refreshError, setRefreshError] = useState<string | null>(null)
+  const latestLoad = useRef(0)
 
-  // Call only once the write has succeeded. It never throws: a failed refresh
-  // reported as a failed write invites a retry, which records the grade twice
-  // (#703).
-  const refreshAfter = async (done: string, stale = "current grade") => {
-    try {
-      const { entries, current } = await fetchGrades(memberId)
-      setHistory(entries)
-      setCurrentGrade(current)
-      setHistoryError(null)
-      setRefreshError(null)
-    } catch {
-      setRefreshError(
-        `The grade was ${done}, but the ${stale} could not be refreshed. Reload the page to see it.`,
+  // Never throws: once `after` has been written, nothing that fails here may be
+  // taken for a failed write (#703).
+  const loadGrades = useCallback(
+    (after?: GradeWrite): Promise<void> => {
+      const load = ++latestLoad.current
+      return Promise.allSettled([getGradeHistory(memberId), getCurrentGrade(memberId)]).then(
+        ([entries, current]) => {
+          // The page's first load can land after the refresh that follows a write.
+          if (load !== latestLoad.current) return
+
+          if (entries.status === "fulfilled") setHistory(entries.value)
+          if (current.status === "fulfilled") {
+            // The server owns the current-Grade rule (#565): no current Grade is Mukyū.
+            setCurrentGrade(current.value?.display_name ?? "Mukyū")
+          }
+
+          if (entries.status === "fulfilled" && current.status === "fulfilled") {
+            setGradesError(null)
+          } else if (after !== undefined) {
+            const messages = REFRESH_FAILED[after]
+            if (current.status === "fulfilled") setGradesError(messages.history)
+            else if (entries.status === "fulfilled") setGradesError(messages.current)
+            else setGradesError(messages.both)
+          } else if (entries.status === "rejected") {
+            setGradesError(errorMessage(entries.reason, "Failed to load grade history"))
+          } else if (current.status === "rejected") {
+            setGradesError(errorMessage(current.reason, "Failed to load current grade"))
+          }
+        },
       )
-    }
-  }
+    },
+    [memberId],
+  )
 
   useEffect(() => {
-    fetchGrades(memberId)
-      .then(({ entries, current }) => {
-        setHistory(entries)
-        setCurrentGrade(current)
-      })
-      .catch((err: unknown) => {
-        setHistoryError(errorMessage(err, "Failed to load grade history"))
-      })
-  }, [memberId])
+    void loadGrades()
+  }, [loadGrades])
 
   const openEditDialog = () => {
     setSelectedGrade("")
@@ -213,56 +244,56 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
 
   const handleSetGrade = async () => {
     if (!selectedGrade) return
-    setSaving(true)
+    setBusy(true)
     setSaveError(null)
     try {
       const body: { grade: string; awarded_at?: string } = { grade: selectedGrade }
       if (awardedAt) body.awarded_at = new Date(awardedAt).toISOString()
       await setMemberGrade(memberId, body)
-      await refreshAfter("saved")
+      await loadGrades("saved")
       setEditOpen(false)
     } catch (err) {
       setSaveError(errorMessage(err, "Failed to set grade"))
     } finally {
-      setSaving(false)
+      setBusy(false)
     }
   }
 
   const handleProposeGrade = async () => {
     if (!proposedGrade) return
-    setProposing(true)
+    setBusy(true)
     setProposeError(null)
     try {
       const body: { grade: string; awarded_at?: string } = { grade: proposedGrade }
       if (proposedAt) body.awarded_at = new Date(proposedAt).toISOString()
       await proposeGrade(memberId, body)
-      await refreshAfter("submitted", "grade history")
+      await loadGrades("submitted")
       setProposeOpen(false)
     } catch (err) {
       setProposeError(errorMessage(err, "Failed to propose grade"))
     } finally {
-      setProposing(false)
+      setBusy(false)
     }
   }
 
   const handleApprove = async (entryId: string) => {
-    setActionInProgress(entryId)
+    setBusy(true)
     setActionError(entryId, null)
     try {
       const updated = await approveGrade(memberId, entryId)
       setHistory((prev) =>
         prev === null ? null : prev.map((e) => (e.id === updated.id ? updated : e))
       )
-      await refreshAfter("approved")
+      await loadGrades("approved")
     } catch (err) {
       setActionError(entryId, errorMessage(err, "Failed to approve grade"))
     } finally {
-      setActionInProgress(null)
+      setBusy(false)
     }
   }
 
   const handleReject = async (entryId: string) => {
-    setActionInProgress(entryId)
+    setBusy(true)
     setActionError(entryId, null)
     try {
       await rejectGrade(memberId, entryId)
@@ -272,7 +303,7 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
     } catch (err) {
       setActionError(entryId, errorMessage(err, "Failed to reject grade"))
     } finally {
-      setActionInProgress(null)
+      setBusy(false)
     }
   }
 
@@ -287,6 +318,7 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
                 variant="outline"
                 size="sm"
                 onClick={openProposeDialog}
+                disabled={busy}
                 aria-label="Submit my grade"
               >
                 Submit my grade
@@ -297,6 +329,7 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
                 variant="outline"
                 size="sm"
                 onClick={openEditDialog}
+                disabled={busy}
                 aria-label="Edit member grade"
               >
                 <PencilIcon className="h-4 w-4 mr-1" aria-hidden="true" />
@@ -306,16 +339,16 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          {historyError !== null ? (
-            <ErrorText>{refreshError ?? historyError}</ErrorText>
-          ) : history === null ? (
+          {history === null && currentGrade === null && gradesError === null ? (
             <Skeleton className="h-5 w-32" />
           ) : (
             <>
-              <p className="text-sm font-medium">{currentGrade}</p>
-              <ErrorText>{refreshError}</ErrorText>
+              {currentGrade !== null && (
+                <p className="text-sm font-medium">{currentGrade}</p>
+              )}
+              <ErrorText>{gradesError}</ErrorText>
 
-              {history.length > 0 && (
+              {history !== null && history.length > 0 && (
                 <div>
                   <button
                     type="button"
@@ -353,7 +386,7 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
                                 size="xs"
                                 className="text-destructive"
                                 onClick={() => void handleReject(entry.id)}
-                                disabled={actionInProgress !== null}
+                                disabled={busy}
                                 aria-label={`Reject ${entry.display_name}`}
                               >
                                 Reject
@@ -363,7 +396,7 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
                                 size="xs"
                                 className="text-success"
                                 onClick={() => void handleApprove(entry.id)}
-                                disabled={actionInProgress !== null}
+                                disabled={busy}
                                 aria-label={`Approve ${entry.display_name}`}
                               >
                                 Approve
@@ -427,16 +460,16 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
             <Button
               variant="outline"
               onClick={() => setEditOpen(false)}
-              disabled={saving}
+              disabled={busy}
             >
               Cancel
             </Button>
             <Button
               onClick={() => void handleSetGrade()}
-              disabled={saving || !selectedGrade}
+              disabled={busy || !selectedGrade}
               aria-label="Save grade"
             >
-              {saving ? "Saving…" : "Save"}
+              {busy ? "Saving…" : "Save"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -485,16 +518,16 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
             <Button
               variant="outline"
               onClick={() => setProposeOpen(false)}
-              disabled={proposing}
+              disabled={busy}
             >
               Cancel
             </Button>
             <Button
               onClick={() => void handleProposeGrade()}
-              disabled={proposing || !proposedGrade}
+              disabled={busy || !proposedGrade}
               aria-label="Submit grade proposal"
             >
-              {proposing ? "Submitting…" : "Submit"}
+              {busy ? "Submitting…" : "Submit"}
             </Button>
           </DialogFooter>
         </DialogContent>

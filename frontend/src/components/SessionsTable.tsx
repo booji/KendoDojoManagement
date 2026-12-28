@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { FROM_LG, FROM_XL, WRAP_ANYWHERE } from "@/components/ui/table-classes"
 import { formatSessionDate } from "@/lib/date"
 import { distinctSessionTypes } from "@/lib/sessionTypes"
 import { cn } from "@/lib/utils"
@@ -41,11 +42,8 @@ const CheckInCell = ({ session }: { session: SessionInstance }) => {
 }
 
 // The sidebar leaves this table about 480px at `md`, so the columns a Session's
-// own page also shows appear only once there is room (#684). Free text wraps
-// anywhere: one long word would otherwise push Check In out of view.
-const FROM_LG = "hidden lg:table-cell"
-const FROM_XL = "hidden xl:table-cell"
-const FREE_TEXT = "min-w-32 whitespace-normal wrap-anywhere"
+// own page also shows appear only once there is room (#684).
+const FREE_TEXT = cn("min-w-32", WRAP_ANYWHERE)
 
 const SessionsTable = ({ sessions, typeMap, isAdmin }: SessionsTableProps) => {
   const [showPast, setShowPast] = useState(false)

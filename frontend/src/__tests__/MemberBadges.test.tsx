@@ -4,7 +4,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { render, screen } from "@testing-library/react"
+import { cleanup, render, screen } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 
 import MemberDetailPage from "@/pages/MemberDetailPage"
@@ -34,6 +34,7 @@ const RESPONSES: Record<string, unknown> = {
   "/api/members/m-1": member,
   "/api/accounts/me/member": member,
   "/api/members": [member],
+  "/api/accounts/me/preferences": { theme: "light" },
   "/api/auth/me": { sub: "admin", email: "admin@dojo.test", role: "admin" },
 }
 
@@ -52,6 +53,9 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  // Before the globals go: ThemeProvider calls matchMedia in an effect, and
+  // unmounting runs the effects still waiting.
+  cleanup()
   vi.unstubAllGlobals()
 })
 
