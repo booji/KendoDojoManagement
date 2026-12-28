@@ -44,6 +44,7 @@ from app.auth.passkey_ceremony import PasskeyCeremony
 from app.auth.passkey_service import register_passkey_begin, register_passkey_complete
 from app.auth.schemas import (
     AccountClaims,
+    DetailRead,
     PasskeyRegisterCompleteRequest,
     SetupBeginRequest,
 )
@@ -157,11 +158,11 @@ async def _discard_abandoned_claims(uow: AbstractUnitOfWork, claimant: Account) 
 @router.get("")
 async def get_setup(
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
-) -> dict:
+) -> DetailRead:
     """Return 200 when instance is unconfigured, 404 otherwise."""
     if await _is_claimed(uow):
         raise _ALREADY_DONE
-    return {"detail": "Setup available"}
+    return DetailRead(detail="Setup available")
 
 
 @router.post("/passkey/begin")

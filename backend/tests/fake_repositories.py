@@ -52,6 +52,7 @@ from app.attendance.repository import (
     NamedAttendanceRecord,
 )
 from app.auth.account_repository import AccountRecord
+from app.auth.passkey_repository import PasskeyRecord
 from app.grades.repository import (
     AbstractGradeRepository,
     PendingPromotionRecord,
@@ -867,57 +868,59 @@ class InMemoryPasskeyRepository:
     }
 
     def __init__(self) -> None:
-        self._store: dict[str, dict[str, Any]] = {}
+        self._store: dict[str, PasskeyRecord] = {}
 
-    def seed(self, **overrides: Any) -> dict[str, Any]:
+    def seed(self, **overrides: Any) -> PasskeyRecord:
         return self._insert(overrides)
 
-    def _insert(self, data: dict[str, Any]) -> dict[str, Any]:
+    def _insert(self, data: dict[str, Any]) -> PasskeyRecord:
         row = _row(self._DEFAULTS, data)
         row["id"] = row["id"] or str(uuid.uuid4())
         row["created_at"] = row["created_at"] or datetime.now(UTC)
-        self._store[row["id"]] = row
-        return dict(row)
+        record = PasskeyRecord(**row)
+        self._store[record.id] = record
+        return record
 
-    def _owned(self, passkey_id: str, user_id: str) -> dict[str, Any] | None:
-        row = self._store.get(passkey_id)
-        return row if row and row["user_id"] == user_id else None
+    def _owned(self, passkey_id: str, user_id: str) -> PasskeyRecord | None:
+        record = self._store.get(passkey_id)
+        return record if record and record.user_id == user_id else None
 
-    async def list_for_user(self, user_id: str) -> list[dict[str, Any]]:
-        return [dict(r) for r in self._store.values() if r["user_id"] == user_id]
+    async def list_for_user(self, user_id: str) -> list[PasskeyRecord]:
+        return [r for r in self._store.values() if r.user_id == user_id]
 
-    async def get(self, passkey_id: str) -> dict[str, Any] | None:
-        row = self._store.get(passkey_id)
-        return dict(row) if row else None
+    async def get(self, passkey_id: str) -> PasskeyRecord | None:
+        return self._store.get(passkey_id)
 
     async def find_credential(
         self, user_id: str, credential_id: bytes
-    ) -> dict[str, Any] | None:
+    ) -> PasskeyRecord | None:
         return next(
             (
-                dict(r)
+                r
                 for r in self._store.values()
-                if r["user_id"] == user_id and r["credential_id"] == credential_id
+                if r.user_id == user_id and r.credential_id == credential_id
             ),
             None,
         )
 
-    async def add(self, data: dict[str, Any]) -> dict[str, Any]:
+    async def add(self, data: dict[str, Any]) -> PasskeyRecord:
         return self._insert(data)
 
     async def record_use(
         self, passkey_id: str, sign_count: int, used_at: datetime
     ) -> None:
-        self._store[passkey_id].update(sign_count=sign_count, last_used_at=used_at)
+        self._store[passkey_id] = self._store[passkey_id].model_copy(
+            update={"sign_count": sign_count, "last_used_at": used_at}
+        )
 
     async def update_label(
         self, passkey_id: str, user_id: str, label: str
-    ) -> dict[str, Any] | None:
-        row = self._owned(passkey_id, user_id)
-        if row is None:
+    ) -> PasskeyRecord | None:
+        record = self._owned(passkey_id, user_id)
+        if record is None:
             return None
-        row["label"] = label
-        return dict(row)
+        self._store[passkey_id] = record.model_copy(update={"label": label})
+        return self._store[passkey_id]
 
     async def delete(self, passkey_id: str, user_id: str) -> bool:
         if self._owned(passkey_id, user_id) is None:

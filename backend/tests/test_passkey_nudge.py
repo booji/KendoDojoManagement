@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -29,6 +28,7 @@ from app.auth.schemas import AccountClaims
 from app.main import app
 from tests.account_support import seed_account
 from tests.auth_support import sign_in
+from tests.fake_repositories import InMemoryPasskeyRepository
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -44,65 +44,6 @@ def _user_a_override():
 
 
 # ---------------------------------------------------------------------------
-# Stub passkey repository
-# ---------------------------------------------------------------------------
-
-
-class StubPasskeyRepo:
-    """In-memory stand-in for a PasskeyCredential repository."""
-
-    def __init__(self) -> None:
-        self._store: dict[str, dict[str, Any]] = {}
-
-    def _seed(
-        self,
-        user_id: str,
-        *,
-        label: str = "My Passkey",
-        aaguid: str | None = None,
-    ) -> dict[str, Any]:
-        pk_id = str(uuid.uuid4())
-        record: dict[str, Any] = {
-            "id": pk_id,
-            "user_id": user_id,
-            "credential_id": b"fake-cred-id-" + pk_id.encode(),
-            "public_key": b"fake-public-key",
-            "label": label,
-            "aaguid": aaguid,
-            "sign_count": 0,
-            "created_at": datetime.now(UTC),
-            "last_used_at": None,
-        }
-        self._store[pk_id] = record
-        return record
-
-    async def list_for_user(self, user_id: str) -> list[dict[str, Any]]:
-        return [r for r in self._store.values() if r["user_id"] == user_id]
-
-    async def get(self, passkey_id: str) -> dict[str, Any] | None:
-        return self._store.get(passkey_id)
-
-    async def update_label(
-        self, passkey_id: str, user_id: str, label: str
-    ) -> dict[str, Any] | None:
-        record = self._store.get(passkey_id)
-        if record is None or record["user_id"] != user_id:
-            return None
-        record["label"] = label
-        return record
-
-    async def delete(self, passkey_id: str, user_id: str) -> bool:
-        record = self._store.get(passkey_id)
-        if record is None or record["user_id"] != user_id:
-            return False
-        del self._store[passkey_id]
-        return True
-
-    async def count_for_user(self, user_id: str) -> int:
-        return sum(1 for r in self._store.values() if r["user_id"] == user_id)
-
-
-# ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
 
@@ -114,10 +55,10 @@ def clear_overrides():
 
 
 @pytest.fixture()
-def passkey_repo() -> StubPasskeyRepo:
+def passkey_repo() -> InMemoryPasskeyRepository:
     from app.auth.dependencies import get_passkey_repo
 
-    repo = StubPasskeyRepo()
+    repo = InMemoryPasskeyRepository()
     app.dependency_overrides[get_passkey_repo] = lambda: repo
     return repo
 
@@ -323,7 +264,7 @@ async def test_security_status_returns_passkey_count_one(passkey_repo) -> None:
     "You have 1 passkey — consider adding a backup".
     """
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    passkey_repo._seed(_USER_A.sub, label="MacBook Touch ID")
+    passkey_repo.seed(user_id=_USER_A.sub, label="MacBook Touch ID")
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -346,8 +287,8 @@ async def test_security_status_returns_passkey_count_two(passkey_repo) -> None:
     passkey_count >= 2 means the frontend must NOT show the single-passkey banner.
     """
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    passkey_repo._seed(_USER_A.sub, label="MacBook Touch ID")
-    passkey_repo._seed(_USER_A.sub, label="iPhone Face ID")
+    passkey_repo.seed(user_id=_USER_A.sub, label="MacBook Touch ID")
+    passkey_repo.seed(user_id=_USER_A.sub, label="iPhone Face ID")
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"

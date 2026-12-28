@@ -35,56 +35,13 @@ from app.auth.dependencies import (
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.main import app
+from tests.fake_repositories import InMemoryPasskeyRepository
 
 pytestmark = pytest.mark.usefixtures("security_events_to_caplog")
 
 # ---------------------------------------------------------------------------
 # Stubs
 # ---------------------------------------------------------------------------
-
-
-class StubPasskeyRepo:
-    def __init__(self) -> None:
-        self._store: dict[str, dict[str, Any]] = {}
-
-    async def list_for_user(self, user_id: str) -> list[dict[str, Any]]:
-        return [r for r in self._store.values() if r["user_id"] == user_id]
-
-    async def get(self, passkey_id: str) -> dict[str, Any] | None:
-        return self._store.get(passkey_id)
-
-    async def update_label(
-        self, passkey_id: str, user_id: str, label: str
-    ) -> dict[str, Any] | None:
-        record = self._store.get(passkey_id)
-        if record is None or record["user_id"] != user_id:
-            return None
-        record["label"] = label
-        return record
-
-    async def delete(self, passkey_id: str, user_id: str) -> bool:
-        record = self._store.get(passkey_id)
-        if record is None or record["user_id"] != user_id:
-            return False
-        del self._store[passkey_id]
-        return True
-
-    async def count_for_user(self, user_id: str) -> int:
-        return sum(1 for r in self._store.values() if r["user_id"] == user_id)
-
-    def _seed(self, user_id: str, *, label: str = "Test Key") -> dict[str, Any]:
-        pk_id = str(uuid.uuid4())
-        record: dict[str, Any] = {
-            "id": pk_id,
-            "user_id": user_id,
-            "credential_id": b"cred-" + pk_id.encode(),
-            "public_key": b"pubkey",
-            "label": label,
-            "aaguid": None,
-            "sign_count": 0,
-        }
-        self._store[pk_id] = record
-        return record
 
 
 class StubRecoveryRepo:
@@ -635,12 +592,12 @@ async def test_account_lockout_emits_log(
 async def test_passkey_deletion_emits_log(caplog: pytest.LogCaptureFixture) -> None:
     """DELETE /auth/passkeys/{id} must emit a passkey_deleted/success event."""
     user = AccountClaims(sub="del-user", email="del@dojo.test", role="member")
-    passkey_repo = StubPasskeyRepo()
+    passkey_repo = InMemoryPasskeyRepository()
     recovery_repo = StubRecoveryRepo(unused_count=1)
 
     # Seed two passkeys so deletion of one is allowed
-    record1 = passkey_repo._seed(user.sub, label="Keep")
-    record2 = passkey_repo._seed(user.sub, label="Delete Me")
+    record1 = passkey_repo.seed(user_id=user.sub, label="Keep")
+    record2 = passkey_repo.seed(user_id=user.sub, label="Delete Me")
 
     app.dependency_overrides[REQUIRE_MEMBER] = lambda: user
     app.dependency_overrides[get_passkey_repo] = lambda: passkey_repo
@@ -650,7 +607,7 @@ async def test_passkey_deletion_emits_log(caplog: pytest.LogCaptureFixture) -> N
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://test/api"
         ) as c:
-            await c.delete(f"/auth/passkeys/{record2['id']}")
+            await c.delete(f"/auth/passkeys/{record2.id}")
 
     logs = _capture_security_logs(caplog)
     assert any(

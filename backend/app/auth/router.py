@@ -51,7 +51,7 @@ from app.auth.invite_service import (
 )
 from app.auth.member_directory import member_directory_for
 from app.auth.passkey_ceremony import PasskeyCeremony
-from app.auth.passkey_repository import AbstractPasskeyRepository
+from app.auth.passkey_repository import AbstractPasskeyRepository, PasskeyRecord
 from app.auth.passkey_service import (
     MembershipBarred,
     add_passkey_begin,
@@ -80,6 +80,7 @@ from app.auth.recovery_service import (
 )
 from app.auth.schemas import (
     AccountClaims,
+    DetailRead,
     InviteCreateRequest,
     InviteListItem,
     InviteMintResponse,
@@ -89,8 +90,10 @@ from app.auth.schemas import (
     PasskeyAddCompleteRequest,
     PasskeyBeginRequest,
     PasskeyLoginCompleteRequest,
+    PasskeyRead,
     PasskeyRegisterCompleteRequest,
     PasskeyRegisterCompleteResponse,
+    SecurityStatusRead,
 )
 from app.auth.session_cookie import (
     clear_session_cookie,
@@ -114,12 +117,12 @@ async def logout(
     repo: Annotated[AbstractAuthSessionRepository, Depends(get_auth_session_repo)],
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
     access_token: Annotated[str | None, Cookie()] = None,
-) -> dict:
+) -> DetailRead:
     if access_token is not None:
         await end_auth_session(repo, access_token)
         await uow.commit()
     clear_session_cookie(response)
-    return {"detail": "logged out"}
+    return DetailRead(detail="logged out")
 
 
 @router.post("/sign-out-everywhere", status_code=200)
@@ -130,12 +133,12 @@ async def sign_out_everywhere(
         AbstractAuthSessionRepository, Depends(get_auth_session_repo)
     ],
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
-) -> dict:
+) -> DetailRead:
     await end_every_auth_session(auth_sessions, claims.sub)
     await uow.commit()
     log_security_event("sign_out_everywhere", "success", user_id=claims.sub)
     clear_session_cookie(response)
-    return {"detail": "signed out everywhere"}
+    return DetailRead(detail="signed out everywhere")
 
 
 @router.get("/me", response_model=AccountClaims)
@@ -234,9 +237,9 @@ async def passkey_add_complete(
 async def security_status(
     claims: Annotated[AccountClaims, Depends(REQUIRE_MEMBER)],
     repo: Annotated[AbstractPasskeyRepository, Depends(get_passkey_repo)],
-) -> dict[str, int]:
+) -> SecurityStatusRead:
     count = await repo.count_for_user(claims.sub)
-    return {"passkey_count": count}
+    return SecurityStatusRead(passkey_count=count)
 
 
 @router.post("/login/passkey/begin")
@@ -267,7 +270,7 @@ async def passkey_login_complete(
         AbstractAuthSessionRepository, Depends(get_auth_session_repo)
     ],
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
-) -> dict:
+) -> DetailRead:
     try:
         signed_in = await login_passkey_complete(
             payload, accounts, ceremony, auth_sessions
@@ -291,28 +294,28 @@ async def passkey_login_complete(
     # endpoints: on a client that has never seen this user it is the only thing
     # that stops the shell painting the wrong theme and flipping (#324).
     set_theme_cookie(response, signed_in.account.theme)
-    return {"detail": "logged in"}
+    return DetailRead(detail="logged in")
 
 
 class _LabelUpdate(BaseModel):
     label: str = Field(..., min_length=1, max_length=255)
 
 
-def _passkey_to_response(record: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "id": record["id"],
-        "label": record["label"],
-        "aaguid": record.get("aaguid"),
-        "created_at": record["created_at"],
-        "last_used_at": record.get("last_used_at"),
-    }
+def _passkey_to_response(record: PasskeyRecord) -> PasskeyRead:
+    return PasskeyRead(
+        id=record.id,
+        label=record.label,
+        aaguid=record.aaguid,
+        created_at=record.created_at,
+        last_used_at=record.last_used_at,
+    )
 
 
 @router.get("/passkeys")
 async def list_passkeys(
     claims: Annotated[AccountClaims, Depends(REQUIRE_MEMBER)],
     repo: Annotated[AbstractPasskeyRepository, Depends(get_passkey_repo)],
-) -> list[dict[str, Any]]:
+) -> list[PasskeyRead]:
     records = await repo.list_for_user(claims.sub)
     return [_passkey_to_response(r) for r in records]
 
@@ -324,9 +327,9 @@ async def update_passkey_label(
     claims: Annotated[AccountClaims, Depends(REQUIRE_MEMBER)],
     repo: Annotated[AbstractPasskeyRepository, Depends(get_passkey_repo)],
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
-) -> dict[str, Any]:
+) -> PasskeyRead:
     record = await repo.get(str(passkey_id))
-    if record is None or record["user_id"] != claims.sub:
+    if record is None or record.user_id != claims.sub:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
     updated = await repo.update_label(str(passkey_id), claims.sub, payload.label)
     if updated is None:
@@ -344,7 +347,7 @@ async def delete_passkey(
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
 ) -> None:
     record = await repo.get(str(passkey_id))
-    if record is None or record["user_id"] != claims.sub:
+    if record is None or record.user_id != claims.sub:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
     count = await repo.count_for_user(claims.sub)
     if count <= 1:
@@ -645,6 +648,10 @@ if config.ALLOW_TEST_AUTH:
         first_name: str = "Test"
         surname: str = "User"
 
+    class _TestLoginRead(BaseModel):
+        detail: str
+        sub: str
+
     @router.post("/login/test", status_code=200)
     async def test_login(
         payload: _TestLoginRequest,
@@ -653,7 +660,7 @@ if config.ALLOW_TEST_AUTH:
         auth_sessions: Annotated[
             AbstractAuthSessionRepository, Depends(get_auth_session_repo)
         ],
-    ) -> dict:
+    ) -> _TestLoginRead:
         """Create-or-get a Member and its Account, and sign it in.
 
         Test builds only. Every Account belongs to a Member (#432), so the
@@ -677,4 +684,4 @@ if config.ALLOW_TEST_AUTH:
         await uow.commit()
         set_session_cookie(response, token)
         set_theme_cookie(response, user.theme)
-        return {"detail": "logged in", "sub": user.id}
+        return _TestLoginRead(detail="logged in", sub=user.id)
