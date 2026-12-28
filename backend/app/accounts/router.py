@@ -77,7 +77,7 @@ async def put_my_member(
             detail="No member record linked to this account",
         )
 
-    record = await repo.update(record["id"], data)
+    record = await repo.update(record.id, data)
     if record is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

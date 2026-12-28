@@ -33,7 +33,7 @@ async def _member(db, **overrides) -> str:
             **overrides,
         }
     )
-    return member["id"]
+    return member.id
 
 
 async def _session(db, day: str, *members: str, visitors: int = 0) -> str:

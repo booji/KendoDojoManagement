@@ -45,7 +45,7 @@ async def _member(db) -> str:
             "membership_status": "active",
         }
     )
-    return member["id"]
+    return member.id
 
 
 async def _attended(db, member_id: str, title: str, date: str) -> str:

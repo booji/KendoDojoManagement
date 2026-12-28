@@ -109,7 +109,7 @@ async def test_member_edit_logs_only_the_names_of_fields_that_changed(
     with caplog.at_level(logging.INFO, logger="security_events"):
         async with _client() as c:
             response = await c.put(
-                f"/members/{member['id']}",
+                f"/members/{member.id}",
                 json=_member_payload(surname="Suzuki", membership_status="inactive"),
             )
 
@@ -121,7 +121,7 @@ async def test_member_edit_logs_only_the_names_of_fields_that_changed(
             "user_id": "admin-uuid",
             "ip_address": _IP,
             "detail": {
-                "member_id": member["id"],
+                "member_id": member.id,
                 "changed_fields": ["membership_status", "surname"],
             },
         }
@@ -138,7 +138,7 @@ async def test_member_erasure_is_logged(db_client, member_repo, caplog) -> None:
     )
     with caplog.at_level(logging.INFO, logger="security_events"):
         async with _client() as c:
-            response = await c.post(f"/members/{member['id']}/erase")
+            response = await c.post(f"/members/{member.id}/erase")
 
     assert response.status_code == 200
     assert _events(caplog, "member_erased") == [
@@ -147,7 +147,7 @@ async def test_member_erasure_is_logged(db_client, member_repo, caplog) -> None:
             "result": "success",
             "user_id": "admin-uuid",
             "ip_address": _IP,
-            "detail": {"member_id": member["id"]},
+            "detail": {"member_id": member.id},
         }
     ]
 
@@ -260,7 +260,7 @@ async def test_member_edit_of_a_member_gone_mid_request_is_404_and_not_logged(
     with caplog.at_level(logging.INFO, logger="security_events"):
         async with _client() as c:
             response = await c.put(
-                f"/members/{member['id']}", json=_member_payload(surname="Suzuki")
+                f"/members/{member.id}", json=_member_payload(surname="Suzuki")
             )
 
     assert response.status_code == 404
