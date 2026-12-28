@@ -151,13 +151,20 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
   const [proposeError, setProposeError] = useState<string | null>(null)
 
   const [actionInProgress, setActionInProgress] = useState<string | null>(null)
+  // Keyed by entry id, so each error shows beside the entry it is about.
+  const [actionErrors, setActionErrors] = useState<Record<string, string | null>>({})
+
+  const setActionError = (entryId: string, message: string | null) =>
+    setActionErrors((prev) => ({ ...prev, [entryId]: message }))
 
   // The server owns the current-Grade rule (#565): no current Grade is Mukyū.
   const [currentGrade, setCurrentGrade] = useState<string | null>(null)
+  const [refreshError, setRefreshError] = useState<string | null>(null)
 
   const loadCurrentGrade = async () => {
     const current = await getCurrentGrade(memberId)
     setCurrentGrade(current?.display_name ?? "Mukyū")
+    setRefreshError(null)
   }
 
   useEffect(() => {
@@ -228,14 +235,23 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
 
   const handleApprove = async (entryId: string) => {
     setActionInProgress(entryId)
+    setActionError(entryId, null)
     try {
       const updated = await approveGrade(memberId, entryId)
       setHistory((prev) =>
         prev === null ? null : prev.map((e) => (e.id === updated.id ? updated : e))
       )
-      await loadCurrentGrade()
-    } catch {
-      // silently ignore — the button will re-enable
+      // The approval itself succeeded, so a failed refresh must not show as a
+      // failed approval.
+      try {
+        await loadCurrentGrade()
+      } catch {
+        setRefreshError(
+          "The grade was approved, but the current grade could not be refreshed. Reload the page to see it.",
+        )
+      }
+    } catch (err) {
+      setActionError(entryId, errorMessage(err, "Failed to approve grade"))
     } finally {
       setActionInProgress(null)
     }
@@ -243,13 +259,14 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
 
   const handleReject = async (entryId: string) => {
     setActionInProgress(entryId)
+    setActionError(entryId, null)
     try {
       await rejectGrade(memberId, entryId)
       setHistory((prev) =>
         prev === null ? null : prev.filter((e) => e.id !== entryId)
       )
-    } catch {
-      // silently ignore
+    } catch (err) {
+      setActionError(entryId, errorMessage(err, "Failed to reject grade"))
     } finally {
       setActionInProgress(null)
     }
@@ -292,6 +309,7 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
           ) : (
             <>
               <p className="text-sm font-medium">{currentGrade}</p>
+              <ErrorText>{refreshError}</ErrorText>
 
               {history.length > 0 && (
                 <div>
@@ -348,6 +366,9 @@ const GradeCard = ({ memberId, isAdmin, isOwnProfile }: GradeCardProps) => {
                               </Button>
                             </span>
                           )}
+                          <ErrorText size="sm" className="w-full text-right">
+                            {actionErrors[entry.id]}
+                          </ErrorText>
                         </li>
                       ))}
                     </ol>

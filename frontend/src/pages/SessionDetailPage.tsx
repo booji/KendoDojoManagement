@@ -26,6 +26,7 @@ import SegmentEditor from "@/components/SegmentEditor"
 import { getMe } from "@/api/auth"
 import { getSessionAttendance } from "@/api/attendance"
 import type { AttendanceRecord } from "@/api/attendance"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -469,7 +470,7 @@ const SessionDetailPage = () => {
             {session.location !== null && (
               <div className="space-y-1">
                 <p className="text-sm text-muted-foreground">Location</p>
-                <p className="font-medium">{session.location}</p>
+                <p className="font-medium wrap-anywhere">{session.location}</p>
               </div>
             )}
             {template !== null && (
@@ -503,7 +504,7 @@ const SessionDetailPage = () => {
                         <span className="font-medium tabular-nums">
                           {segment.start_time.slice(0, 5)}–{endTime}
                         </span>
-                        <span className="flex items-center gap-1.5 flex-wrap">
+                        <span className="flex items-center gap-1.5 flex-wrap wrap-anywhere">
                           {types.map((t) => (
                             <span key={t.id} className="inline-flex items-center gap-1">
                               <SessionTypeDot colour={t.colour} />
@@ -522,11 +523,7 @@ const SessionDetailPage = () => {
             </div>
           )}
 
-          {session.cancelled && (
-            <span className="inline-block rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-              Cancelled
-            </span>
-          )}
+          {session.cancelled && <Badge variant="secondary">Cancelled</Badge>}
 
           {isAdmin && (
             <div className="space-y-1">

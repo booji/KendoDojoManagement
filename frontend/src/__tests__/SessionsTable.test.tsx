@@ -5,7 +5,7 @@
  *   AC1 — rows render with correct Date, Type, Time, Duration values
  *   AC2 — upcoming-only filter hides past rows by default
  *   AC3 — toggling "Show past sessions" reveals previously hidden past rows
- *   AC4 — cancelled session renders "Cancelled" badge + opacity-60 row
+ *   AC4 — cancelled session renders "Cancelled" badge + faded row
  *   AC5 — clicking a row navigates to /sessions/:id
  *   AC6 — Attendees count column hidden when isAdmin=false, shown when isAdmin=true
  *   AC7 — inline "Check In" button present for upcoming sessions and calls checkIn API
@@ -189,7 +189,7 @@ describe("AC3 — show past sessions toggle", () => {
   })
 })
 
-// ── AC4 — Cancelled badge + reduced opacity ───────────────────────────────────
+// ── AC4 — Cancelled badge + faded row ─────────────────────────────────────────
 
 describe("AC4 — cancelled session styling", () => {
   it("renders a 'Cancelled' badge for a cancelled session", () => {
@@ -198,22 +198,21 @@ describe("AC4 — cancelled session styling", () => {
     expect(screen.getByText(/cancelled/i)).toBeInTheDocument()
   })
 
-  it("applies opacity-60 (or similar) class to the cancelled session row", () => {
+  it("fades the row by its text colour, so the badge keeps its contrast", () => {
     renderTable({ sessions: [cancelledSession] })
 
-    // The row or its container should have a reduced-opacity class
-    const badge = screen.getByText(/cancelled/i)
-    // Walk up to find the row element that carries the opacity class
-    let el: HTMLElement | null = badge
-    let found = false
-    while (el !== null) {
-      if (el.className && /opacity-60/.test(el.className)) {
-        found = true
-        break
-      }
-      el = el.parentElement
-    }
-    expect(found).toBe(true)
+    const row = screen.getByRole("row", { name: /cancelled/i })
+    expect(row).toHaveClass("text-muted-foreground")
+    // Opacity would dim the badge with the row.
+    expect(row.className).not.toMatch(/opacity-/)
+  })
+
+  it("tells a screen reader on the row link that the session is cancelled", () => {
+    renderTable({ sessions: [cancelledSession] })
+
+    expect(
+      screen.getByRole("link", { name: /2099.* General Training \(cancelled\)$/ }),
+    ).toBeInTheDocument()
   })
 })
 

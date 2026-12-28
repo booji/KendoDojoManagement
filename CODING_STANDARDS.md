@@ -52,6 +52,13 @@ Success, warning, info and error use the `success`, `warning`, `info` and
 `destructive` tokens (#214), never a Tailwind palette class such as
 `text-green-600`. The tokens carry their own light and dark values.
 
+On a tint of the same colour, such as `bg-success/10`, the text takes the
+`-on-tint` token (`text-success-on-tint`) or `text-foreground`: the status
+colour itself falls below WCAG AA there (#682).
+
+Fade a table row with `text-muted-foreground`, not `opacity-*`: opacity also
+dims the row's `Badge` below AA, and its controls.
+
 ### Dismissing Dialogs
 Dialogs do not close on an outside click; menus and sheets do. A stray click
 must not throw away a half-filled form or a one-time secret, so the `Dialog`
