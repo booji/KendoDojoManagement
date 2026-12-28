@@ -151,7 +151,7 @@ async def test_list_sessions_includes_is_checked_in_for_member(
     """GET /sessions returns is_checked_in=true where the current member has checked in."""
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
 
     # Seed two future sessions
     checked_in_session = await instance_repo.add(

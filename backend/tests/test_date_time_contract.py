@@ -1,6 +1,6 @@
 """Real date/time columns (#433) leave the API's ISO strings unchanged.
 
-Runs against PostgreSQL (db_session): the repositories' dicts are what the
+Runs against PostgreSQL (db_session): the repositories' records are what the
 routers serialise, so a value read back from a date/time/timestamptz column
 must be the same string the app wrote — 'YYYY-MM-DD', 'HH:MM' (Postgres
 itself would say 'HH:MM:SS'), and ISO-8601 with its offset.
@@ -63,12 +63,12 @@ async def test_values_read_back_as_the_strings_the_app_wrote(db_session) -> None
     member = await members.get(member["id"])
     assert (member["dob"], member["join_date"]) == ("2010-02-28", "2026-01-01")
 
-    template = await SqlSessionTemplateRepository(db_session).get(template["id"])
-    assert (template["start_date"], template["end_date"]) == (
+    template = await SqlSessionTemplateRepository(db_session).get(template.id)
+    assert (template.start_date, template.end_date) == (
         "2026-09-01",
         "2027-03-01",
     )
-    assert template["segments"][0]["start_time"] == "07:30"
+    assert template.segments[0].start_time == "07:30"
 
     [session] = await instances.list_in_range(date(2026, 10, 1), date(2026, 10, 1))
     assert session["date"] == "2026-10-01"

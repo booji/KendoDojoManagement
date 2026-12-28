@@ -234,7 +234,7 @@ async def test_get_sessions_ical_enriches_upcoming_session_with_checkin_link(
                 {
                     "start_time": "09:00",
                     "duration_minutes": 60,
-                    "type_ids": [t["id"]],
+                    "type_ids": [t.id],
                 }
             ],
             "location": "Main Dojo",
