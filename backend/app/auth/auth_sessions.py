@@ -18,10 +18,12 @@ from __future__ import annotations
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
 from app import config
-from app.auth.auth_session_repository import AbstractAuthSessionRepository
+from app.auth.auth_session_repository import (
+    AbstractAuthSessionRepository,
+    NewAuthSession,
+)
 from app.auth.schemas import AccountClaims, AuthSessionKind
 
 _RECOVERY_LIFETIME = timedelta(minutes=15)
@@ -45,21 +47,21 @@ def new_auth_session(
     now: datetime,
     *,
     kind: AuthSessionKind = "sign_in",
-) -> tuple[str, dict[str, Any]]:
+) -> tuple[str, NewAuthSession]:
     """A fresh token value and the row that stands behind it."""
     value = secrets.token_urlsafe(32)
     if kind == "recovery":
         expires_at = now + _RECOVERY_LIFETIME
     else:
         expires_at = min(now + _idle(), _ceiling(now))
-    return value, {
-        "token_hash": hash_token(value),
-        "account_id": account_id,
-        "passkey_id": passkey_id,
-        "kind": kind,
-        "created_at": now,
-        "expires_at": expires_at,
-    }
+    return value, NewAuthSession(
+        token_hash=hash_token(value),
+        account_id=account_id,
+        passkey_id=passkey_id,
+        kind=kind,
+        created_at=now,
+        expires_at=expires_at,
+    )
 
 
 def slid_expiry(
@@ -109,18 +111,20 @@ async def resolve_auth_session(
     each caller decides whether that kind is welcome.
     """
     token_hash = hash_token(value)
-    row = await repo.find(token_hash)
+    session = await repo.find(token_hash)
     now = datetime.now(UTC)
-    if row is None or now >= row["expires_at"] or not row["may_sign_in"]:
+    if session is None or now >= session.expires_at or not session.may_sign_in:
         return None
-    recovery = row["kind"] == "recovery"
-    slid = None if recovery else slid_expiry(row["created_at"], row["expires_at"], now)
+    recovery = session.kind == "recovery"
+    slid = (
+        None if recovery else slid_expiry(session.created_at, session.expires_at, now)
+    )
     if slid is not None:
         await repo.slide(token_hash, slid)
     return AccountClaims(
-        sub=row["account_id"],
-        email=row["email"],
-        role=row["role"],
+        sub=session.account_id,
+        email=session.email,
+        role=session.role,
         recovery_session=recovery,
     )
 

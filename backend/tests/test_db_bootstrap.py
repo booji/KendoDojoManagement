@@ -192,7 +192,7 @@ async def test_fresh_database_holds_every_fik_affiliate(_bootstrap_db: str) -> N
     first = await catalogue()
     await prepare_database(_bootstrap_db, _app_url(_bootstrap_db))
 
-    assert {row[1] for row in first} == {r["source_key"] for r in load()}
+    assert {row[1] for row in first} == {a.source_key for a in load()}
     assert all(row[4] for row in first)
     assert await catalogue() == first
 

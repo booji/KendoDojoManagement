@@ -16,12 +16,19 @@ stays inactive until an Admin re-activates it, since the Admin owns
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Literal, Self
 from urllib.parse import urlparse
 
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,83 +37,100 @@ from app.federations.db_models import Federation
 SOURCE = "fik"
 CATALOGUE_PATH = Path(__file__).with_name("fik_affiliates.json")
 
-FIELDS = (
-    "source_key",
-    "name",
-    "iso_code",
-    "continental_grouping",
-    "website",
-    "type",
-)
-TYPES = frozenset({"National", "Special Status", "Regional Body", "Global Body"})
-GROUPINGS = frozenset({"Africa", "Asia", "Europe", "Oceania", "Pan-Am", "Global"})
 _ISO = re.compile(r"^[A-Z]{2}(-[A-Z0-9]{1,3})?$")
 _SLUG = re.compile(r"^[a-z]{2,20}$")
 
 
-def validate(records: list[dict[str, Any]]) -> None:
-    """Raise ValueError unless `records` is a well-formed affiliate list."""
-    if not records:
+class FikAffiliate(BaseModel):
+    """One entry of the list. The fields are the ones the sync owns, plus the
+    key it finds the row by; their order is the order in the JSON file."""
+
+    # An unknown field is refused, not dropped: the FIK page also names
+    # officials, and their personal data must not ship in the file.
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    source_key: str
+    name: str = Field(max_length=255)
+    iso_code: str | None
+    continental_grouping: Literal[
+        "Africa", "Asia", "Europe", "Oceania", "Pan-Am", "Global"
+    ]
+    website: str | None = Field(max_length=512)
+    type: Literal["National", "Special Status", "Regional Body", "Global Body"]
+
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("name is blank")
+        return v
+
+    @field_validator("website")
+    @classmethod
+    def _website_is_https(cls, v: str | None) -> str | None:
+        if v is not None:
+            parsed = urlparse(v)
+            if parsed.scheme != "https" or not parsed.netloc:
+                raise ValueError("website is not an https URL")
+        return v
+
+    @model_validator(mode="after")
+    def _key_fits_type(self) -> Self:
+        """A country's key is its ISO code; any other body has a slug."""
+        key, iso = self.source_key, self.iso_code
+        if self.type in ("National", "Special Status"):
+            if iso is None or not _ISO.match(iso) or key != iso:
+                raise ValueError(f"{self.name!r} has key {key!r}, ISO code {iso!r}")
+        elif iso is not None or not _SLUG.match(key):
+            raise ValueError(f"{self.name!r} has key {key!r}, ISO code {iso!r}")
+        return self
+
+
+_AFFILIATES = TypeAdapter(list[FikAffiliate])
+
+
+def validate(affiliates: list[FikAffiliate]) -> None:
+    """Raise ValueError if the list is empty or lists an affiliate twice. What
+    one entry may hold is checked by `FikAffiliate`."""
+    if not affiliates:
         raise ValueError("FIK affiliate list is empty")
     seen_keys: set[str] = set()
     seen_names: set[str] = set()
-    for record in records:
-        if set(record) != set(FIELDS):
-            raise ValueError(f"FIK affiliate has fields {sorted(record)}: {record}")
-        key, name, iso = record["source_key"], record["name"], record["iso_code"]
-        if not isinstance(name, str) or not name.strip() or len(name) > 255:
-            raise ValueError(f"FIK affiliate {key!r} has a bad name: {name!r}")
-        if record["type"] not in TYPES:
-            raise ValueError(f"FIK affiliate {name!r} has type {record['type']!r}")
-        if record["continental_grouping"] not in GROUPINGS:
-            raise ValueError(
-                f"FIK affiliate {name!r} has grouping "
-                f"{record['continental_grouping']!r}"
-            )
-        national = record["type"] in ("National", "Special Status")
-        if national:
-            if not isinstance(iso, str) or not _ISO.match(iso) or key != iso:
-                raise ValueError(f"FIK affiliate {name!r} has ISO code {iso!r}")
-        elif iso is not None or not isinstance(key, str) or not _SLUG.match(key):
-            raise ValueError(f"FIK affiliate {name!r} has key {key!r}, ISO {iso!r}")
-        website = record["website"]
-        if website is not None:
-            parsed = urlparse(website)
-            if parsed.scheme != "https" or not parsed.netloc or len(website) > 512:
-                raise ValueError(f"FIK affiliate {name!r} has website {website!r}")
+    for affiliate in affiliates:
+        key, name = affiliate.source_key, affiliate.name
         if key in seen_keys or name in seen_names:
             raise ValueError(f"FIK affiliate {name!r} ({key}) is listed twice")
         seen_keys.add(key)
         seen_names.add(name)
 
 
-def load(path: Path = CATALOGUE_PATH) -> list[dict[str, Any]]:
+def load(path: Path = CATALOGUE_PATH) -> list[FikAffiliate]:
     """The bundled affiliate list, validated."""
-    records = json.loads(path.read_text(encoding="utf-8"))
-    validate(records)
-    return records
+    affiliates = _AFFILIATES.validate_json(path.read_text(encoding="utf-8"))
+    validate(affiliates)
+    return affiliates
 
 
-async def sync(session: AsyncSession, records: list[dict[str, Any]]) -> None:
-    """Bring the catalogue's FIK rows in line with `records`. Idempotent;
+async def sync(session: AsyncSession, affiliates: list[FikAffiliate]) -> None:
+    """Bring the catalogue's FIK rows in line with `affiliates`. Idempotent;
     flushes but does not commit.
 
     Raises RuntimeError, before writing anything, if an affiliate's name is
     already taken by a row the sync does not own: it never guesses whether
     that row is the same federation.
     """
-    validate(records)
+    validate(affiliates)
     rows = (await session.execute(select(Federation))).scalars().all()
     owned = {r.source_key: r for r in rows if r.source == SOURCE}
     others = {r.name: r for r in rows if r.source != SOURCE}
-    for record in records:
-        if record["name"] in others:
+    for affiliate in affiliates:
+        if affiliate.name in others:
             raise RuntimeError(
-                f"Federation {record['name']!r} (id {others[record['name']].id}) "
+                f"Federation {affiliate.name!r} (id {others[affiliate.name].id}) "
                 "was not added by the FIK sync but has the name of a FIK "
                 "affiliate. Rename or remove it, then re-run kendo-migrate."
             )
-    wanted = {r["source_key"] for r in records}
+    wanted = {a.source_key for a in affiliates}
     for key, row in owned.items():
         if key not in wanted:
             row.is_active = False
@@ -114,16 +138,16 @@ async def sync(session: AsyncSession, records: list[dict[str, Any]]) -> None:
     # swap names without tripping uq_federations_name mid-update.
     renamed = [
         row
-        for record in records
-        if (row := owned.get(record["source_key"])) and row.name != record["name"]
+        for affiliate in affiliates
+        if (row := owned.get(affiliate.source_key)) and row.name != affiliate.name
     ]
     for row in renamed:
         row.name = f"fik-sync-{row.id}"
     if renamed:
         await session.flush()
-    for record in records:
-        fields = {f: record[f] for f in FIELDS}
-        row = owned.get(record["source_key"])
+    for affiliate in affiliates:
+        fields = affiliate.model_dump()
+        row = owned.get(affiliate.source_key)
         if row is None:
             session.add(Federation(source=SOURCE, **fields))
         else:

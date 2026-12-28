@@ -1,5 +1,5 @@
 """In-memory fakes for the session, attendance, member, Account, passkey, Auth
-Session, grade and report repository interfaces.
+Session, Invite, recovery code, grade and report repository interfaces.
 
 These are *fakes*, not stubs: a working implementation of the whole interface,
 not canned answers for the two methods one test happens to call. That
@@ -35,6 +35,7 @@ there is exactly one definition of a session's displayed time.
 
 from __future__ import annotations
 
+import builtins
 import uuid
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -52,6 +53,12 @@ from app.attendance.repository import (
     NamedAttendanceRecord,
 )
 from app.auth.account_repository import AccountRecord
+from app.auth.auth_session_repository import AuthSessionRecord, NewAuthSession
+from app.auth.invite_repository import InviteRecord
+from app.auth.passkey_repository import PasskeyRecord
+from app.auth.recovery_repository import RecoveryCodeRecord
+from app.auth.schemas import AuthSessionKind
+from app.federations.repository import FederationRecord
 from app.grades.repository import (
     AbstractGradeRepository,
     PendingPromotionRecord,
@@ -708,7 +715,7 @@ class InMemoryAuthSessionRepository:
     """
 
     def __init__(self) -> None:
-        self._store: dict[str, dict[str, Any]] = {}
+        self._store: dict[str, NewAuthSession] = {}
         self._accounts: dict[str, Any] = {}
         self._barred: set[str] = set()
 
@@ -726,7 +733,7 @@ class InMemoryAuthSessionRepository:
         claims: Any,
         *,
         passkey_id: str | None = None,
-        kind: str = "sign_in",
+        kind: AuthSessionKind = "sign_in",
         now: datetime | None = None,
     ) -> str:
         """Start an Auth Session for ``claims`` and return its cookie value."""
@@ -736,42 +743,160 @@ class InMemoryAuthSessionRepository:
         value, row = new_auth_session(
             claims.sub, passkey_id, now or datetime.now(UTC), kind=kind
         )
-        self._store[row["token_hash"]] = row
+        self._store[row.token_hash] = row
         return value
 
     # -- interface ----------------------------------------------------------
 
-    async def add(self, row: dict[str, Any]) -> None:
-        self._store[row["token_hash"]] = dict(row)
+    async def add(self, row: NewAuthSession) -> None:
+        self._store[row.token_hash] = row
 
-    async def find(self, token_hash: str) -> dict[str, Any] | None:
+    async def find(self, token_hash: str) -> AuthSessionRecord | None:
         row = self._store.get(token_hash)
-        account = self._accounts.get(row["account_id"]) if row else None
-        if account is None:
+        account = self._accounts.get(row.account_id) if row else None
+        if row is None or account is None:
             return None
-        return {
-            **row,
-            "role": account.role,
-            "may_sign_in": account.sub not in self._barred,
-            "email": account.email,
-        }
+        return AuthSessionRecord(
+            account_id=row.account_id,
+            kind=row.kind,
+            created_at=row.created_at,
+            expires_at=row.expires_at,
+            role=account.role,
+            may_sign_in=account.sub not in self._barred,
+            email=account.email,
+        )
 
     async def slide(self, token_hash: str, expires_at: datetime) -> None:
         if token_hash in self._store:
-            self._store[token_hash]["expires_at"] = expires_at
+            self._store[token_hash] = self._store[token_hash].model_copy(
+                update={"expires_at": expires_at}
+            )
 
     async def delete(self, token_hash: str) -> bool:
         return self._store.pop(token_hash, None) is not None
 
     async def delete_for_account(self, account_id: str) -> None:
         self._store = {
-            h: row for h, row in self._store.items() if row["account_id"] != account_id
+            h: row for h, row in self._store.items() if row.account_id != account_id
         }
 
     async def delete_expired(self, now: datetime) -> None:
-        self._store = {
-            h: row for h, row in self._store.items() if row["expires_at"] > now
-        }
+        self._store = {h: row for h, row in self._store.items() if row.expires_at > now}
+
+
+class InMemoryInviteRepository:
+    """In-memory implementation of ``AbstractInviteRepository``."""
+
+    _DEFAULTS: dict[str, Any] = {
+        "id": None,
+        "email": None,
+        "first_name": None,
+        "surname": None,
+        "token_hash": None,
+        "expires_at": None,
+        "issued_by": None,
+        "redeemed_at": None,
+        "revoked_at": None,
+        "created_at": None,
+    }
+
+    def __init__(self) -> None:
+        self._store: dict[str, InviteRecord] = {}
+
+    async def add(self, data: dict[str, Any]) -> InviteRecord:
+        row = _row(self._DEFAULTS, data)
+        row["id"] = row["id"] or str(uuid.uuid4())
+        row["created_at"] = row["created_at"] or datetime.now(UTC)
+        self._store[row["id"]] = InviteRecord(**row)
+        return self._store[row["id"]]
+
+    async def get(self, invite_id: str) -> InviteRecord | None:
+        return self._store.get(invite_id)
+
+    async def get_by_token_hash(self, token_hash: str) -> InviteRecord | None:
+        return next(
+            (i for i in self._store.values() if i.token_hash == token_hash), None
+        )
+
+    async def list(self) -> builtins.list[InviteRecord]:
+        return list(self._store.values())
+
+    def _stamp(self, invite: InviteRecord, column: str) -> InviteRecord:
+        stamped = invite.model_copy(update={column: datetime.now(UTC)})
+        self._store[invite.id] = stamped
+        return stamped
+
+    async def mark_revoked(self, invite_id: str) -> InviteRecord | None:
+        invite = self._store.get(invite_id)
+        if invite is None or invite.redeemed_at is not None:
+            return None
+        return self._stamp(invite, "revoked_at")
+
+    async def mark_redeemed(self, invite_id: str) -> InviteRecord | None:
+        invite = self._store.get(invite_id)
+        if invite is None or invite.redeemed_at or invite.revoked_at:
+            return None
+        return self._stamp(invite, "redeemed_at")
+
+
+class InMemoryRecoveryRepository:
+    """In-memory implementation of ``AbstractRecoveryRepository``."""
+
+    _DEFAULTS: dict[str, Any] = {
+        "id": None,
+        "user_id": None,
+        "code_hash": "bcrypt-hash",
+        "set_id": None,
+        "used_at": None,
+        "created_at": None,
+    }
+
+    def __init__(self) -> None:
+        self._store: dict[str, RecoveryCodeRecord] = {}
+
+    def seed(self, **overrides: Any) -> RecoveryCodeRecord:
+        return self._insert(overrides)
+
+    def _insert(self, data: dict[str, Any]) -> RecoveryCodeRecord:
+        row = _row(self._DEFAULTS, data)
+        row["id"] = row["id"] or str(uuid.uuid4())
+        row["set_id"] = row["set_id"] or str(uuid.uuid4())
+        row["created_at"] = row["created_at"] or datetime.now(UTC)
+        self._store[row["id"]] = RecoveryCodeRecord(**row)
+        return self._store[row["id"]]
+
+    async def create_codes(
+        self, user_id: str, hashed_codes: list[str], set_id: str
+    ) -> list[RecoveryCodeRecord]:
+        return [
+            self._insert({"user_id": user_id, "code_hash": h, "set_id": set_id})
+            for h in hashed_codes
+        ]
+
+    async def has_active_set(self, user_id: str) -> bool:
+        return await self.count_unused(user_id) > 0
+
+    async def invalidate_all(self, user_id: str) -> None:
+        for code in await self.get_unused_codes_with_hash(user_id):
+            await self.mark_used(code.id)
+
+    async def count_unused(self, user_id: str) -> int:
+        return len(await self.get_unused_codes_with_hash(user_id))
+
+    async def get_all_for_user(self, user_id: str) -> list[RecoveryCodeRecord]:
+        return [c for c in self._store.values() if c.user_id == user_id]
+
+    async def get_unused_codes_with_hash(
+        self, user_id: str
+    ) -> list[RecoveryCodeRecord]:
+        return [c for c in await self.get_all_for_user(user_id) if c.used_at is None]
+
+    async def mark_used(self, code_id: str) -> bool:
+        code = self._store.get(code_id)
+        if code is None or code.used_at is not None:
+            return False
+        self._store[code_id] = code.model_copy(update={"used_at": datetime.now(UTC)})
+        return True
 
 
 class InMemoryAccountRepository:
@@ -870,57 +995,59 @@ class InMemoryPasskeyRepository:
     }
 
     def __init__(self) -> None:
-        self._store: dict[str, dict[str, Any]] = {}
+        self._store: dict[str, PasskeyRecord] = {}
 
-    def seed(self, **overrides: Any) -> dict[str, Any]:
+    def seed(self, **overrides: Any) -> PasskeyRecord:
         return self._insert(overrides)
 
-    def _insert(self, data: dict[str, Any]) -> dict[str, Any]:
+    def _insert(self, data: dict[str, Any]) -> PasskeyRecord:
         row = _row(self._DEFAULTS, data)
         row["id"] = row["id"] or str(uuid.uuid4())
         row["created_at"] = row["created_at"] or datetime.now(UTC)
-        self._store[row["id"]] = row
-        return dict(row)
+        record = PasskeyRecord(**row)
+        self._store[record.id] = record
+        return record
 
-    def _owned(self, passkey_id: str, user_id: str) -> dict[str, Any] | None:
-        row = self._store.get(passkey_id)
-        return row if row and row["user_id"] == user_id else None
+    def _owned(self, passkey_id: str, user_id: str) -> PasskeyRecord | None:
+        record = self._store.get(passkey_id)
+        return record if record and record.user_id == user_id else None
 
-    async def list_for_user(self, user_id: str) -> list[dict[str, Any]]:
-        return [dict(r) for r in self._store.values() if r["user_id"] == user_id]
+    async def list_for_user(self, user_id: str) -> list[PasskeyRecord]:
+        return [r for r in self._store.values() if r.user_id == user_id]
 
-    async def get(self, passkey_id: str) -> dict[str, Any] | None:
-        row = self._store.get(passkey_id)
-        return dict(row) if row else None
+    async def get(self, passkey_id: str) -> PasskeyRecord | None:
+        return self._store.get(passkey_id)
 
     async def find_credential(
         self, user_id: str, credential_id: bytes
-    ) -> dict[str, Any] | None:
+    ) -> PasskeyRecord | None:
         return next(
             (
-                dict(r)
+                r
                 for r in self._store.values()
-                if r["user_id"] == user_id and r["credential_id"] == credential_id
+                if r.user_id == user_id and r.credential_id == credential_id
             ),
             None,
         )
 
-    async def add(self, data: dict[str, Any]) -> dict[str, Any]:
+    async def add(self, data: dict[str, Any]) -> PasskeyRecord:
         return self._insert(data)
 
     async def record_use(
         self, passkey_id: str, sign_count: int, used_at: datetime
     ) -> None:
-        self._store[passkey_id].update(sign_count=sign_count, last_used_at=used_at)
+        self._store[passkey_id] = self._store[passkey_id].model_copy(
+            update={"sign_count": sign_count, "last_used_at": used_at}
+        )
 
     async def update_label(
         self, passkey_id: str, user_id: str, label: str
-    ) -> dict[str, Any] | None:
-        row = self._owned(passkey_id, user_id)
-        if row is None:
+    ) -> PasskeyRecord | None:
+        record = self._owned(passkey_id, user_id)
+        if record is None:
             return None
-        row["label"] = label
-        return dict(row)
+        self._store[passkey_id] = record.model_copy(update={"label": label})
+        return self._store[passkey_id]
 
     async def delete(self, passkey_id: str, user_id: str) -> bool:
         if self._owned(passkey_id, user_id) is None:
@@ -1041,6 +1168,83 @@ class InMemoryGradeRepository(AbstractGradeRepository):
             for r in self._by_date()
             if r.status == "pending"
         ]
+
+
+# ---------------------------------------------------------------------------
+# Federations
+# ---------------------------------------------------------------------------
+
+
+class InMemoryFederationRepository:
+    """Seeded with the fields each Federation starts from."""
+
+    def __init__(self, seed: list[dict[str, Any]] | None = None) -> None:
+        self._store: dict[str, FederationRecord] = {}
+        for data in seed or []:
+            self._insert(data)
+
+    def _insert(self, data: dict[str, Any]) -> FederationRecord:
+        unknown = set(data) - set(FederationRecord.model_fields)
+        if unknown:
+            raise TypeError(f"{sorted(unknown)} is not a column of federations")
+        # The table's own defaults.
+        fields = {
+            "id": str(uuid.uuid4()),
+            "abbreviation": None,
+            "iso_code": None,
+            "website": None,
+            "continental_grouping": None,
+            "type": None,
+            "is_pinned": False,
+            "is_active": True,
+            **data,
+        }
+        record = FederationRecord(**fields)
+        self._store[record.id] = record
+        return record
+
+    async def get(self, federation_id: str) -> FederationRecord | None:
+        return self._store.get(federation_id)
+
+    async def add(self, data: dict[str, Any]) -> FederationRecord:
+        return self._insert(data)
+
+    async def update(
+        self, federation_id: str, data: dict[str, Any]
+    ) -> FederationRecord | None:
+        record = self._store.get(federation_id)
+        if record is None:
+            return None
+        return self._insert({**record.model_dump(), **data})
+
+    async def deactivate(self, federation_id: str) -> FederationRecord | None:
+        return await self.update(federation_id, {"is_active": False})
+
+    async def list(
+        self,
+        type: str | None = None,
+        continental_grouping: str | None = None,
+        search: str | None = None,
+        include_inactive: bool = False,
+    ) -> builtins.list[FederationRecord]:
+        term = (search or "").lower()
+        return sorted(
+            (
+                r
+                for r in self._store.values()
+                if (include_inactive or r.is_active)
+                and (type is None or r.type == type)
+                and (
+                    continental_grouping is None
+                    or r.continental_grouping == continental_grouping
+                )
+                and (
+                    r.name.lower().startswith(term)
+                    or (r.abbreviation or "").lower().startswith(term)
+                )
+            ),
+            key=lambda r: (not r.is_pinned, r.name),
+        )
 
 
 # ---------------------------------------------------------------------------

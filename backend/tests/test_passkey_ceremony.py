@@ -95,8 +95,8 @@ async def test_a_registration_is_checked_against_the_challenge_it_was_issued(
 
     assert verifier.challenges == [options["publicKey"]["challenge"]]
     [stored] = await passkeys.list_for_user(account.id)
-    assert stored["id"] == enrolled.passkey_id
-    assert stored["credential_id"] == b"credential-id"
+    assert stored.id == enrolled.passkey_id
+    assert stored.credential_id == b"credential-id"
     assert enrolled.is_first
 
 
@@ -170,11 +170,11 @@ async def test_a_sign_in_is_checked_against_its_challenge_and_recorded(
 
     used = await ceremony.complete_sign_in(accounts.get(account.id), _CREDENTIAL)
 
-    assert used == passkey["id"]
+    assert used == passkey.id
     assert verifier.challenges == [options["publicKey"]["challenge"]]
-    stored = await passkeys.get(passkey["id"])
-    assert stored["sign_count"] == 5
-    assert stored["last_used_at"] is not None
+    stored = await passkeys.get(passkey.id)
+    assert stored.sign_count == 5
+    assert stored.last_used_at is not None
 
 
 @pytest.mark.parametrize("state", ["missing", "expired", "replayed"])
@@ -189,7 +189,7 @@ async def test_a_sign_in_without_a_live_challenge_is_refused(
         await ceremony.complete_sign_in(account, _CREDENTIAL)
 
     assert verifier.challenges == [], "refused before verifying"
-    assert await passkeys.get(passkey["id"]) == passkey
+    assert await passkeys.get(passkey.id) == passkey
 
 
 async def test_a_sign_in_that_does_not_verify_is_refused_and_not_recorded(
@@ -203,7 +203,7 @@ async def test_a_sign_in_that_does_not_verify_is_refused_and_not_recorded(
     with pytest.raises(CeremonyFailed):
         await ceremony.complete_sign_in(accounts.get(account.id), _CREDENTIAL)
 
-    assert await passkeys.get(passkey["id"]) == passkey
+    assert await passkeys.get(passkey.id) == passkey
 
 
 async def test_another_accounts_passkey_does_not_sign_in(

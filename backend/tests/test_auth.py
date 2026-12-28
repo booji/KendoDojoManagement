@@ -126,6 +126,7 @@ async def test_logout_succeeds_without_existing_session() -> None:
     ) as c:
         response = await c.post("/auth/logout")
     assert response.status_code == 200
+    assert response.json() == {"detail": "logged out"}
 
 
 async def test_logout_cookie_attributes_match_the_login_cookie() -> None:
@@ -186,6 +187,7 @@ async def test_sign_out_everywhere_ends_every_device_of_the_account() -> None:
         c.cookies.set("access_token", this_device)
         response = await c.post("/auth/sign-out-everywhere")
         assert response.status_code == 200
+        assert response.json() == {"detail": "signed out everywhere"}
         assert "access_token=" in response.headers.get("set-cookie", "")
 
         assert await _me(c, this_device) == 401

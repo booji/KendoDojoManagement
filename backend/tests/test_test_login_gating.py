@@ -9,7 +9,7 @@ pin two stronger properties:
   1. The route is not registered at all unless ALLOW_TEST_AUTH is true.
   2. `role` is constrained to the known roles, not an arbitrary string.
 
-Pure/stub tests — no DB.
+Pure/stub tests, except the response body, which needs an Account.
 """
 
 from __future__ import annotations
@@ -20,7 +20,9 @@ import sys
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.auth.dependencies import get_auth_session_repo
 from app.main import app
+from tests.account_support import seed_account
 
 
 def _load_auth_router(monkeypatch: pytest.MonkeyPatch, allow: str | None):
@@ -80,3 +82,20 @@ class TestRoleIsValidated:
             )
 
         assert response.status_code == 422
+
+
+async def test_response_names_the_account(db_client) -> None:
+    app.dependency_overrides.pop(get_auth_session_repo, None)
+    account_id = await seed_account(db_client, "tester@dojo.test")
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test/api"
+        ) as c:
+            response = await c.post(
+                "/auth/login/test", json={"email": "tester@dojo.test"}
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.json() == {"detail": "logged in", "sub": account_id}
