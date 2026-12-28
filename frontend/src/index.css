@@ -30,6 +30,10 @@
     --color-category-3: var(--category-3);
     --color-category-2: var(--category-2);
     --color-category-1: var(--category-1);
+    --color-info-on-tint: var(--info-on-tint);
+    --color-warning-on-tint: var(--warning-on-tint);
+    --color-success-on-tint: var(--success-on-tint);
+    --color-destructive-on-tint: var(--destructive-on-tint);
     --color-info-foreground: var(--info-foreground);
     --color-info: var(--info);
     --color-warning-foreground: var(--warning-foreground);
@@ -104,6 +108,14 @@
     --info: oklch(0.55 0.18 250);
     --info-foreground: oklch(0.985 0.02 250);
 
+    /* Text on a tint of the same status, such as text-success-on-tint on
+       bg-success/10: the status colour itself is too light there for AA
+       (#682). tintContrast.test.ts holds these to 4.5:1. */
+    --destructive-on-tint: oklch(0.44 0.18 27);
+    --success-on-tint: oklch(0.45 0.12 145);
+    --warning-on-tint: oklch(0.48 0.11 70);
+    --info-on-tint: oklch(0.45 0.15 250);
+
     /* Categorical palette — 8 distinct hues at matched lightness/chroma so
        adjacent categories stay distinguishable; chart-1..5 alias the first
        five slots for existing chart consumers. */
@@ -160,6 +172,12 @@
     --warning-foreground: oklch(0.145 0.03 80);
     --info: oklch(0.7 0.15 250);
     --info-foreground: oklch(0.145 0.03 250);
+
+    /* Lighter than the status colours here, for the same reason (#682). */
+    --destructive-on-tint: oklch(0.82 0.1 22);
+    --success-on-tint: oklch(0.8 0.16 145);
+    --warning-on-tint: oklch(0.85 0.15 80);
+    --info-on-tint: oklch(0.82 0.1 250);
 
     --category-1: oklch(0.72 0.16 20);
     --category-2: oklch(0.72 0.16 65);
