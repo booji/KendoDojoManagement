@@ -230,7 +230,7 @@ async def test_session_responses_do_not_carry_the_end_time(
     app.dependency_overrides[REQUIRE_MEMBER] = lambda: caller
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
     inst = await _seed_instance(instance_repo)
-    assert "end_time" in inst
+    assert inst.end_time == "20:30"
     path = f"/sessions/{inst.id}"
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"

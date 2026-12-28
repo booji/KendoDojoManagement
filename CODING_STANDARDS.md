@@ -106,8 +106,7 @@ reference:
   out" and "null" distinct.
 
 `backend/tests/test_repository_conventions.py` enforces the return types.
-Repositories not converted yet are listed in its `UNCONVERTED`, which may only
-shrink.
+Its `UNCONVERTED` list is empty and stays that way.
 
 ### Unit of Work
 A request's transaction is the `AbstractUnitOfWork` from `app.dependencies.get_uow`.

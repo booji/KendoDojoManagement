@@ -567,7 +567,7 @@ async def test_member_cannot_reinstate_session(instance_repo) -> None:
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.post(
-            f"/sessions/{record['id']}/reinstate",
+            f"/sessions/{record.id}/reinstate",
             cookies={"access_token": token},
         )
     assert response.status_code == 403

@@ -15,29 +15,9 @@ import pytest
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
-# Repositories not yet converted, as `module:class`. The list may only shrink:
-# converting one means deleting its lines, and a line left behind fails
-# `test_unconverted_list_has_no_stale_entries`.
-#
-# Leave the `# app/` headings in place when deleting. They keep the entries
-# of two modules from being adjacent, so that branches converting different
-# modules merge without a conflict. The last conversion deletes them all.
-UNCONVERTED: frozenset[str] = frozenset(
-    {
-        # app/attendance
-        # app/auth: Auth Sessions
-        # app/auth: Invites
-        # app/auth: passkeys
-        # app/auth: recovery codes
-        # app/auth: admin recovery tokens
-        # app/federations
-        # app/grades
-        # app/members
-        # app/sessions: Session Types
-        # app/sessions: Session Templates
-        # app/sessions: Sessions
-    }
-)
+# Repositories not yet converted, as `module:class`. All are since
+# #688: do not add to this.
+UNCONVERTED: frozenset[str] = frozenset()
 
 
 def _is_untyped_dict(annotation: ast.expr | None) -> bool:

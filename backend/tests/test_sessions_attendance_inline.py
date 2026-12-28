@@ -190,7 +190,7 @@ async def test_list_sessions_includes_is_checked_in_for_member(
     ) as c:
         response = await c.get("/sessions", cookies={"access_token": token})
         detail = await c.get(
-            f"/sessions/{checked_in_session['id']}", cookies={"access_token": token}
+            f"/sessions/{checked_in_session.id}", cookies={"access_token": token}
         )
 
     assert response.status_code == 200

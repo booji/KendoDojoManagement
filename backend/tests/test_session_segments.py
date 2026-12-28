@@ -331,7 +331,7 @@ async def test_unknown_type_is_422_on_every_segment_write(
                 json={**template_body, "end_date": "2026-08-06", "segments": bad},
             ),
             await c.patch(f"/sessions/templates/{template.id}", json={"segments": bad}),
-            await c.put(f"/sessions/{instance['id']}", json={"segments": bad}),
+            await c.put(f"/sessions/{instance.id}", json={"segments": bad}),
         ]
 
     for response in responses:

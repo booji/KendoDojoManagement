@@ -275,11 +275,11 @@ async def test_update_template_delta_add_remove_preserve(
             r for r in mondays if r.date == (start + timedelta(weeks=3)).isoformat()
         )
 
-        cancel_resp = await c.post(f"/sessions/{cancelled_target['id']}/cancel")
+        cancel_resp = await c.post(f"/sessions/{cancelled_target.id}/cancel")
         assert cancel_resp.status_code == 200, cancel_resp.text
 
         edit_resp = await c.put(
-            f"/sessions/{edited_target['id']}",
+            f"/sessions/{edited_target.id}",
             json={"title": "Individually Edited Keiko"},
         )
         assert edit_resp.status_code == 200, edit_resp.text
