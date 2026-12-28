@@ -81,21 +81,21 @@ async def test_a_live_auth_session_resolves_to_its_account() -> None:
 async def test_a_request_in_the_first_half_writes_nothing() -> None:
     repo = InMemoryAuthSessionRepository()
     token = repo.sign_in(_MEMBER)
-    before = (await repo.find(hash_token(token)))["expires_at"]
+    before = (await repo.find(hash_token(token))).expires_at
 
     await resolve_auth_session(repo, token)
 
-    assert (await repo.find(hash_token(token)))["expires_at"] == before
+    assert (await repo.find(hash_token(token))).expires_at == before
 
 
 async def test_a_request_past_halfway_slides_the_expiry() -> None:
     repo = InMemoryAuthSessionRepository()
     token = repo.sign_in(_MEMBER, now=datetime.now(UTC) - _minutes(40))
-    before = (await repo.find(hash_token(token)))["expires_at"]
+    before = (await repo.find(hash_token(token))).expires_at
 
     await resolve_auth_session(repo, token)
 
-    assert (await repo.find(hash_token(token)))["expires_at"] > before
+    assert (await repo.find(hash_token(token))).expires_at > before
 
 
 async def test_a_recovery_auth_session_lasts_15_minutes() -> None:
@@ -111,11 +111,11 @@ async def test_a_recovery_auth_session_never_slides() -> None:
     """Past half its life, but a recovery token is short-lived on purpose."""
     repo = InMemoryAuthSessionRepository()
     token = repo.sign_in(_MEMBER, kind="recovery", now=datetime.now(UTC) - _minutes(10))
-    before = (await repo.find(hash_token(token)))["expires_at"]
+    before = (await repo.find(hash_token(token))).expires_at
 
     await resolve_auth_session(repo, token)
 
-    assert (await repo.find(hash_token(token)))["expires_at"] == before
+    assert (await repo.find(hash_token(token))).expires_at == before
 
 
 async def test_a_recovery_token_leaves_other_auth_sessions_alone() -> None:

@@ -28,7 +28,6 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.auth.dependencies import (
-    get_admin_token_repo,
     get_passkey_repo,
     get_recovery_repo,
 )
@@ -68,30 +67,6 @@ class StubRecoveryRepo:
 
     async def mark_used(self, code_id: str) -> bool:
         return True
-
-
-class StubAdminTokenRepo:
-    async def get_live_admin_tokens_for_account(self, user_id: str) -> list:
-        return []
-
-    async def mark_admin_token_used(self, token_id: str) -> bool:
-        return True
-
-    async def create_admin_token(
-        self,
-        user_id: str,
-        created_by_id: str,
-        token_hash: str,
-        expires_at: Any,
-    ) -> dict[str, Any]:
-        return {
-            "id": str(uuid.uuid4()),
-            "user_id": user_id,
-            "created_by_id": created_by_id,
-            "token_hash": token_hash,
-            "expires_at": expires_at,
-            "used_at": None,
-        }
 
 
 class StubAttemptRepo:
@@ -698,13 +673,10 @@ async def test_admin_token_generation_emits_log(
     await seed_account(db_client, "target@dojo.test", user_id=target_user_id)
     await db_client.flush()
 
-    admin_claims = AccountClaims(
-        sub="admin-uuid", email="admin@dojo.test", role="admin"
-    )
-    admin_token_repo = StubAdminTokenRepo()
+    admin_id = await seed_account(db_client, "admin@dojo.test", role="admin")
+    admin_claims = AccountClaims(sub=admin_id, email="admin@dojo.test", role="admin")
 
     app.dependency_overrides[REQUIRE_ADMIN] = lambda: admin_claims
-    app.dependency_overrides[get_admin_token_repo] = lambda: admin_token_repo
 
     with caplog.at_level(logging.INFO, logger="security_events"):
         async with AsyncClient(

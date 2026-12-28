@@ -1,5 +1,5 @@
 import uuid
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from fastapi import (
     APIRouter,
@@ -67,6 +67,8 @@ from app.auth.rate_limiter import (
 from app.auth.recovery_repository import (
     AbstractAdminTokenRepository,
     AbstractRecoveryRepository,
+    AdminTokenRecord,
+    RecoveryCodeRecord,
 )
 from app.auth.recovery_service import (
     MAX_SECRET_BYTES,
@@ -80,12 +82,14 @@ from app.auth.recovery_service import (
 )
 from app.auth.schemas import (
     AccountClaims,
+    AdminTokenRead,
     DetailRead,
     InviteCreateRequest,
     InviteListItem,
     InviteMintResponse,
     InviteRedeemBeginRequest,
     InviteRedeemCompleteRequest,
+    InviteStatusRead,
     LenientEmail,
     PasskeyAddCompleteRequest,
     PasskeyBeginRequest,
@@ -93,6 +97,9 @@ from app.auth.schemas import (
     PasskeyRead,
     PasskeyRegisterCompleteRequest,
     PasskeyRegisterCompleteResponse,
+    RecoveryCodesRead,
+    RecoveryCodesStatusRead,
+    RecoveryRedeemRead,
     SecurityStatusRead,
 )
 from app.auth.session_cookie import (
@@ -368,7 +375,7 @@ async def generate_codes(
     claims: Annotated[AccountClaims, Depends(REQUIRE_MEMBER)],
     recovery_repo: Annotated[AbstractRecoveryRepository, Depends(get_recovery_repo)],
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
-) -> dict[str, Any]:
+) -> RecoveryCodesRead:
     if await recovery_repo.has_active_set(claims.sub):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -379,7 +386,7 @@ async def generate_codes(
     set_id = str(uuid.uuid4())
     await recovery_repo.create_codes(claims.sub, hashes, set_id)
     await uow.commit()
-    return {"codes": codes}
+    return RecoveryCodesRead(codes=codes)
 
 
 @router.post("/recovery/codes/regenerate", status_code=200)
@@ -387,24 +394,24 @@ async def regenerate_codes(
     claims: Annotated[AccountClaims, Depends(REQUIRE_MEMBER)],
     recovery_repo: Annotated[AbstractRecoveryRepository, Depends(get_recovery_repo)],
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
-) -> dict[str, Any]:
+) -> RecoveryCodesRead:
     await recovery_repo.invalidate_all(claims.sub)
     codes = generate_recovery_codes()
     hashes = await hash_codes(codes)
     set_id = str(uuid.uuid4())
     await recovery_repo.create_codes(claims.sub, hashes, set_id)
     await uow.commit()
-    return {"codes": codes}
+    return RecoveryCodesRead(codes=codes)
 
 
 @router.get("/recovery/codes/status", status_code=200)
 async def recovery_codes_status(
     claims: Annotated[AccountClaims, Depends(REQUIRE_MEMBER)],
     recovery_repo: Annotated[AbstractRecoveryRepository, Depends(get_recovery_repo)],
-) -> dict[str, Any]:
+) -> RecoveryCodesStatusRead:
     unused_count = await recovery_repo.count_unused(claims.sub)
     has_set = await recovery_repo.has_active_set(claims.sub)
-    return {"unused_count": unused_count, "has_set": has_set}
+    return RecoveryCodesStatusRead(unused_count=unused_count, has_set=has_set)
 
 
 class _RedeemRequest(BaseModel):
@@ -433,7 +440,7 @@ async def redeem_recovery_code(
     auth_sessions: Annotated[
         AbstractAuthSessionRepository, Depends(get_auth_session_repo)
     ],
-) -> dict[str, str]:
+) -> RecoveryRedeemRead:
     ip = client_ip(request)
 
     user = await account_for_email(uow.session, payload.email)
@@ -445,8 +452,8 @@ async def redeem_recovery_code(
     # costs and answers as a bad code does, so none of them says the email
     # has an Account (#588).
     locked = user is not None and await attempt_repo.is_locked_out(user.id)
-    codes: list[dict[str, Any]] = []
-    admin_tokens: list[dict[str, Any]] = []
+    codes: list[RecoveryCodeRecord] = []
+    admin_tokens: list[AdminTokenRecord] = []
     if user is not None:
         admin_tokens = await admin_token_repo.get_live_admin_tokens_for_account(user.id)
     if user is not None and not locked:
@@ -456,15 +463,13 @@ async def redeem_recovery_code(
     if user is None or (locked and match is None):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
 
-    # No match: kind None falls through to the failure branch, never reading
-    # record. So does a match another request used up first: by now it is a used
-    # code, and answers as one.
-    kind, record = match or (None, {})
+    # No match falls through to the failure branch. So does a match another
+    # request used up first: by now it is a used code, and answers as one.
     redeemed = False
-    if kind == "code":
-        redeemed = await recovery_repo.mark_used(record["id"])
-    elif kind == "admin_token" and is_admin_token_valid(record):
-        redeemed = await admin_token_repo.mark_admin_token_used(record["id"])
+    if isinstance(match, RecoveryCodeRecord):
+        redeemed = await recovery_repo.mark_used(match.id)
+    elif match is not None and is_admin_token_valid(match):
+        redeemed = await admin_token_repo.mark_admin_token_used(match.id)
     if not redeemed:
         await attempt_repo.log_attempt(user.id, ip, success=False)
         await uow.commit()
@@ -475,7 +480,7 @@ async def redeem_recovery_code(
     token = await start_auth_session(auth_sessions, user.id, kind="recovery")
     await uow.commit()
     log_security_event("recovery_redeem", "success", user_id=user.id)
-    return {"access_token": token, "token_type": "bearer"}
+    return RecoveryRedeemRead(access_token=token, token_type="bearer")
 
 
 class _AdminTokenRequest(BaseModel):
@@ -492,7 +497,7 @@ async def generate_admin_token(
     admin_token_repo: Annotated[
         AbstractAdminTokenRepository, Depends(get_admin_token_repo)
     ],
-) -> dict[str, str]:
+) -> AdminTokenRead:
     # A Member who never registered has no Account, and nothing to recover;
     # redemption refuses an archived or suspended one (#484), so a token for
     # it would be a dud.
@@ -534,7 +539,7 @@ async def generate_admin_token(
         user_id=claims.sub,
         detail={"target_user_id": user.id},
     )
-    return {"token": plaintext}
+    return AdminTokenRead(token=plaintext)
 
 
 # ---------------------------------------------------------------------------
@@ -550,10 +555,10 @@ async def mint_invite_route(
     accounts: _Accounts,
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
 ) -> InviteMintResponse:
-    result = await mint_invite(payload, claims.sub, repo, accounts, uow)
+    minted = await mint_invite(payload, claims.sub, repo, accounts, uow)
     await uow.commit()
     log_security_event("invite_minted", "success", user_id=claims.sub)
-    return InviteMintResponse(**result)
+    return minted
 
 
 @router.get("/admin/invites", response_model=list[InviteListItem])
@@ -563,7 +568,18 @@ async def list_invites_route(
 ) -> list[InviteListItem]:
     records = await repo.list()
     return [
-        InviteListItem(**{**record, "status": invite_status(record)})
+        InviteListItem(
+            id=record.id,
+            email=record.email,
+            first_name=record.first_name,
+            surname=record.surname,
+            status=invite_status(record),
+            issued_by=record.issued_by,
+            expires_at=record.expires_at,
+            redeemed_at=record.redeemed_at,
+            revoked_at=record.revoked_at,
+            created_at=record.created_at,
+        )
         for record in records
     ]
 
@@ -574,7 +590,7 @@ async def revoke_invite_route(
     claims: Annotated[AccountClaims, Depends(REQUIRE_ADMIN)],
     repo: Annotated[AbstractInviteRepository, Depends(get_invite_repo)],
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
-) -> dict[str, Any]:
+) -> InviteStatusRead:
     existing = await repo.get(str(invite_id))
     if existing is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
@@ -582,7 +598,7 @@ async def revoke_invite_route(
     if updated is None:
         # Read again: it may have been redeemed since the read above.
         current = await repo.get(str(invite_id))
-        if current is not None and current["redeemed_at"] is not None:
+        if current is not None and current.redeemed_at is not None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Invite has already been redeemed",
@@ -590,7 +606,7 @@ async def revoke_invite_route(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
     await uow.commit()
     log_security_event("invite_revoked", "success", user_id=claims.sub)
-    return {"id": updated["id"], "status": invite_status(updated)}
+    return InviteStatusRead(id=updated.id, status=invite_status(updated))
 
 
 @router.post("/invites/redeem/begin")
