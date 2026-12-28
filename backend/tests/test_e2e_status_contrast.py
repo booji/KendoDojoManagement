@@ -79,6 +79,25 @@ def _create_member(admin_token: str, surname: str, status: str) -> str:
     return member["id"]
 
 
+def _create_session(admin_token: str, title: str) -> dict:
+    session_type = _post(admin_token, "/session-types", {"name": title})
+    return _post(
+        admin_token,
+        "/sessions",
+        {
+            "title": title,
+            "date": "2099-09-24",
+            "segments": [
+                {
+                    "start_time": "19:00",
+                    "duration_minutes": 60,
+                    "type_ids": [session_type["id"]],
+                }
+            ],
+        },
+    )
+
+
 def _add_federation_membership(admin_token: str, member_id: str, renewal: date) -> None:
     federation = _post(
         admin_token,
@@ -146,22 +165,7 @@ def test_status_badges_and_destructive_buttons_are_readable(
 def test_a_faded_row_keeps_its_badge_readable(page: Page, theme: str) -> None:
     admin_token = _open_as_admin(page, theme)
     name = f"Faded {uuid.uuid4().hex[:8]}"
-    session_type = _post(admin_token, "/session-types", {"name": name})
-    session = _post(
-        admin_token,
-        "/sessions",
-        {
-            "title": name,
-            "date": "2099-09-24",
-            "segments": [
-                {
-                    "start_time": "19:00",
-                    "duration_minutes": 60,
-                    "type_ids": [session_type["id"]],
-                }
-            ],
-        },
-    )
+    session = _create_session(admin_token, name)
     federation = _post(admin_token, "/federations", {"name": name})
     list_with(page, "/sessions", session["id"], cancelled=True)
     list_with(page, "/federations", federation["id"], is_active=False)
@@ -201,3 +205,26 @@ def test_remove_segment_is_readable(page: Page, theme: str) -> None:
     dialog.get_by_role("button", name="Add segment").click()
     remove = dialog.get_by_role("button", name="Remove segment").first
     _assert_readable_on_hover(remove, "remove segment button")
+
+
+def _open_session_card(page: Page, title: str) -> Locator:
+    """The Session's card, which stands in for the table on a phone."""
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.goto(f"{BASE_URL}/sessions")
+    return page.locator('[data-slot="card"]').filter(has_text=title)
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_remove_attendance_is_readable(page: Page, theme: str) -> None:
+    admin_token = _open_as_admin(page, theme)
+    name = f"Attended {uuid.uuid4().hex[:8]}"
+    session = _create_session(admin_token, name)
+    member_id = _create_member(admin_token, name, "active")
+    _post(
+        admin_token, f"/sessions/{session['id']}/attendance", {"member_id": member_id}
+    )
+
+    card = _open_session_card(page, name)
+    card.get_by_role("button", name="Attendance", exact=True).click()
+    remove = card.get_by_role("button", name="Remove attendance for")
+    _assert_readable_on_hover(remove, "remove attendance button")

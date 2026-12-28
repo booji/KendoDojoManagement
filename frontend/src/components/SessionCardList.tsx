@@ -262,9 +262,9 @@ const SessionAttendancePanel = ({ sessionId }: SessionAttendancePanelProps) => {
                         )}
                         {record.member_id !== null && (
                           <Button
-                            variant="ghost"
+                            variant="destructive"
                             size="sm"
-                            className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                            className="px-2 text-xs"
                             onClick={() => void handleRemove(record.member_id!)}
                             aria-label={`Remove attendance for ${record.display_name ?? record.member_id?.slice(0, 8)}`}
                           >
