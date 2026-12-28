@@ -36,6 +36,7 @@ from app.sessions.repository import (
     AbstractSessionTypeRepository,
     SessionInstanceRecord,
     SessionTemplateRecord,
+    SessionTypeNameTaken,
     SessionTypeRecord,
 )
 from app.sessions.schemas import (
@@ -118,6 +119,15 @@ async def _require_known_types(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Session type not found",
         )
+
+
+def _parse_date(value: str) -> date:
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -209,7 +219,7 @@ async def create_session_type(
     try:
         result = await repo.add(payload.name)
         await uow.commit()
-    except ValueError as exc:
+    except SessionTypeNameTaken as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc
@@ -305,11 +315,11 @@ async def generate_session_instances(
     try:
         created = await templates.generate_to_horizon(
             str(template_id),
-            date.fromisoformat(payload.horizon),
+            _parse_date(payload.horizon),
             template_repo,
             instance_repo,
         )
-    except ValueError as exc:
+    except templates.TemplateChangeRefused as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
@@ -458,7 +468,7 @@ async def update_session_template(
         template = await templates.reschedule(
             str(template_id), payload.changes(), template_repo, instance_repo
         )
-    except ValueError as exc:
+    except templates.TemplateChangeRefused as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
@@ -482,11 +492,11 @@ async def extend_session_template(
     try:
         template = await templates.extend(
             str(template_id),
-            date.fromisoformat(payload.end_date),
+            _parse_date(payload.end_date),
             template_repo,
             instance_repo,
         )
-    except ValueError as exc:
+    except templates.TemplateChangeRefused as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc

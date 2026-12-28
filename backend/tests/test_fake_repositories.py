@@ -13,6 +13,7 @@ from datetime import date, timedelta
 
 import pytest
 
+from app.sessions.repository import SessionTypeNameTaken
 from tests.fake_repositories import (
     InMemoryAttendanceRepository,
     InMemorySessionInstanceRepository,
@@ -103,7 +104,7 @@ async def test_cancel_future_for_template_leaves_past_instances_alone() -> None:
 async def test_duplicate_session_type_name_is_refused() -> None:
     repo = InMemorySessionTypeRepository([{"name": "Kata"}])
 
-    with pytest.raises(ValueError, match="already exists"):
+    with pytest.raises(SessionTypeNameTaken, match="already exists"):
         await repo.add("Kata")
 
 

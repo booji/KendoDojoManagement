@@ -13,6 +13,10 @@ from app.members.db_models import Member
 from app.members.schemas import MembershipStatus
 
 
+class MemberEmailTaken(Exception):
+    """Another Member already has the email. The message is for the Admin."""
+
+
 class MemberRecord(BaseModel):
     """A Member as the repository hands it back, personal data included.
 
@@ -114,7 +118,9 @@ class SqlMemberRepository:
     async def add(self, data: dict[str, Any]) -> MemberRecord:
         existing = await self.get_by_email(data["email"])
         if existing:
-            raise ValueError(f"Member with email '{data['email']}' already exists")
+            raise MemberEmailTaken(
+                f"Member with email '{data['email']}' already exists"
+            )
         # Convert date objects to ISO strings for storage
         row_data = {**data}
         if hasattr(row_data.get("dob"), "isoformat"):

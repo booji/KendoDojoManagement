@@ -27,6 +27,10 @@ from app.sessions.envelope import TimedSegment, session_time_envelope
 # fail, not report a plausible value.
 
 
+class SessionTypeNameTaken(Exception):
+    """A Session Type already has the name. The message is for the Admin."""
+
+
 class SessionTypeRecord(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -297,7 +301,7 @@ class SqlSessionTypeRepository:
     async def add(self, name: str) -> SessionTypeRecord:
         existing = await self.get_by_name(name)
         if existing:
-            raise ValueError(f"Session type '{name}' already exists")
+            raise SessionTypeNameTaken(f"Session type '{name}' already exists")
         obj = SessionType(name=name)
         self._session.add(obj)
         await self._session.flush()

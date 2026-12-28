@@ -62,15 +62,17 @@ from app.federations.repository import FederationRecord
 from app.grades.repository import (
     AbstractGradeRepository,
     PendingPromotionRecord,
+    PromotionNotPending,
     PromotionRecord,
 )
 from app.grades.schemas import Grade
-from app.members.repository import MemberRecord
+from app.members.repository import MemberEmailTaken, MemberRecord
 from app.reports.facts import HeldSession, ReportMember
 from app.sessions.repository import (
     SegmentRecord,
     SessionInstanceRecord,
     SessionTemplateRecord,
+    SessionTypeNameTaken,
     SessionTypeRecord,
     _minutes_between,
     _recurrence_days,
@@ -146,7 +148,7 @@ class InMemorySessionTypeRepository:
         if row["name"] is None:
             raise TypeError("a session type needs a name")
         if any(r["name"] == row["name"] for r in self._store.values()):
-            raise ValueError(f"Session type '{row['name']}' already exists")
+            raise SessionTypeNameTaken(f"Session type '{row['name']}' already exists")
         row["id"] = row["id"] or str(uuid.uuid4())
         self._store[row["id"]] = row
         return SessionTypeRecord(**row)
@@ -670,7 +672,9 @@ class InMemoryMemberRepository:
 
     async def add(self, data: dict[str, Any]) -> MemberRecord:
         if await self.get_by_email(data.get("email")):
-            raise ValueError(f"Member with email '{data['email']}' already exists")
+            raise MemberEmailTaken(
+                f"Member with email '{data['email']}' already exists"
+            )
         return self._insert(data)
 
     async def update(self, member_id: str, data: dict[str, Any]) -> MemberRecord | None:
@@ -1147,7 +1151,7 @@ class InMemoryGradeRepository(AbstractGradeRepository):
     ) -> PromotionRecord:
         row = self._find(member_id, entry_id)
         if row.status != "pending":
-            raise ValueError("Entry is not pending")
+            raise PromotionNotPending("Entry is not pending")
         confirmed = row.model_copy(
             update={"status": "confirmed", "assigned_by": approved_by}
         )
@@ -1157,7 +1161,7 @@ class InMemoryGradeRepository(AbstractGradeRepository):
     async def delete_entry(self, member_id: str, entry_id: str) -> None:
         row = self._find(member_id, entry_id)
         if row.status != "pending":
-            raise ValueError("Only pending entries may be deleted")
+            raise PromotionNotPending("Only pending entries may be deleted")
         self._store.remove(row)
 
     async def list_pending(self) -> list[PendingPromotionRecord]:

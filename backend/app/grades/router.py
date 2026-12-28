@@ -11,7 +11,11 @@ from app.auth.schemas import AccountClaims
 from app.db.unit_of_work import AbstractUnitOfWork
 from app.dependencies import get_uow
 from app.grades.dependencies import get_grade_repo
-from app.grades.repository import AbstractGradeRepository, PromotionRecord
+from app.grades.repository import (
+    AbstractGradeRepository,
+    PromotionNotPending,
+    PromotionRecord,
+)
 from app.grades.schemas import (
     CurrentGradeResponse,
     Grade,
@@ -263,7 +267,7 @@ async def approve_grade_entry(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Grade entry not found"
         )
-    except ValueError:
+    except PromotionNotPending:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Entry is not pending"
         )
@@ -294,7 +298,7 @@ async def delete_grade_entry(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Grade entry not found"
         )
-    except ValueError:
+    except PromotionNotPending:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Only pending entries may be deleted",
