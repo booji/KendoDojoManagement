@@ -3,7 +3,7 @@
 | Target | What it does |
 |--------|-------------|
 | `make` | List the targets (starts nothing) |
-| `make dev` | Start the hot-reload dev stack |
+| `make dev` | Start the hot-reload dev stack, with the frontend packages refreshed from the rebuilt image (the dev database is kept) |
 | `make test` | Start the test watcher (re-runs pytest on every save) |
 | `make screenshots` | Regenerate the README / docs sessions screenshots (`docs/assets`, desktop and mobile, light and dark) from a made-up dojo — rerun after a UI change to the calendar |
 | `make build` | Build the production image as `localhost/kendodojo:latest` (releases run the published image — see [ADR-0004](../adr/0004-published-images-pinned-by-major-tag.md)) |

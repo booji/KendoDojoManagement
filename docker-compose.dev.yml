@@ -120,7 +120,9 @@ services:
       target: frontend-deps
     volumes:
       - ./frontend:/frontend
-      - /frontend/node_modules
+      # Filled from the image when empty. `make dev` removes it on every start,
+      # or it would keep hiding the packages a rebuilt image brings.
+      - frontend_node_modules:/frontend/node_modules
     networks:
       - edge
     # Must stay 1:1. Vite's HMR client infers the websocket port from the
@@ -202,4 +204,5 @@ networks:
       isolate: "true"
 
 volumes:
+  frontend_node_modules:
   postgres_dev_data:
