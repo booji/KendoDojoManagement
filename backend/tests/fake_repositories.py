@@ -51,6 +51,7 @@ from app.grades.repository import AbstractGradeRepository
 from app.grades.schemas import Grade
 from app.reports.facts import HeldSession, ReportMember
 from app.sessions.repository import _minutes_between, _segments_envelope
+from app.settings.repository import DEFAULT_DOJO_SETTINGS, DojoSettingsRecord
 
 # ---------------------------------------------------------------------------
 # Row handling shared by the three session fakes
@@ -1089,6 +1090,37 @@ class InMemoryReportRepository:
 
     async def members(self) -> list[ReportMember]:
         return list(self._members)
+
+
+# ---------------------------------------------------------------------------
+# Dojo settings
+# ---------------------------------------------------------------------------
+
+
+class InMemoryDojoSettingsRepository:
+    """Starts with nothing saved, unless given the fields to start from."""
+
+    def __init__(self, **saved: Any) -> None:
+        self._record = DEFAULT_DOJO_SETTINGS
+        if saved:
+            self._save(saved)
+
+    def _save(self, data: dict[str, Any]) -> None:
+        self._record = DojoSettingsRecord(
+            **{
+                **self._record.model_dump(),
+                **data,
+                "id": self._record.id or str(uuid.uuid4()),
+                "updated_at": datetime.now(UTC).isoformat(),
+            }
+        )
+
+    async def get(self) -> DojoSettingsRecord:
+        return self._record
+
+    async def update(self, data: dict[str, Any]) -> DojoSettingsRecord:
+        self._save(data)
+        return self._record
 
 
 # ---------------------------------------------------------------------------

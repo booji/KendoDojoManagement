@@ -90,12 +90,12 @@ async def checkin_to_session(
     effective_before = (
         override_before
         if override_before is not None
-        else settings["checkin_window_before_minutes"]
+        else settings.checkin_window_before_minutes
     )
     effective_after = (
         override_after
         if override_after is not None
-        else settings["checkin_window_after_minutes"]
+        else settings.checkin_window_after_minutes
     )
     window = classify_checkin_window(
         session_start=session_start,

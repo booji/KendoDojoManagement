@@ -144,7 +144,7 @@ async def get_sessions_ical(
     # The URL must end in the current dojo name. Renaming the dojo breaks
     # existing subscriptions on purpose: members re-subscribe, and the URL
     # never names a dojo that no longer exists.
-    if name != feed_url_name(settings["dojo_name"]):
+    if name != feed_url_name(settings.dojo_name):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Calendar feed not found"
         )
@@ -159,7 +159,7 @@ async def get_sessions_ical(
         for s in sessions
     ]
     content = build_ical(
-        enriched, tz_name=config.TIMEZONE, calendar_name=settings["dojo_name"]
+        enriched, tz_name=config.TIMEZONE, calendar_name=settings.dojo_name
     )
     return Response(content=content, media_type="text/calendar; charset=utf-8")
 

@@ -33,6 +33,7 @@ from app.settings.dependencies import get_dojo_settings_repo
 from tests.auth_support import sign_in
 from tests.fake_repositories import (
     InMemoryAttendanceRepository,
+    InMemoryDojoSettingsRepository,
     InMemorySessionInstanceRepository,
 )
 
@@ -112,27 +113,6 @@ class _AttendanceSessionRepo(InMemorySessionInstanceRepository):
         )
 
 
-class StubDojoSettingsRepo:
-    """In-memory stand-in for the dojo settings repository (check-in window
-    defaults only — issue #192) so these tests never need the real DB."""
-
-    def __init__(self) -> None:
-        self._settings: dict[str, Any] = {
-            "dojo_name": "My Dojo",
-            "logo_url": None,
-            "primary_colour": "#4F46E5",
-            "checkin_window_before_minutes": 60,
-            "checkin_window_after_minutes": 120,
-        }
-
-    async def get(self) -> dict[str, Any]:
-        return dict(self._settings)
-
-    async def update(self, data: dict[str, Any]) -> dict[str, Any]:
-        self._settings.update(data)
-        return dict(self._settings)
-
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -159,8 +139,8 @@ def attendance_repo() -> InMemoryAttendanceRepository:
 
 
 @pytest.fixture()
-def settings_repo() -> StubDojoSettingsRepo:
-    repo = StubDojoSettingsRepo()
+def settings_repo() -> InMemoryDojoSettingsRepository:
+    repo = InMemoryDojoSettingsRepository()
     app.dependency_overrides[get_dojo_settings_repo] = lambda: repo
     return repo
 
@@ -182,7 +162,7 @@ def current_member_id() -> str:
 async def test_member_can_checkin_to_session(
     session_repo: _AttendanceSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     session = session_repo.seed(cancelled=False)
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
@@ -246,7 +226,7 @@ def test_seeded_session_envelope_never_ends_before_it_starts(
 async def test_checkin_without_a_member_record_is_rejected(
     session_repo: _AttendanceSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """A user with no Member record has nothing to key attendance by (#340).
 
@@ -718,7 +698,7 @@ async def test_member_can_get_own_attendance_history(
 async def test_own_history_includes_a_self_checkin(
     session_repo: _AttendanceSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """Checking yourself in must show up in your own attendance history (#340).
 
@@ -840,7 +820,7 @@ async def test_summary_for_sessions_counts_and_flags_in_one_call() -> None:
 
 async def test_a_check_in_that_loses_the_race_gets_409_not_500(
     session_repo: _AttendanceSessionRepo,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
     db_client,
     monkeypatch,
 ) -> None:
