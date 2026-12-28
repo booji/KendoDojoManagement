@@ -34,8 +34,6 @@ UNCONVERTED: frozenset[str] = frozenset(
         "app.auth.invite_repository:AbstractInviteRepository",
         "app.auth.invite_repository:SqlInviteRepository",
         # app/auth: passkeys
-        "app.auth.passkey_repository:AbstractPasskeyRepository",
-        "app.auth.passkey_repository:SqlPasskeyRepository",
         # app/auth: recovery codes
         "app.auth.recovery_repository:AbstractRecoveryRepository",
         "app.auth.recovery_repository:SqlRecoveryRepository",

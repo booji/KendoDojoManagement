@@ -68,6 +68,24 @@ class PasskeyRegisterCompleteResponse(AccountClaims):
     show_nudge: bool
 
 
+class PasskeyRead(BaseModel):
+    id: str
+    label: str
+    aaguid: str | None
+    created_at: datetime
+    last_used_at: datetime | None
+
+
+class SecurityStatusRead(BaseModel):
+    passkey_count: int
+
+
+class DetailRead(BaseModel):
+    """What a route with nothing else to return says it did."""
+
+    detail: str
+
+
 # --- Invites (#257) ---------------------------------------------------------
 
 
