@@ -5,23 +5,22 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import Field
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.db_models import PasskeyCredential
+from app.core.record import Record
 
 
-class PasskeyRecord(BaseModel):
+class PasskeyRecord(Record):
     """A stored passkey. ``credential_id`` and ``public_key`` are for the
     ceremony only, never for a response."""
-
-    model_config = ConfigDict(frozen=True)
 
     id: str
     user_id: str
     credential_id: bytes
-    public_key: bytes
+    public_key: bytes = Field(repr=False)
     sign_count: int
     label: str
     aaguid: str | None

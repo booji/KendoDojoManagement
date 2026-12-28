@@ -4,11 +4,11 @@ import builtins
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.db_models import Account
+from app.core.record import Record
 from app.members.db_models import Member
 from app.members.schemas import MembershipStatus
 
@@ -17,14 +17,12 @@ class MemberEmailTaken(Exception):
     """Another Member already has the email. The message is for the Admin."""
 
 
-class MemberRecord(BaseModel):
+class MemberRecord(Record):
     """A Member as the repository hands it back, personal data included.
 
     What each role may see of it is the response model's business. No field has
     a default, so a mapper that forgets a column fails.
     """
-
-    model_config = ConfigDict(frozen=True)
 
     id: str
     # None once erased.

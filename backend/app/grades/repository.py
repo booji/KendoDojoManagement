@@ -3,10 +3,10 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.record import Record
 from app.grades.db_models import GradeHistory
 from app.members.db_models import Member
 from app.members.schemas import member_name
@@ -16,13 +16,11 @@ class PromotionNotPending(Exception):
     """Only a pending Promotion can be approved or deleted."""
 
 
-class PromotionRecord(BaseModel):
+class PromotionRecord(Record):
     """One Promotion as the repository hands it back.
 
     No field has a default: a mapper that forgets a column must fail (#690).
     """
-
-    model_config = ConfigDict(frozen=True)
 
     id: str
     member_id: str

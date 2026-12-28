@@ -6,12 +6,12 @@ from collections.abc import Sequence
 from datetime import date
 from typing import Any, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.attendance.db_models import Attendance
+from app.core.record import Record
 from app.sessions.db_models import (
     SessionInstance,
     SessionInstanceSegment,
@@ -31,19 +31,15 @@ class SessionTypeNameTaken(Exception):
     """A Session Type already has the name. The message is for the Admin."""
 
 
-class SessionTypeRecord(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
+class SessionTypeRecord(Record):
     id: str
     name: str
     colour: str | None
 
 
-class SegmentRecord(BaseModel):
+class SegmentRecord(Record):
     """One segment, of a Session Template or of a Session: the two tables hold
     the same columns. The records that carry it stay separate (ADR-0005)."""
-
-    model_config = ConfigDict(frozen=True)
 
     id: str
     start_time: str  # "HH:MM"
@@ -52,9 +48,7 @@ class SegmentRecord(BaseModel):
     type_ids: list[str]
 
 
-class SessionTemplateRecord(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
+class SessionTemplateRecord(Record):
     id: str
     title: str
     start_date: str  # "YYYY-MM-DD"
@@ -73,9 +67,7 @@ class SessionTemplateRecord(BaseModel):
     segments: list[SegmentRecord]
 
 
-class SessionInstanceRecord(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
+class SessionInstanceRecord(Record):
     id: str
     title: str
     date: str  # "YYYY-MM-DD"

@@ -3,21 +3,19 @@ from __future__ import annotations
 import builtins
 from typing import Any, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict
 from sqlalchemy import asc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.record import Record
 from app.federations.db_models import Federation
 
 
-class FederationRecord(BaseModel):
+class FederationRecord(Record):
     """A Federation as the repository hands it back.
 
     `source` and `source_key` stay behind: only the FIK sync uses them, and it
     works on the rows (app.federations.fik_catalogue).
     """
-
-    model_config = ConfigDict(frozen=True)
 
     id: str
     name: str

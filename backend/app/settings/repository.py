@@ -4,21 +4,19 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
-from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.record import Record
 from app.settings.db_models import DojoSettings
 
 
-class DojoSettingsRecord(BaseModel):
+class DojoSettingsRecord(Record):
     """The Dojo settings as the repository hands them back.
 
     No field has a default here: a mapper that forgets a column must fail, not
     report the default in place of the saved value.
     """
-
-    model_config = ConfigDict(frozen=True)
 
     # None until the first save.
     id: str | None
