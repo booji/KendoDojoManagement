@@ -3,24 +3,52 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import delete, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.db_models import Account, AuthSession
 from app.auth.member_directory import MAY_SIGN_IN
+from app.auth.schemas import AuthSessionKind
 from app.members.db_models import Member
+
+
+class NewAuthSession(BaseModel):
+    """The row to store for a new Auth Session: the token's hash, never the
+    token."""
+
+    model_config = ConfigDict(frozen=True)
+
+    token_hash: str
+    account_id: str
+    passkey_id: str | None
+    kind: AuthSessionKind
+    created_at: datetime
+    expires_at: datetime
+
+
+class AuthSessionRecord(BaseModel):
+    """An Auth Session joined to its Account's role, and its Member's email
+    and whether they may sign in."""
+
+    model_config = ConfigDict(frozen=True)
+
+    account_id: str
+    kind: AuthSessionKind
+    created_at: datetime
+    expires_at: datetime
+    role: Literal["admin", "member"]
+    may_sign_in: bool
+    email: str
 
 
 @runtime_checkable
 class AbstractAuthSessionRepository(Protocol):
-    async def add(self, row: dict[str, Any]) -> None: ...
+    async def add(self, row: NewAuthSession) -> None: ...
 
-    async def find(self, token_hash: str) -> dict[str, Any] | None:
-        """The row joined to its Account's role, and its Member's email and
-        whether they may sign in (``may_sign_in``)."""
-        ...
+    async def find(self, token_hash: str) -> AuthSessionRecord | None: ...
 
     async def slide(self, token_hash: str, expires_at: datetime) -> None: ...
 
@@ -39,10 +67,10 @@ class SqlAuthSessionRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def add(self, row: dict[str, Any]) -> None:
-        await self._session.execute(insert(AuthSession).values(**row))
+    async def add(self, row: NewAuthSession) -> None:
+        await self._session.execute(insert(AuthSession).values(**row.model_dump()))
 
-    async def find(self, token_hash: str) -> dict[str, Any] | None:
+    async def find(self, token_hash: str) -> AuthSessionRecord | None:
         # The email is the Member's (ADR-0006); only that column is read.
         result = await self._session.execute(
             select(
@@ -59,7 +87,17 @@ class SqlAuthSessionRepository:
             .where(AuthSession.token_hash == token_hash)
         )
         row = result.one_or_none()
-        return dict(row._mapping) if row else None
+        if row is None:
+            return None
+        return AuthSessionRecord(
+            account_id=row.account_id,
+            kind=row.kind,
+            created_at=row.created_at,
+            expires_at=row.expires_at,
+            role=row.role,
+            may_sign_in=row.may_sign_in,
+            email=row.email,
+        )
 
     async def slide(self, token_hash: str, expires_at: datetime) -> None:
         """Push the expiry out, and commit it.

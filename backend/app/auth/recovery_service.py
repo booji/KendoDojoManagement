@@ -11,10 +11,11 @@ import secrets
 import string
 from datetime import UTC, datetime, timedelta
 from functools import cache
-from typing import Any, Literal
 
 import anyio
 import bcrypt
+
+from app.auth.recovery_repository import AdminTokenRecord, RecoveryCodeRecord
 
 _ALPHABET = string.ascii_letters + string.digits
 _SEGMENT_LEN = 4
@@ -26,8 +27,6 @@ _ADMIN_TOKEN_EXPIRY_MINUTES = 60
 BCRYPT_ROUNDS = 12
 # bcrypt reads at most this many bytes of a secret, and raises past them (#588).
 MAX_SECRET_BYTES = 72
-
-SecretKind = Literal["code", "admin_token"]
 
 
 def _random_segment() -> str:
@@ -80,29 +79,31 @@ def _first_match(code: str, hashes: list[str]) -> int | None:
 
 
 async def match_secret(
-    code: str, codes: list[dict[str, Any]], admin_tokens: list[dict[str, Any]]
-) -> tuple[SecretKind, dict[str, Any]] | None:
-    """The first of the recovery `codes` and `admin_tokens` records that
-    `code` matches, and its kind; None if none does.
+    code: str,
+    codes: list[RecoveryCodeRecord],
+    admin_tokens: list[AdminTokenRecord],
+) -> RecoveryCodeRecord | AdminTokenRecord | None:
+    """The first of the recovery `codes` and `admin_tokens` that `code`
+    matches; None if none does.
 
     Compares against at least a full code set plus one admin token, padding
     with a dummy hash, so the cost does not say whether an email has an
     Account, or how many unused codes it has (#588).
     """
-    hashes = [c["code_hash"] for c in codes] + [t["token_hash"] for t in admin_tokens]
+    hashes = [c.code_hash for c in codes] + [t.token_hash for t in admin_tokens]
     index = await anyio.to_thread.run_sync(_first_match, code, hashes)
     if index is None:
         return None
     if index < len(codes):
-        return "code", codes[index]
-    return "admin_token", admin_tokens[index - len(codes)]
+        return codes[index]
+    return admin_tokens[index - len(codes)]
 
 
-def is_admin_token_valid(token_record: dict) -> bool:
+def is_admin_token_valid(token: AdminTokenRecord) -> bool:
     """Return True if the token is unused and not expired."""
-    if token_record["used_at"] is not None:
+    if token.used_at is not None:
         return False
-    expires_at = token_record["expires_at"]
+    expires_at = token.expires_at
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=UTC)
     return datetime.now(UTC) < expires_at

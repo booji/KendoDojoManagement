@@ -28,20 +28,12 @@ UNCONVERTED: frozenset[str] = frozenset(
         "app.attendance.repository:AbstractAttendanceRepository",
         "app.attendance.repository:SqlAttendanceRepository",
         # app/auth: Auth Sessions
-        "app.auth.auth_session_repository:AbstractAuthSessionRepository",
-        "app.auth.auth_session_repository:SqlAuthSessionRepository",
         # app/auth: Invites
-        "app.auth.invite_repository:AbstractInviteRepository",
-        "app.auth.invite_repository:SqlInviteRepository",
         # app/auth: passkeys
         "app.auth.passkey_repository:AbstractPasskeyRepository",
         "app.auth.passkey_repository:SqlPasskeyRepository",
         # app/auth: recovery codes
-        "app.auth.recovery_repository:AbstractRecoveryRepository",
-        "app.auth.recovery_repository:SqlRecoveryRepository",
         # app/auth: admin recovery tokens
-        "app.auth.recovery_repository:AbstractAdminTokenRepository",
-        "app.auth.recovery_repository:SqlAdminTokenRepository",
         # app/federations
         "app.federations.repository:AbstractFederationRepository",
         "app.federations.repository:SqlFederationRepository",

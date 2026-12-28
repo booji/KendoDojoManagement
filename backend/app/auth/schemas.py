@@ -71,6 +71,9 @@ class PasskeyRegisterCompleteResponse(AccountClaims):
 # --- Invites (#257) ---------------------------------------------------------
 
 
+InviteStatus = Literal["pending", "redeemed", "expired", "revoked"]
+
+
 class InviteCreateRequest(BaseModel):
     email: LenientEmail
     first_name: str = Field(..., min_length=1, max_length=100)
@@ -93,12 +96,17 @@ class InviteListItem(BaseModel):
     email: str
     first_name: str
     surname: str
-    status: Literal["pending", "redeemed", "expired", "revoked"]
+    status: InviteStatus
     issued_by: str | None
     expires_at: datetime
     redeemed_at: datetime | None
     revoked_at: datetime | None
     created_at: datetime
+
+
+class InviteStatusRead(BaseModel):
+    id: str
+    status: InviteStatus
 
 
 class InviteRedeemBeginRequest(BaseModel):
@@ -108,3 +116,33 @@ class InviteRedeemBeginRequest(BaseModel):
 class InviteRedeemCompleteRequest(BaseModel):
     token: str = Field(..., min_length=1)
     credential: PasskeyCredentialResponse
+
+
+# --- Recovery codes and admin recovery tokens -------------------------------
+
+
+class RecoveryCodesRead(BaseModel):
+    """A new set of codes, in plain text: only their hashes are stored, so
+    this is the one time they are shown."""
+
+    codes: list[str]
+
+
+class RecoveryCodesStatusRead(BaseModel):
+    unused_count: int
+    has_set: bool
+
+
+class RecoveryRedeemRead(BaseModel):
+    """``access_token`` names a recovery Auth Session, good only for enrolling
+    one passkey."""
+
+    access_token: str
+    token_type: Literal["bearer"]
+
+
+class AdminTokenRead(BaseModel):
+    """A new admin recovery token, in plain text: only its hash is stored, so
+    this is the one time it is shown."""
+
+    token: str

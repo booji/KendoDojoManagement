@@ -261,7 +261,8 @@ async def test_redeem_valid_code_returns_access_token(db_client) -> None:
         )
 
     body = response.json()
-    assert "access_token" in body
+    assert body == {"access_token": body["access_token"], "token_type": "bearer"}
+    assert isinstance(body["access_token"], str)
 
 
 async def _redeemed_token(db_client) -> tuple[str, str]:

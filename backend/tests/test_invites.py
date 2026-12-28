@@ -58,12 +58,13 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, insert, select, update
 
+from app import config
 from app.auth.guards import REQUIRE_ADMIN
 from app.auth.schemas import AccountClaims
 from app.main import app
 from app.members.db_models import Member
 from tests.account_support import seed_account, seed_member
-from tests.fake_repositories import RecordingUnitOfWork
+from tests.fake_repositories import InMemoryInviteRepository, RecordingUnitOfWork
 
 _ADMIN = AccountClaims(sub=str(uuid.uuid4()), email="admin@dojo.test", role="admin")
 _MEMBER_CLAIMS = AccountClaims(
@@ -122,53 +123,8 @@ def test_invite_model_has_no_plaintext_token_field() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Stub repository (admin mint / list / revoke — no DB)
+# Admin mint / list / revoke, over the in-memory repository
 # ---------------------------------------------------------------------------
-
-
-class StubInviteRepo:
-    """In-memory stand-in for an Invite repository."""
-
-    def __init__(self) -> None:
-        self._store: dict[str, dict[str, Any]] = {}
-
-    async def add(self, data: dict[str, Any]) -> dict[str, Any]:
-        new_id = str(uuid.uuid4())
-        record = {
-            "id": new_id,
-            "redeemed_at": None,
-            "revoked_at": None,
-            "created_at": datetime.now(UTC),
-            **data,
-        }
-        self._store[new_id] = record
-        return record
-
-    async def get(self, invite_id: str) -> dict[str, Any] | None:
-        return self._store.get(invite_id)
-
-    async def get_by_token_hash(self, token_hash: str) -> dict[str, Any] | None:
-        for item in self._store.values():
-            if item["token_hash"] == token_hash:
-                return item
-        return None
-
-    async def list(self) -> list[dict[str, Any]]:
-        return list(self._store.values())
-
-    async def mark_revoked(self, invite_id: str) -> dict[str, Any] | None:
-        record = self._store.get(invite_id)
-        if record is None:
-            return None
-        record["revoked_at"] = datetime.now(UTC)
-        return record
-
-    async def mark_redeemed(self, invite_id: str) -> dict[str, Any] | None:
-        record = self._store.get(invite_id)
-        if record is None:
-            return None
-        record["redeemed_at"] = datetime.now(UTC)
-        return record
 
 
 @pytest.fixture(autouse=True)
@@ -202,11 +158,11 @@ class _StubUow:
 
 
 @pytest.fixture()
-def invite_repo() -> StubInviteRepo:
+def invite_repo() -> InMemoryInviteRepository:
     from app.auth.dependencies import get_invite_repo
     from app.dependencies import get_uow
 
-    repo = StubInviteRepo()
+    repo = InMemoryInviteRepository()
     app.dependency_overrides[get_invite_repo] = lambda: repo
     app.dependency_overrides[get_uow] = lambda: _StubUow()
     return repo
@@ -258,8 +214,8 @@ async def test_mint_invite_stores_only_hash_not_plaintext(invite_repo) -> None:
 
     stored = await invite_repo.list()
     assert len(stored) == 1
-    assert stored[0]["token_hash"] != plaintext
-    assert "token" not in stored[0]
+    assert stored[0].token_hash == _hash_token(plaintext)
+    assert plaintext not in stored[0].model_dump().values()
 
 
 async def test_mint_invite_missing_email_returns_422(invite_repo) -> None:
@@ -476,10 +432,10 @@ async def test_admin_can_revoke_invite(invite_repo) -> None:
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.post(f"/auth/admin/invites/{record['id']}/revoke")
+        response = await c.post(f"/auth/admin/invites/{record.id}/revoke")
     assert response.status_code == 200
-    stored = await invite_repo.get(record["id"])
-    assert stored["revoked_at"] is not None
+    stored = await invite_repo.get(record.id)
+    assert stored.revoked_at is not None
 
 
 async def test_revoke_unknown_invite_returns_404(invite_repo) -> None:
@@ -491,10 +447,10 @@ async def test_revoke_unknown_invite_returns_404(invite_repo) -> None:
     assert response.status_code == 404
 
 
-class _VanishingInviteRepo(StubInviteRepo):
+class _VanishingInviteRepo(InMemoryInviteRepository):
     """The invite is found, then deleted by someone else before the revoke."""
 
-    async def mark_revoked(self, invite_id: str) -> dict[str, Any] | None:
+    async def mark_revoked(self, invite_id: str) -> None:
         return None
 
 
@@ -520,7 +476,7 @@ async def test_revoke_invite_gone_before_the_revoke_returns_404() -> None:
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.post(f"/auth/admin/invites/{record['id']}/revoke")
+        response = await c.post(f"/auth/admin/invites/{record.id}/revoke")
     assert response.status_code == 404
     assert uow.commits == 0
 
@@ -1311,7 +1267,7 @@ async def test_mark_redeemed_is_atomic_and_rejects_second_claim(database_url) ->
                 await session.commit()
 
             assert first is not None, "the first claim must succeed"
-            assert first["redeemed_at"] is not None
+            assert first.redeemed_at is not None
 
             async with AsyncSession(engine) as session:
                 repo = SqlInviteRepository(session)
@@ -1701,7 +1657,7 @@ async def test_an_invite_revoked_after_it_was_read_cannot_be_redeemed(
     await repo.mark_revoked(invite_id)
 
     assert await repo.mark_redeemed(invite_id) is None
-    assert (await repo.get(invite_id))["redeemed_at"] is None
+    assert (await repo.get(invite_id)).redeemed_at is None
 
 
 @pytest.mark.parametrize("redeemed", ["before", "meanwhile"])
@@ -1754,3 +1710,66 @@ async def test_revoking_a_redeemed_invite_is_refused(
         select(Invite.__table__.c.revoked_at).where(Invite.__table__.c.id == invite_id)
     )
     assert revoked_at.scalar_one() is None
+
+
+@pytest.mark.asyncio
+async def test_the_admin_invite_bodies(db_client) -> None:
+    """Minting, listing and revoking, over the real repository (#697)."""
+    from app.auth.db_models import Invite
+
+    admin_id = await _seed_admin_user(db_client)
+    app.dependency_overrides[REQUIRE_ADMIN] = lambda: _ADMIN.model_copy(
+        update={"sub": admin_id}
+    )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test/api"
+    ) as c:
+        minted = await c.post(
+            "/auth/admin/invites",
+            json={
+                "email": "pinned@dojo.test",
+                "first_name": "Otsu",
+                "surname": "Tachibana",
+            },
+        )
+        listed = await c.get("/auth/admin/invites")
+        invite_id = minted.json()["id"]
+        revoked = await c.post(f"/auth/admin/invites/{invite_id}/revoke")
+
+    row = (
+        await db_client.execute(
+            select(
+                Invite.__table__.c.token_hash,
+                Invite.__table__.c.expires_at,
+                Invite.__table__.c.created_at,
+            ).where(Invite.__table__.c.id == invite_id)
+        )
+    ).one()
+    expires_at = row.expires_at.isoformat().replace("+00:00", "Z")
+    token = minted.json()["token"]
+    assert row.token_hash == _hash_token(token)
+    assert minted.status_code == 201
+    assert minted.json() == {
+        "id": invite_id,
+        "email": "pinned@dojo.test",
+        "token": token,
+        "link": f"{config.WEBAUTHN_ORIGIN}/invite/{token}",
+        "expires_at": expires_at,
+    }
+    assert [i for i in listed.json() if i["id"] == invite_id] == [
+        {
+            "id": invite_id,
+            "email": "pinned@dojo.test",
+            "first_name": "Otsu",
+            "surname": "Tachibana",
+            "status": "pending",
+            "issued_by": admin_id,
+            "expires_at": expires_at,
+            "redeemed_at": None,
+            "revoked_at": None,
+            "created_at": row.created_at.isoformat().replace("+00:00", "Z"),
+        }
+    ]
+    assert revoked.status_code == 200
+    assert revoked.json() == {"id": invite_id, "status": "revoked"}
