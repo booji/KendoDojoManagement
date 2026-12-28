@@ -85,14 +85,14 @@ const SessionsTable = ({ sessions, typeMap, isAdmin }: SessionsTableProps) => {
           {filtered.map((session) => (
             <TableRow
               key={session.id}
-              className={`relative cursor-pointer${session.cancelled ? " opacity-60" : ""}`}
+              className={cn("relative cursor-pointer", session.cancelled && "text-muted-foreground")}
               onClick={() => navigate(`/sessions/${session.id}`)}
             >
               <TableCell>
                 <Link
                   to={`/sessions/${session.id}`}
                   className="block after:absolute after:inset-0 after:content-['']"
-                  aria-label={`${formatDate(session.date)} ${session.title}`}
+                  aria-label={`${formatDate(session.date)} ${session.title}${session.cancelled ? " (cancelled)" : ""}`}
                 >
                   {formatDate(session.date)}
                 </Link>

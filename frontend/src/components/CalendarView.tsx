@@ -529,7 +529,7 @@ const CalendarView = ({ isAdmin }: CalendarViewProps) => {
 
       {/* Error banner */}
       {loadState.kind === "error" && (
-        <ErrorText className="px-4 py-2 bg-destructive/10 border-b">
+        <ErrorText className="px-4 py-2 bg-destructive/10 text-destructive-on-tint border-b">
           {loadState.message}
         </ErrorText>
       )}

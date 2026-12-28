@@ -150,55 +150,73 @@ describe("pending Promotion actions", () => {
     expect(actions.map((b) => b.textContent)).toEqual(["Reject", "Approve"])
   })
 
-  it("shows why an approval failed, keeps the entry, and clears the error on retry", async () => {
-    let answer: () => Response | Promise<Response> = () =>
-      json({ detail: "Approval refused by the server" }, 409)
+  it.each([
+    { action: "Approve", path: "grades/e1/approve", refusal: "Approval refused by the server" },
+    { action: "Reject", path: "grades/e1", refusal: "Rejection refused by the server" },
+  ])(
+    "shows why $action failed, keeps the entry, and clears the error on retry",
+    async ({ action, path, refusal }) => {
+      let answer: () => Response | Promise<Response> = () => json({ detail: refusal }, 409)
+      serve({
+        ...baseRoutes,
+        [`/api/members/${MEMBER_ID}/grades`]: () => json([pendingShodan]),
+        [`/api/members/${MEMBER_ID}/grades/current`]: () => json({ detail: "None" }, 404),
+        [`/api/members/${MEMBER_ID}/${path}`]: () => answer(),
+      })
+
+      renderPage()
+      await userEvent.click(await screen.findByRole("button", { name: /show grade history/i }))
+      await userEvent.click(screen.getByRole("button", { name: `${action} Shodan (1-dan)` }))
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(refusal)
+      expect(screen.getByText("awaiting confirmation")).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Approve Shodan (1-dan)" })).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Reject Shodan (1-dan)" })).toBeEnabled()
+
+      // Held open, so the error must go when the retry starts, not when it ends.
+      answer = () => new Promise<Response>(() => {})
+      await userEvent.click(screen.getByRole("button", { name: `${action} Shodan (1-dan)` }))
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    },
+  )
+
+  it("does not report a failed approval when only the refresh fails", async () => {
+    const pendingNidan = {
+      ...pendingShodan,
+      id: "e2",
+      grade: "NIDAN",
+      display_name: "Nidan (2-dan)",
+    }
+    let current = () => json({ detail: "None" }, 404)
+    const approve = (entry: typeof pendingShodan) => () =>
+      json({ ...entry, status: "confirmed", assigned_by: "admin" })
     serve({
       ...baseRoutes,
-      [`/api/members/${MEMBER_ID}/grades`]: () => json([pendingShodan]),
-      [`/api/members/${MEMBER_ID}/grades/current`]: () => json({ detail: "None" }, 404),
-      [`/api/members/${MEMBER_ID}/grades/e1/approve`]: () => answer(),
+      [`/api/members/${MEMBER_ID}/grades`]: () => json([pendingShodan, pendingNidan]),
+      [`/api/members/${MEMBER_ID}/grades/current`]: () => current(),
+      [`/api/members/${MEMBER_ID}/grades/e1/approve`]: approve(pendingShodan),
+      [`/api/members/${MEMBER_ID}/grades/e2/approve`]: approve(pendingNidan),
     })
 
     renderPage()
     await userEvent.click(await screen.findByRole("button", { name: /show grade history/i }))
+    current = () => json({ detail: "Boom" }, 500)
     await userEvent.click(screen.getByRole("button", { name: "Approve Shodan (1-dan)" }))
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Approval refused by the server")
-    expect(screen.getByText("awaiting confirmation")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Approve Shodan (1-dan)" })).toBeEnabled()
-    expect(screen.getByRole("button", { name: "Reject Shodan (1-dan)" })).toBeEnabled()
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The grade was approved, but the current grade could not be refreshed. Reload the page to see it.",
+    )
+    expect(
+      screen.queryByRole("button", { name: "Approve Shodan (1-dan)" }),
+    ).not.toBeInTheDocument()
 
-    // Held open, so the error must go when the retry starts, not when it ends.
-    answer = () => new Promise<Response>(() => {})
-    await userEvent.click(screen.getByRole("button", { name: "Approve Shodan (1-dan)" }))
+    // The next refresh that works makes the message untrue, so it goes.
+    current = () =>
+      json({ grade: "NIDAN", display_name: "Nidan (2-dan)", awarded_at: "2025-01-01" })
+    await userEvent.click(screen.getByRole("button", { name: "Approve Nidan (2-dan)" }))
 
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-  })
-
-  it("shows why a rejection failed, keeps the entry, and clears the error on retry", async () => {
-    let answer: () => Response | Promise<Response> = () =>
-      json({ detail: "Rejection refused by the server" }, 409)
-    serve({
-      ...baseRoutes,
-      [`/api/members/${MEMBER_ID}/grades`]: () => json([pendingShodan]),
-      [`/api/members/${MEMBER_ID}/grades/current`]: () => json({ detail: "None" }, 404),
-      [`/api/members/${MEMBER_ID}/grades/e1`]: () => answer(),
-    })
-
-    renderPage()
-    await userEvent.click(await screen.findByRole("button", { name: /show grade history/i }))
-    await userEvent.click(screen.getByRole("button", { name: "Reject Shodan (1-dan)" }))
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("Rejection refused by the server")
-    expect(screen.getByText("awaiting confirmation")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Approve Shodan (1-dan)" })).toBeEnabled()
-    expect(screen.getByRole("button", { name: "Reject Shodan (1-dan)" })).toBeEnabled()
-
-    // Held open, so the error must go when the retry starts, not when it ends.
-    answer = () => new Promise<Response>(() => {})
-    await userEvent.click(screen.getByRole("button", { name: "Reject Shodan (1-dan)" }))
-
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument())
+    expect(screen.queryByText("Mukyū")).not.toBeInTheDocument()
   })
 })
