@@ -164,7 +164,10 @@ def test_a_faded_row_keeps_its_badge_readable(page: Page, theme: str) -> None:
     )
     federation = _post(admin_token, "/federations", {"name": name})
     list_with(page, "/sessions", session["id"], cancelled=True)
-    list_with(page, "/federations", federation["id"], is_active=False)
+    requests.delete(
+        f"{API_URL}/federations/{federation['id']}",
+        cookies={"access_token": admin_token},
+    ).raise_for_status()
 
     for path, label in (
         ("/sessions", "Cancelled"),

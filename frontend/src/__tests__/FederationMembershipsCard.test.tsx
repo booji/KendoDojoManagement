@@ -52,6 +52,7 @@ const fakeStore = (
         id: `mf-${nextId++}`,
         member_id: "member-1",
         federation_id: body.federation_id,
+        federation_name: "British Kendo Association",
         member_number: body.member_number,
         renewal_date: body.renewal_date ?? null,
         renewal_status: null,
@@ -118,6 +119,7 @@ describe("FederationMembershipsCard", () => {
         id: "mf-1",
         member_id: "member-1",
         federation_id: "fed-1",
+        federation_name: "British Kendo Association",
         member_number: "BKA-12345",
         renewal_date: null,
         renewal_status: null,
@@ -151,6 +153,32 @@ describe("FederationMembershipsCard", () => {
 
     expect(await screen.findByRole("button", { name: /British Kendo Association/ })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Defunct Kendo Union/ })).not.toBeInTheDocument()
+  })
+
+  it("names a deactivated federation, which the catalogue leaves out (#702)", async () => {
+    const user = userEvent.setup()
+    const store = fakeStore([
+      {
+        id: "mf-1",
+        member_id: "member-1",
+        federation_id: "fed-2",
+        federation_name: "Defunct Kendo Union",
+        member_number: "DKU-1",
+        renewal_date: null,
+        renewal_status: null,
+      },
+    ])
+    withCatalogue([federation("fed-1", "British Kendo Association")])
+
+    render(<FederationMembershipsCard store={store} />)
+
+    expect(await screen.findByText("Defunct Kendo Union")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Remove Defunct Kendo Union membership" }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Edit Defunct Kendo Union membership" }))
+    expect(within(screen.getByRole("dialog")).getByText("Defunct Kendo Union")).toBeInTheDocument()
   })
 
   it("surfaces a failed load", async () => {

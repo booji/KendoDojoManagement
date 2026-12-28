@@ -68,6 +68,27 @@ async def list_federations(
     return [_to_response(r) for r in records]
 
 
+# Before /federations/{federation_id}, which would take "catalogue" for an id.
+@router.get("/federations/catalogue")
+async def list_federation_catalogue(
+    _claims: _Admin,
+    repo: _Repo,
+    type: str | None = None,
+    continental_grouping: str | None = None,
+    search: str | None = None,
+) -> list[FederationResponse]:
+    """`GET /federations` with the inactive ones, so an Admin can reactivate
+    one. A route of its own rather than a query parameter, so that its guard
+    says who may see them (#702)."""
+    records = await repo.list(
+        type=type,
+        continental_grouping=continental_grouping,
+        search=search,
+        include_inactive=True,
+    )
+    return [_to_response(r) for r in records]
+
+
 @router.get("/federations/{federation_id}")
 async def get_federation(
     federation_id: uuid.UUID,
