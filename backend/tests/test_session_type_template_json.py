@@ -17,6 +17,7 @@ from httpx import ASGITransport, AsyncClient
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.main import app
+from tests.session_json_support import without_segment_ids
 
 _ADMIN = AccountClaims(sub=str(uuid.uuid4()), email="a@dojo.test", role="admin")
 _START = date.today() + timedelta(days=1)
@@ -40,14 +41,6 @@ async def _add_type(c: AsyncClient) -> dict[str, Any]:
     response = await c.post("/session-types", json={"name": f"Keiko {uuid.uuid4()}"})
     assert response.status_code == 201, response.text
     return response.json()
-
-
-def _without_segment_ids(body: dict[str, Any]) -> dict[str, Any]:
-    """The body less the ids the database assigns, after checking them."""
-    segments = [dict(segment) for segment in body["segments"]]
-    ids = [str(uuid.UUID(segment.pop("id"))) for segment in segments]
-    assert len(set(ids)) == len(segments)
-    return {**body, "segments": segments}
 
 
 async def test_session_type_bodies(db_client) -> None:
@@ -136,7 +129,7 @@ async def test_session_template_bodies_with_every_field_set(db_client) -> None:
             },
         ],
     }
-    assert _without_segment_ids(created.json()) == expected
+    assert without_segment_ids(created.json()) == expected
     assert fetched.json() == created.json()
     after_patch = {**created.json(), "title": "Keiko", "location": None}
     assert patched.json() == after_patch
@@ -164,7 +157,7 @@ async def test_session_template_body_with_only_required_fields(db_client) -> Non
         )
 
     assert created.status_code == 201, created.text
-    assert _without_segment_ids(created.json()) == {
+    assert without_segment_ids(created.json()) == {
         "id": created.json()["id"],
         "title": "Weekly Keiko",
         "start_date": _START.isoformat(),
