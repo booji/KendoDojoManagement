@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 
@@ -218,5 +218,125 @@ describe("pending Promotion actions", () => {
 
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument())
     expect(screen.queryByText("Mukyū")).not.toBeInTheDocument()
+  })
+
+  it("holds the other entries' actions until an approval has refreshed", async () => {
+    // The refresh replaces the whole list, so a slow one would otherwise bring
+    // back an entry rejected in the meantime.
+    const pendingNidan = { ...pendingShodan, id: "e2", display_name: "Nidan (2-dan)" }
+    let history: () => Response | Promise<Response> = () => json([pendingShodan, pendingNidan])
+    serve({
+      ...baseRoutes,
+      [`/api/members/${MEMBER_ID}/grades`]: () => history(),
+      [`/api/members/${MEMBER_ID}/grades/current`]: () => json({ detail: "None" }, 404),
+      [`/api/members/${MEMBER_ID}/grades/e1/approve`]: () =>
+        json({ ...pendingShodan, status: "confirmed", assigned_by: "admin" }),
+    })
+
+    renderPage()
+    await userEvent.click(await screen.findByRole("button", { name: /show grade history/i }))
+    history = () => new Promise<Response>(() => {})
+    await userEvent.click(screen.getByRole("button", { name: "Approve Shodan (1-dan)" }))
+
+    expect(screen.getByRole("button", { name: "Reject Nidan (2-dan)" })).toBeDisabled()
+  })
+})
+
+describe.each([
+  {
+    name: "setting a grade as an Admin",
+    routes: {},
+    open: "Edit member grade",
+    select: "Select grade",
+    submit: "Save grade",
+    path: "grades",
+    saved:
+      "The grade was saved, but the current grade could not be refreshed. Reload the page to see it.",
+  },
+  {
+    name: "submitting your own grade as a Member",
+    routes: {
+      "/api/auth/me": () => json({ sub: "ai", email: "ai@dojo.test", role: "member" }),
+      "/api/accounts/me/member": () => json(member),
+    },
+    open: "Submit my grade",
+    select: "Select grade to propose",
+    submit: "Submit grade proposal",
+    path: "grades/propose",
+    saved:
+      "The grade was submitted, but the grade history could not be refreshed. Reload the page to see it.",
+  },
+])("$name", ({ routes, open, select, submit, path, saved }) => {
+  const historyUrl = `/api/members/${MEMBER_ID}/grades`
+  const saveUrl = `/api/members/${MEMBER_ID}/${path}`
+
+  /** Serve the page with a history GET and a save POST that a test can change. */
+  const setup = () => {
+    const answers = {
+      history: () => json([]),
+      save: () => json({ ...pendingShodan }, 201),
+    }
+    const saves = vi.fn()
+    vi.spyOn(global, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : (input as Request).url
+      if (url === saveUrl && init?.method === "POST") {
+        saves()
+        return answers.save()
+      }
+      if (url === historyUrl) return answers.history()
+      if (url === `${historyUrl}/current`) return json({ detail: "None" }, 404)
+      const all: Record<string, () => Response> = { ...baseRoutes, ...routes }
+      return all[url]?.() ?? json([])
+    })
+    renderPage()
+    return { answers, saves }
+  }
+
+  const fillAndSubmit = async () => {
+    await userEvent.click(await screen.findByRole("button", { name: open }))
+    await userEvent.click(await screen.findByRole("combobox", { name: select }))
+    await userEvent.click(await screen.findByRole("option", { name: "Shodan (1-dan)" }))
+    await userEvent.click(screen.getByRole("button", { name: submit }))
+  }
+
+  it("closes the dialog and says it was saved when only the refresh fails", async () => {
+    const { answers, saves } = setup()
+    await screen.findByText("Mukyū")
+    answers.history = () => json({ detail: "Boom" }, 500)
+
+    await fillAndSubmit()
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    expect(screen.getByRole("alert")).toHaveTextContent(saved)
+    expect(saves).toHaveBeenCalledTimes(1)
+  })
+
+  it("says it was saved even when the history had never loaded", async () => {
+    const { answers } = setup()
+    answers.history = () => json({ detail: "Boom" }, 500)
+    expect(await screen.findByText("Boom")).toBeInTheDocument()
+
+    await fillAndSubmit()
+
+    expect(await screen.findByText(saved)).toBeInTheDocument()
+  })
+
+  it("shows why the save failed in the dialog, and lets it be retried", async () => {
+    const { answers, saves } = setup()
+    answers.save = () => json({ detail: "Refused by the server" }, 422)
+
+    await fillAndSubmit()
+
+    const dialog = await screen.findByRole("dialog")
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Refused by the server")
+
+    answers.save = () => json(pendingShodan, 201)
+    answers.history = () => json([pendingShodan])
+    await userEvent.click(within(dialog).getByRole("button", { name: submit }))
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Show grade history (1)" })).toBeInTheDocument()
+    expect(saves).toHaveBeenCalledTimes(2)
   })
 })
