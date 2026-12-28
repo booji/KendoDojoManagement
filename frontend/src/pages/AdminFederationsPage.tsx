@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import {
   listFederationCatalogue,
   createFederation,
@@ -121,27 +121,36 @@ export const AdminFederationCatalogue = () => {
   const catState: CatalogueLoadState =
     catResult && catResult.filters === filterKey ? catResult : { status: "loading" }
 
-  const loadFederations = useCallback(() => {
+  // Bumped by a write to load the list again. The effect then reads the filters
+  // of that moment, not those the write began under, and drops whatever an
+  // earlier load still brings: a late one would leave the table loading.
+  const [revision, setRevision] = useState(0)
+  const reload = () => setRevision((r) => r + 1)
+
+  useEffect(() => {
+    let superseded = false
+    const settle = (result: SettledCatalogue) => {
+      if (!superseded) setCatResult(result)
+    }
     listFederationCatalogue({
       search: debouncedSearch || undefined,
       type: typeFilter || undefined,
       continental_grouping: groupingFilter || undefined,
     })
       .then((feds) =>
-        setCatResult({ status: "ready", federations: feds, filters: filterKey })
+        settle({ status: "ready", federations: feds, filters: filterKey })
       )
       .catch((err: unknown) => {
-        setCatResult({
+        settle({
           status: "error",
           message: errorMessage(err, "Failed to load federations"),
           filters: filterKey,
         })
       })
-  }, [debouncedSearch, typeFilter, groupingFilter, filterKey])
-
-  useEffect(() => {
-    loadFederations()
-  }, [loadFederations])
+    return () => {
+      superseded = true
+    }
+  }, [debouncedSearch, typeFilter, groupingFilter, filterKey, revision])
 
   const openAdd = () => {
     setCatForm(EMPTY_CAT_FORM)
@@ -196,7 +205,7 @@ export const AdminFederationCatalogue = () => {
         await createFederation(body)
       }
       setModalOpen(false)
-      loadFederations()
+      reload()
     } catch (err) {
       setFormError(errorMessage(err, "Failed to save"))
     } finally {
@@ -208,7 +217,7 @@ export const AdminFederationCatalogue = () => {
     setToggleError(null)
     try {
       await updateFederation(fed.id, { is_pinned: !fed.is_pinned })
-      loadFederations()
+      reload()
     } catch (err) {
       setToggleError(errorMessage(err, "Failed to update pin"))
     }
@@ -222,7 +231,7 @@ export const AdminFederationCatalogue = () => {
       } else {
         await updateFederation(fed.id, { is_active: true })
       }
-      loadFederations()
+      reload()
     } catch (err) {
       setToggleError(errorMessage(err, "Failed to update status"))
     }
