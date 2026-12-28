@@ -23,7 +23,7 @@ from httpx import ASGITransport, AsyncClient
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.main import app
-from tests.dojo_settings_support import StubDojoSettingsRepo
+from tests.fake_repositories import InMemoryDojoSettingsRepository
 
 _ADMIN = AccountClaims(sub="admin-uuid", email="admin@dojo.test", role="admin")
 
@@ -39,10 +39,10 @@ def clear_overrides():
 
 
 @pytest.fixture()
-def settings_repo() -> StubDojoSettingsRepo:
+def settings_repo() -> InMemoryDojoSettingsRepository:
     from app.settings.dependencies import get_dojo_settings_repo  # noqa: PLC0415
 
-    repo = StubDojoSettingsRepo()
+    repo = InMemoryDojoSettingsRepository()
     app.dependency_overrides[get_dojo_settings_repo] = lambda: repo
     return repo
 
@@ -53,7 +53,7 @@ def settings_repo() -> StubDojoSettingsRepo:
 
 
 async def test_get_dojo_settings_returns_checkin_window_defaults(
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """GET /settings/dojo includes the new fields, defaulting to 60/120."""
     app.dependency_overrides[REQUIRE_MEMBER] = _admin_override
@@ -75,7 +75,7 @@ async def test_get_dojo_settings_returns_checkin_window_defaults(
 
 
 async def test_put_dojo_settings_updates_checkin_window_minutes(
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
 
@@ -97,7 +97,7 @@ async def test_put_dojo_settings_updates_checkin_window_minutes(
 
 
 async def test_put_dojo_settings_checkin_window_visible_on_get(
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
     app.dependency_overrides[REQUIRE_MEMBER] = _admin_override
@@ -125,7 +125,7 @@ async def test_put_dojo_settings_checkin_window_visible_on_get(
 
 
 async def test_put_dojo_settings_rejects_negative_before_minutes(
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
 
@@ -141,7 +141,7 @@ async def test_put_dojo_settings_rejects_negative_before_minutes(
 
 
 async def test_put_dojo_settings_rejects_negative_after_minutes(
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
 
@@ -157,7 +157,7 @@ async def test_put_dojo_settings_rejects_negative_after_minutes(
 
 
 async def test_put_dojo_settings_rejects_before_minutes_over_1440(
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
 
@@ -173,7 +173,7 @@ async def test_put_dojo_settings_rejects_before_minutes_over_1440(
 
 
 async def test_put_dojo_settings_rejects_after_minutes_over_1440(
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
 
@@ -189,7 +189,7 @@ async def test_put_dojo_settings_rejects_after_minutes_over_1440(
 
 
 async def test_put_dojo_settings_accepts_boundary_value_1440(
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """1440 (a full day) is the inclusive upper bound and must be accepted."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override

@@ -51,9 +51,14 @@ from app.sessions.repository import (
     SqlSessionTemplateRepository,
     SqlSessionTypeRepository,
 )
+from app.settings.repository import (
+    AbstractDojoSettingsRepository,
+    SqlDojoSettingsRepository,
+)
 from tests.fake_repositories import (
     InMemoryAccountRepository,
     InMemoryAttendanceRepository,
+    InMemoryDojoSettingsRepository,
     InMemoryMemberRepository,
     InMemoryPasskeyRepository,
     InMemoryReportRepository,
@@ -81,6 +86,8 @@ _PAIRS = [
     (AbstractAccountRepository, SqlAccountRepository),
     (AbstractPasskeyRepository, InMemoryPasskeyRepository),
     (AbstractPasskeyRepository, SqlPasskeyRepository),
+    (AbstractDojoSettingsRepository, InMemoryDojoSettingsRepository),
+    (AbstractDojoSettingsRepository, SqlDojoSettingsRepository),
 ]
 
 

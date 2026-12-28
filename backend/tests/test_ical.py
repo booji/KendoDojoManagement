@@ -28,8 +28,8 @@ from httpx import ASGITransport, AsyncClient
 from app.main import app
 from app.sessions.dependencies import get_session_instance_repo, get_session_type_repo
 from app.settings.dependencies import get_dojo_settings_repo
-from app.settings.repository import StubDojoSettingsRepository
 from tests.fake_repositories import (
+    InMemoryDojoSettingsRepository,
     InMemorySessionInstanceRepository,
     InMemorySessionTypeRepository,
 )
@@ -46,8 +46,8 @@ def clear_overrides():
 
 
 @pytest.fixture(autouse=True)
-def settings_repo() -> StubDojoSettingsRepository:
-    repo = StubDojoSettingsRepository()
+def settings_repo() -> InMemoryDojoSettingsRepository:
+    repo = InMemoryDojoSettingsRepository()
     app.dependency_overrides[get_dojo_settings_repo] = lambda: repo
     return repo
 

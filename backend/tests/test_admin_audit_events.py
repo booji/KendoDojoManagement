@@ -20,8 +20,12 @@ from app.main import app
 from app.members.dependencies import get_member_repo
 from app.reports.dependencies import get_report_repo
 from app.settings.dependencies import get_dojo_settings_repo
-from tests.dojo_settings_support import StubDojoSettingsRepo, default_dojo_settings
-from tests.fake_repositories import InMemoryMemberRepository, InMemoryReportRepository
+from tests.dojo_settings_support import default_dojo_settings
+from tests.fake_repositories import (
+    InMemoryDojoSettingsRepository,
+    InMemoryMemberRepository,
+    InMemoryReportRepository,
+)
 
 _ADMIN = AccountClaims(sub="admin-uuid", email="admin@dojo.test", role="admin")
 _IP = "203.0.113.9"
@@ -149,8 +153,8 @@ async def test_member_erasure_is_logged(db_client, member_repo, caplog) -> None:
 
 
 @pytest.fixture()
-def settings_repo() -> StubDojoSettingsRepo:
-    repo = StubDojoSettingsRepo()
+def settings_repo() -> InMemoryDojoSettingsRepository:
+    repo = InMemoryDojoSettingsRepository()
     app.dependency_overrides[get_dojo_settings_repo] = lambda: repo
     return repo
 

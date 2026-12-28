@@ -34,8 +34,8 @@ from app.main import app
 from app.sessions.dependencies import get_session_instance_repo, get_session_type_repo
 from app.sessions.ical import build_ical
 from app.settings.dependencies import get_dojo_settings_repo
-from app.settings.repository import StubDojoSettingsRepository
 from tests.fake_repositories import (
+    InMemoryDojoSettingsRepository,
     InMemorySessionInstanceRepository,
     InMemorySessionTypeRepository,
 )
@@ -198,7 +198,7 @@ def _clear_overrides():
 
 @pytest.fixture(autouse=True)
 def _settings_repo() -> None:
-    repo = StubDojoSettingsRepository()
+    repo = InMemoryDojoSettingsRepository()
     app.dependency_overrides[get_dojo_settings_repo] = lambda: repo
 
 

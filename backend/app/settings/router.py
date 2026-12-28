@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import re
 import uuid
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import field_validator
@@ -17,7 +17,17 @@ from app.dependencies import get_uow
 from app.settings.branding import project_branding
 from app.settings.dependencies import get_dojo_settings_repo
 from app.settings.images import sniff_image_kind
-from app.settings.repository import AbstractDojoSettingsRepository
+from app.settings.repository import (
+    AbstractDojoSettingsRepository,
+    DojoSettingsRecord,
+)
+from app.settings.schemas import (
+    BackgroundRead,
+    BrandingRead,
+    DojoSettingsRead,
+    LogoRead,
+    VersionRead,
+)
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -104,21 +114,25 @@ class DojoSettingsUpdate(PartialUpdate):
         return v
 
 
+def _to_response(record: DojoSettingsRecord) -> DojoSettingsRead:
+    return DojoSettingsRead(
+        dojo_name=record.dojo_name,
+        logo_url=record.logo_url,
+        primary_colour=record.primary_colour,
+        checkin_window_before_minutes=record.checkin_window_before_minutes,
+        checkin_window_after_minutes=record.checkin_window_after_minutes,
+        background_image_url=record.background_image_url,
+        login_show_background=record.login_show_background,
+        login_show_logo=record.login_show_logo,
+        login_show_name=record.login_show_name,
+    )
+
+
 @router.get("/dojo")
-async def get_dojo_settings(claims: _Member, repo: _SettingsRepo) -> dict[str, Any]:
+async def get_dojo_settings(claims: _Member, repo: _SettingsRepo) -> DojoSettingsRead:
     """Authenticated endpoint — returns dojo name, logo URL, and primary colour."""
     settings = await repo.get()
-    return {
-        "dojo_name": settings["dojo_name"],
-        "logo_url": settings["logo_url"],
-        "primary_colour": settings["primary_colour"],
-        "checkin_window_before_minutes": settings["checkin_window_before_minutes"],
-        "checkin_window_after_minutes": settings["checkin_window_after_minutes"],
-        "background_image_url": settings["background_image_url"],
-        "login_show_background": settings["login_show_background"],
-        "login_show_logo": settings["login_show_logo"],
-        "login_show_name": settings["login_show_name"],
-    }
+    return _to_response(settings)
 
 
 @router.put("/dojo")
@@ -127,7 +141,7 @@ async def update_dojo_settings(
     claims: _Admin,
     repo: _SettingsRepo,
     uow: _UoW,
-) -> dict[str, Any]:
+) -> DojoSettingsRead:
     """Admin-only — update dojo name and/or primary colour."""
     # Any valid hex is admissible: the frontend treats primary_colour as a brand
     # *hue* and derives per-theme AA-legible --primary shades from it (issue
@@ -137,34 +151,24 @@ async def update_dojo_settings(
     before = await repo.get()
     settings = await repo.update(data)
     # Before the commit: a write that commits always gets its event.
-    changed = changed_fields(before, settings, data)
+    changed = changed_fields(before.model_dump(), settings.model_dump(), data)
     await uow.commit()
     log_admin_event("dojo_settings_updated", claims.sub, changed_fields=changed)
-    return {
-        "dojo_name": settings["dojo_name"],
-        "logo_url": settings["logo_url"],
-        "primary_colour": settings["primary_colour"],
-        "checkin_window_before_minutes": settings["checkin_window_before_minutes"],
-        "checkin_window_after_minutes": settings["checkin_window_after_minutes"],
-        "background_image_url": settings["background_image_url"],
-        "login_show_background": settings["login_show_background"],
-        "login_show_logo": settings["login_show_logo"],
-        "login_show_name": settings["login_show_name"],
-    }
+    return _to_response(settings)
 
 
 @router.get("/version")
-async def get_version(claims: _Admin) -> dict[str, str]:
+async def get_version(claims: _Admin) -> VersionRead:
     """The Version this server is running: the release image's exact tag from
     KENDO_VERSION, or `dev` for any other build (#556).
 
     Admin-only: the exact Version would help an attacker pick known holes.
     """
-    return {"version": os.environ.get("KENDO_VERSION") or "dev"}
+    return VersionRead(version=os.environ.get("KENDO_VERSION") or "dev")
 
 
 @router.get("/branding")
-async def get_branding(repo: _SettingsRepo) -> dict[str, Any]:
+async def get_branding(repo: _SettingsRepo) -> BrandingRead:
     """Public, unauthenticated — returns the gated login-screen branding view."""
     settings = await repo.get()
     return project_branding(settings)
@@ -176,7 +180,7 @@ async def upload_logo(
     repo: _SettingsRepo,
     uow: _UoW,
     file: UploadFile = File(...),
-) -> dict[str, str]:
+) -> LogoRead:
     """Admin-only — upload a dojo logo image."""
     # Validate MIME type
     if file.content_type not in _ALLOWED_MIME:
@@ -206,7 +210,7 @@ async def upload_logo(
     await repo.update({"logo_url": logo_url})
     await uow.commit()
     log_admin_event("dojo_settings_updated", claims.sub, changed_fields=["logo_url"])
-    return {"logo_url": logo_url}
+    return LogoRead(logo_url=logo_url)
 
 
 @router.post("/background")
@@ -215,7 +219,7 @@ async def upload_background(
     repo: _SettingsRepo,
     uow: _UoW,
     file: UploadFile = File(...),
-) -> dict[str, str]:
+) -> BackgroundRead:
     """Admin-only — upload a login-screen background image."""
     if file.content_type not in _ALLOWED_MIME:
         allowed = ", ".join(sorted(_ALLOWED_MIME))
@@ -247,4 +251,4 @@ async def upload_background(
     log_admin_event(
         "dojo_settings_updated", claims.sub, changed_fields=["background_image_url"]
     )
-    return {"background_image_url": background_image_url}
+    return BackgroundRead(background_image_url=background_image_url)

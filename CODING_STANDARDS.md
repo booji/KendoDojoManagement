@@ -87,6 +87,28 @@ services depend on the Protocol, never the SQL class, so tests swap in the fakes
 in `backend/tests/fake_repositories.py`. The SQL class is built in
 `dependencies.py` by a `get_<thing>_repo` provider that takes the unit of work.
 
+Repositories return **records**, never `dict[str, Any]`, which switches the
+type checker off. `DojoSettingsRecord` (`app/settings/repository.py`) is the
+reference:
+
+- A frozen Pydantic model named `<Thing>Record`, declared in the repository
+  module, holding plain values. Dates and times keep the string format the API
+  already sends.
+- One `_to_record` maps the row, field by field. The record's fields have no
+  defaults, so a column the mapper forgets raises.
+- The fake in `fake_repositories.py` returns the same record.
+- Callers read attributes. A record has no `[...]` or `.get`; code that needs
+  field names at runtime, such as `changed_fields`, takes `model_dump()`.
+- A record is not a response. The router builds a model from `schemas.py` field
+  by field, so a secret such as a `token_hash` stays behind unless someone
+  names it.
+- Writes still take the dict from `PartialUpdate.changes()`, which keeps "left
+  out" and "null" distinct.
+
+`backend/tests/test_repository_conventions.py` enforces the return types.
+Repositories not converted yet are listed in its `UNCONVERTED`, which may only
+shrink.
+
 ### Unit of Work
 A request's transaction is the `AbstractUnitOfWork` from `app.dependencies.get_uow`.
 The route commits through `uow.commit()`; repositories never commit. The one
