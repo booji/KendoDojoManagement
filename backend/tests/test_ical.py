@@ -27,9 +27,10 @@ from httpx import ASGITransport, AsyncClient
 
 from app.main import app
 from app.sessions.dependencies import get_session_instance_repo, get_session_type_repo
+from app.sessions.repository import SessionInstanceRecord
 from app.settings.dependencies import get_dojo_settings_repo
-from app.settings.repository import StubDojoSettingsRepository
 from tests.fake_repositories import (
+    InMemoryDojoSettingsRepository,
     InMemorySessionInstanceRepository,
     InMemorySessionTypeRepository,
 )
@@ -46,8 +47,8 @@ def clear_overrides():
 
 
 @pytest.fixture(autouse=True)
-def settings_repo() -> StubDojoSettingsRepository:
-    repo = StubDojoSettingsRepository()
+def settings_repo() -> InMemoryDojoSettingsRepository:
+    repo = InMemoryDojoSettingsRepository()
     app.dependency_overrides[get_dojo_settings_repo] = lambda: repo
     return repo
 
@@ -83,7 +84,7 @@ async def _seed_instance(
     info: str | None = "Bring your shinai",
     coach_notes: str | None = None,
     cancelled: bool = False,
-) -> dict[str, Any]:
+) -> SessionInstanceRecord:
     return await instance_repo.add(
         {
             "title": title,
@@ -143,9 +144,7 @@ async def test_ical_endpoint_returns_valid_ical_structure(
 async def test_ical_feed_includes_vevent_with_summary(instance_repo, type_repo) -> None:
     """Each session instance must appear as a VEVENT with SUMMARY set to its title."""
     t = type_repo.seed(name="Men Waza Practice")
-    await _seed_instance(
-        instance_repo, title="Men Waza Practice", session_type_id=t["id"]
-    )
+    await _seed_instance(instance_repo, title="Men Waza Practice", session_type_id=t.id)
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
@@ -277,7 +276,7 @@ async def test_ical_vevent_uid_equals_instance_uuid(instance_repo, type_repo) ->
     ) as c:
         response = await c.get("/sessions/ical/My%20Dojo")
     body = response.text.replace("\r\n ", "")
-    assert f"UID:{inst['id']}" in body
+    assert f"UID:{inst.id}" in body
 
 
 async def test_ical_vevent_uid_stable_across_requests(instance_repo, type_repo) -> None:
@@ -288,8 +287,8 @@ async def test_ical_vevent_uid_stable_across_requests(instance_repo, type_repo) 
     ) as c:
         r1 = await c.get("/sessions/ical/My%20Dojo")
         r2 = await c.get("/sessions/ical/My%20Dojo")
-    assert f"UID:{inst['id']}" in r1.text
-    assert f"UID:{inst['id']}" in r2.text
+    assert f"UID:{inst.id}" in r1.text
+    assert f"UID:{inst.id}" in r2.text
 
 
 # ---------------------------------------------------------------------------
@@ -307,20 +306,20 @@ async def test_ical_feed_includes_all_upcoming_sessions(
     await _seed_instance(
         instance_repo,
         title="Session A",
-        session_type_id=ta["id"],
+        session_type_id=ta.id,
         instance_date="2099-06-02",
     )
     await _seed_instance(
         instance_repo,
         title="Session B",
-        session_type_id=tb["id"],
+        session_type_id=tb.id,
         instance_date="2099-06-09",
     )
     # Cancelled — must NOT appear
     await _seed_instance(
         instance_repo,
         title="Cancelled Session",
-        session_type_id=tc["id"],
+        session_type_id=tc.id,
         instance_date="2099-06-16",
         cancelled=True,
     )
@@ -360,13 +359,13 @@ async def test_ical_feed_multi_segment_single_vevent_envelope_no_leak(
                     "start_time": "18:30",
                     "duration_minutes": 70,  # ends 19:40
                     "coach_notes": "SECRET: footwork focus",
-                    "type_ids": [kihon["id"]],
+                    "type_ids": [kihon.id],
                 },
                 {
                     "start_time": "19:45",
                     "duration_minutes": 90,  # ends 21:15
                     "coach_notes": "SECRET: sparring pairs",
-                    "type_ids": [kihon["id"], jigeiko["id"]],
+                    "type_ids": [kihon.id, jigeiko.id],
                 },
             ],
             "location": "Main Dojo",
@@ -419,7 +418,8 @@ async def test_ical_feed_multi_segment_single_vevent_envelope_no_leak(
 # These test the pure function directly without going through the HTTP layer.
 # ---------------------------------------------------------------------------
 
-from app.sessions.ical import build_ical  # noqa: E402
+from app.sessions.ical import FeedSession, build_ical  # noqa: E402
+from tests.ical_support import feed_session  # noqa: E402
 
 
 def test_build_ical_empty_list_returns_valid_vcalendar() -> None:
@@ -476,7 +476,7 @@ def test_build_ical_excludes_cancelled_sessions() -> None:
             "cancelled": True,
         },
     ]
-    result = build_ical(sessions)
+    result = build_ical([feed_session(**s) for s in sessions])
     assert "SUMMARY:Active Session" in result
     assert "SUMMARY:Cancelled Session" not in result
     assert result.count("BEGIN:VEVENT") == 1
@@ -484,7 +484,7 @@ def test_build_ical_excludes_cancelled_sessions() -> None:
 
 def test_build_ical_strips_admin_only_fields() -> None:
     """build_ical must not include coach_notes or any other admin-only field
-    even when the caller passes them in the session dict."""
+    even when the caller passes them."""
     sessions = [
         {
             "id": "uid-secret",
@@ -504,7 +504,7 @@ def test_build_ical_strips_admin_only_fields() -> None:
             "cancelled": False,
         }
     ]
-    result = build_ical(sessions)
+    result = build_ical([feed_session(**s) for s in sessions])
     assert "SECRET" not in result
     assert "coach_notes" not in result.lower()
     # Public fields should be present
@@ -536,7 +536,7 @@ def test_build_ical_dtend_calculated_from_duration() -> None:
             "cancelled": False,
         }
     ]
-    result = build_ical(sessions)
+    result = build_ical([feed_session(**s) for s in sessions])
     # DTSTART: 2099-08-01 18:00  → 20990801T180000
     # DTEND:   2099-08-01 19:30  → 20990801T193000
     assert "DTSTART:20990801T180000" in result
@@ -562,7 +562,7 @@ def test_build_ical_vevent_ends_with_end_vevent() -> None:
             "cancelled": False,
         }
     ]
-    result = build_ical(sessions)
+    result = build_ical([feed_session(**s) for s in sessions])
     assert "END:VEVENT" in result
 
 
@@ -585,7 +585,7 @@ def test_build_ical_escapes_crlf_injection_in_summary() -> None:
             "cancelled": False,
         }
     ]
-    result = build_ical(sessions)
+    result = build_ical([feed_session(**s) for s in sessions])
     # Real CRLF line breaks must only occur between iCal property lines —
     # none of the injected text should produce a standalone CRLF-prefixed property.
     lines = result.replace("\r\n ", "").split("\r\n")
@@ -630,8 +630,8 @@ async def test_ical_feed_is_named_after_the_dojo(
 # ---------------------------------------------------------------------------
 
 
-def _session_with_info(info: str) -> dict[str, Any]:
-    return {
+def _session_with_info(info: str, **overrides: Any) -> FeedSession:
+    fields: dict[str, Any] = {
         "id": "uid-md",
         "title": "Keiko",
         "date": "2099-10-01",
@@ -640,6 +640,7 @@ def _session_with_info(info: str) -> dict[str, Any]:
         ],
         "info": info,
     }
+    return feed_session(**{**fields, **overrides})
 
 
 def _property(ical: str, name: str) -> str:
@@ -690,14 +691,14 @@ def test_build_ical_description_renders_info_markdown_as_plain_text(
 
 
 def test_build_ical_alt_description_is_html() -> None:
-    session = {
-        **_session_with_info("**Bring** <b>x</b>"),
-        "segments": [
+    session = _session_with_info(
+        "**Bring** <b>x</b>",
+        segments=[
             {"start_time": "19:00", "duration_minutes": 30, "type_names": ["Kihon"]},
             {"start_time": "19:30", "duration_minutes": 60, "type_names": ["Jigeiko"]},
         ],
-        "checkin_link": "https://dojo.example/checkin/session/1?a=1&b=2",
-    }
+        checkin_link="https://dojo.example/checkin/session/1?a=1&b=2",
+    )
     result = build_ical([session])
     assert "X-ALT-DESC;FMTTYPE=text/html:" in result
     link = "https://dojo.example/checkin/session/1?a=1&amp;b=2"

@@ -77,7 +77,7 @@ class SqlMemberDirectory:
                     **({"claim_attempted_at": datetime.now(UTC)} if claim else {}),
                 }
             )
-            member_id = member["id"]
+            member_id = member.id
         return member_id
 
     async def barred_status(self, email: str) -> MembershipStatus | None:

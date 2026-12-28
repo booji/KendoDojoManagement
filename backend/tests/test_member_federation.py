@@ -40,7 +40,10 @@ from app.member_federations.repository import (
 )
 from app.members.db_models import Member
 from app.members.dependencies import get_member_repo  # noqa: F401
-from tests.fake_repositories import InMemoryMemberRepository
+from tests.fake_repositories import (
+    InMemoryFederationRepository,
+    InMemoryMemberRepository,
+)
 
 # ---------------------------------------------------------------------------
 # Auth helpers
@@ -96,60 +99,6 @@ _MEMBER_B_RECORD: dict[str, Any] = {
     "membership_status": "active",
 }
 
-_FED_RECORD: dict[str, Any] = {
-    "id": _FED_ID,
-    "name": "All Japan Kendo Federation",
-    "abbreviation": "AJKF",
-    "is_active": True,
-    "is_pinned": False,
-}
-
-
-class StubFederationRepo:
-    """Minimal in-memory federation repository."""
-
-    def __init__(self) -> None:
-        self._store: dict[str, dict[str, Any]] = {
-            _FED_RECORD["id"]: dict(_FED_RECORD),
-        }
-
-    async def get(self, federation_id: str) -> dict[str, Any] | None:
-        return self._store.get(federation_id)
-
-    async def add(self, data: dict[str, Any]) -> dict[str, Any]:
-        new_id = str(uuid.uuid4())
-        record = {"id": new_id, "is_active": True, "is_pinned": False, **data}
-        self._store[new_id] = record
-        return record
-
-    async def update(
-        self, federation_id: str, data: dict[str, Any]
-    ) -> dict[str, Any] | None:
-        record = self._store.get(federation_id)
-        if record is None:
-            return None
-        record.update(data)
-        return record
-
-    async def deactivate(self, federation_id: str) -> dict[str, Any] | None:
-        record = self._store.get(federation_id)
-        if record is None:
-            return None
-        record["is_active"] = False
-        return record
-
-    async def list(
-        self,
-        type: str | None = None,
-        continental_grouping: str | None = None,
-        search: str | None = None,
-        include_inactive: bool = False,
-    ) -> list[dict[str, Any]]:
-        results = list(self._store.values())
-        if not include_inactive:
-            results = [r for r in results if r.get("is_active", True)]
-        return results
-
 
 class StubMemberFederationRepo:
     """In-memory stand-in for a MemberFederation repository.
@@ -169,7 +118,9 @@ class StubMemberFederationRepo:
 
     async def add(self, data: dict[str, Any]) -> MemberFederationRecord:
         new_id = str(uuid.uuid4())
-        record = MemberFederationRecord(id=new_id, **_iso_dates(data))
+        # The column is nullable: left out, it reads back as None.
+        row = {"renewal_date": None, **_iso_dates(data)}
+        record = MemberFederationRecord(id=new_id, **row)
         self._store[new_id] = record
         return record
 
@@ -217,8 +168,10 @@ def member_repo() -> InMemoryMemberRepository:
 
 
 @pytest.fixture()
-def fed_repo() -> StubFederationRepo:
-    repo = StubFederationRepo()
+def fed_repo() -> InMemoryFederationRepository:
+    repo = InMemoryFederationRepository(
+        [{"id": _FED_ID, "name": "All Japan Kendo Federation", "abbreviation": "AJKF"}]
+    )
     app.dependency_overrides[get_federation_repo] = lambda: repo
     return repo
 

@@ -7,7 +7,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 
 from app.attendance.dependencies import get_attendance_repo
-from app.attendance.repository import AbstractAttendanceRepository
+from app.attendance.repository import (
+    AbstractAttendanceRepository,
+    AttendanceRecord,
+    MemberAttendanceRecord,
+    NamedAttendanceRecord,
+)
 from app.attendance.schemas import (
     AddVisitorRequest,
     AttendanceRead,
@@ -22,7 +27,10 @@ from app.members.dependencies import get_current_member_id
 from app.sessions.checkin_window import CheckinWindowStatus, classify_checkin_window
 from app.sessions.dependencies import get_session_instance_repo
 from app.sessions.envelope import envelope_bounds
-from app.sessions.repository import AbstractSessionInstanceRepository
+from app.sessions.repository import (
+    AbstractSessionInstanceRepository,
+    SessionInstanceRecord,
+)
 from app.settings.dependencies import get_dojo_settings_repo
 from app.settings.repository import AbstractDojoSettingsRepository
 
@@ -52,10 +60,43 @@ def _require_member_id(member_id: str | None) -> str:
     return member_id
 
 
-def _session_envelope_datetimes(session: dict) -> tuple[datetime, datetime]:
+def _to_attendance_response(
+    record: AttendanceRecord, display_name: str | None
+) -> AttendanceRead:
+    return AttendanceRead(
+        id=record.id,
+        session_id=record.session_id,
+        member_id=record.member_id,
+        visitor_name=record.visitor_name,
+        checked_in_at=record.checked_in_at,
+        recorded_by=record.recorded_by,
+        display_name=display_name,
+    )
+
+
+def _to_named_response(record: NamedAttendanceRecord) -> AttendanceRead:
+    return _to_attendance_response(record, record.display_name)
+
+
+def _to_history_response(record: MemberAttendanceRecord) -> MemberAttendanceRead:
+    return MemberAttendanceRead(
+        id=record.id,
+        session_id=record.session_id,
+        member_id=record.member_id,
+        visitor_name=record.visitor_name,
+        checked_in_at=record.checked_in_at,
+        recorded_by=record.recorded_by,
+        session_title=record.session_title,
+        session_date=record.session_date,
+    )
+
+
+def _session_envelope_datetimes(
+    session: SessionInstanceRecord,
+) -> tuple[datetime, datetime]:
     # end_time may be "24:00" or beyond when a segment runs to/past midnight;
     # envelope_bounds rolls those hours into the next day rather than crashing.
-    return envelope_bounds(session["date"], session["start_time"], session["end_time"])
+    return envelope_bounds(session.date, session.start_time, session.end_time)
 
 
 @router.post("/sessions/{session_id}/checkin")
@@ -74,7 +115,7 @@ async def checkin_to_session(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
         )
-    if session.get("cancelled"):
+    if session.cancelled:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Session is cancelled"
         )
@@ -85,17 +126,17 @@ async def checkin_to_session(
         )
     session_start, session_end = _session_envelope_datetimes(session)
     settings = await settings_repo.get()
-    override_before = session.get("checkin_window_before_minutes")
-    override_after = session.get("checkin_window_after_minutes")
+    override_before = session.checkin_window_before_minutes
+    override_after = session.checkin_window_after_minutes
     effective_before = (
         override_before
         if override_before is not None
-        else settings["checkin_window_before_minutes"]
+        else settings.checkin_window_before_minutes
     )
     effective_after = (
         override_after
         if override_after is not None
-        else settings["checkin_window_after_minutes"]
+        else settings.checkin_window_after_minutes
     )
     window = classify_checkin_window(
         session_start=session_start,
@@ -126,7 +167,7 @@ async def checkin_to_session(
         str(session_id), member_id, current_user.sub
     )
     await uow.commit()
-    return AttendanceRead(**record)
+    return _to_attendance_response(record, display_name=None)
 
 
 @router.get("/sessions/{session_id}/attendance")
@@ -142,7 +183,7 @@ async def list_session_attendance(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
         )
     records = await attendance_repo.list_for_session(str(session_id))
-    return [AttendanceRead(**r) for r in records]
+    return [_to_named_response(r) for r in records]
 
 
 @router.post("/sessions/{session_id}/attendance", status_code=status.HTTP_201_CREATED)
@@ -163,7 +204,7 @@ async def admin_mark_attended(
         str(session_id), str(body.member_id), current_user.sub
     )
     await uow.commit()
-    return AttendanceRead(**record)
+    return _to_named_response(record)
 
 
 @router.delete(
@@ -205,7 +246,7 @@ async def add_visitor(
         str(session_id), body.visitor_name, current_user.sub
     )
     await uow.commit()
-    return AttendanceRead(**record)
+    return _to_attendance_response(record, display_name=None)
 
 
 @router.get("/members/{member_id}/attendance")
@@ -230,4 +271,4 @@ async def get_member_attendance_history(
                 detail="Cannot access another member's attendance history",
             )
     records = await attendance_repo.list_for_member(str(member_id))
-    return [MemberAttendanceRead(**r) for r in records]
+    return [_to_history_response(r) for r in records]

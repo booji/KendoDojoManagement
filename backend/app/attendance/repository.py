@@ -1,55 +1,101 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 from sqlalchemy import false, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.attendance.db_models import Attendance
+from app.core.record import Record
 from app.members.db_models import Member
 from app.members.schemas import member_name
 from app.sessions.db_models import SessionInstance
+
+
+class AttendanceRecord(Record):
+    """One attendee of a Session: a Member, or a Visitor with only a name."""
+
+    id: str
+    session_id: str
+    member_id: str | None
+    visitor_name: str | None
+    checked_in_at: str
+    recorded_by: str
+
+
+class NamedAttendanceRecord(AttendanceRecord):
+    """With the Member's name as shown, None for a Visitor."""
+
+    display_name: str | None
+
+
+class MemberAttendanceRecord(AttendanceRecord):
+    """With the Session it was at, for a Member's Attendance history."""
+
+    session_title: str
+    session_date: str
+
+
+class AttendanceFiguresRecord(Record):
+    """A Session's Attendance as one caller sees it."""
+
+    attendance_count: int
+    is_checked_in: bool
 
 
 @runtime_checkable
 class AbstractAttendanceRepository(Protocol):
     async def check_in(
         self, session_id: str, member_id: str, recorded_by: str
-    ) -> dict[str, Any]: ...
+    ) -> AttendanceRecord: ...
 
-    async def list_for_session(self, session_id: str) -> list[dict[str, Any]]: ...
+    async def list_for_session(
+        self, session_id: str
+    ) -> list[NamedAttendanceRecord]: ...
 
     async def get_by_session_member(
         self, session_id: str, member_id: str
-    ) -> dict[str, Any] | None: ...
+    ) -> AttendanceRecord | None: ...
 
     async def admin_mark_attended(
         self, session_id: str, member_id: str, recorded_by: str
-    ) -> dict[str, Any]: ...
+    ) -> NamedAttendanceRecord: ...
 
     async def remove_attendance(self, session_id: str, member_id: str) -> bool: ...
 
     async def add_visitor(
         self, session_id: str, visitor_name: str, recorded_by: str
-    ) -> dict[str, Any]: ...
+    ) -> AttendanceRecord: ...
 
-    async def list_for_member(self, member_id: str) -> list[dict[str, Any]]: ...
+    async def list_for_member(self, member_id: str) -> list[MemberAttendanceRecord]: ...
 
     async def summary_for_sessions(
         self, session_ids: list[str], member_id: str | None
-    ) -> dict[str, dict[str, Any]]: ...
+    ) -> dict[str, AttendanceFiguresRecord]: ...
 
 
-def _attendance_to_dict(obj: Attendance) -> dict[str, Any]:
-    return {
-        "id": obj.id,
-        "session_id": obj.session_id,
-        "member_id": obj.member_id,
-        "visitor_name": obj.visitor_name,
-        "checked_in_at": obj.checked_in_at,
-        "recorded_by": obj.recorded_by,
-    }
+def _to_record(row: Attendance) -> AttendanceRecord:
+    return AttendanceRecord(
+        id=row.id,
+        session_id=row.session_id,
+        member_id=row.member_id,
+        visitor_name=row.visitor_name,
+        checked_in_at=row.checked_in_at,
+        recorded_by=row.recorded_by,
+    )
+
+
+def _to_named_record(
+    row: Attendance,
+    display_name: str | None,
+    first_name: str | None,
+    surname: str | None,
+) -> NamedAttendanceRecord:
+    return NamedAttendanceRecord(
+        **_to_record(row).model_dump(),
+        display_name=member_name(display_name, first_name, surname),
+    )
 
 
 class SqlAttendanceRepository:
@@ -58,7 +104,7 @@ class SqlAttendanceRepository:
 
     async def check_in(
         self, session_id: str, member_id: str, recorded_by: str
-    ) -> dict[str, Any]:
+    ) -> AttendanceRecord:
         obj = Attendance(
             session_id=session_id,
             member_id=member_id,
@@ -67,27 +113,24 @@ class SqlAttendanceRepository:
         )
         self._session.add(obj)
         await self._session.flush()
-        return _attendance_to_dict(obj)
+        return _to_record(obj)
 
-    async def list_for_session(self, session_id: str) -> list[dict[str, Any]]:
+    async def list_for_session(self, session_id: str) -> list[NamedAttendanceRecord]:
         result = await self._session.execute(
             select(Attendance, Member.display_name, Member.first_name, Member.surname)
             .outerjoin(Member, Attendance.member_id == Member.id)
             .where(Attendance.session_id == session_id)
         )
         return [
-            {
-                **_attendance_to_dict(row.Attendance),
-                "display_name": member_name(
-                    row.display_name, row.first_name, row.surname
-                ),
-            }
+            _to_named_record(
+                row.Attendance, row.display_name, row.first_name, row.surname
+            )
             for row in result.all()
         ]
 
     async def get_by_session_member(
         self, session_id: str, member_id: str
-    ) -> dict[str, Any] | None:
+    ) -> AttendanceRecord | None:
         result = await self._session.execute(
             select(Attendance).where(
                 Attendance.session_id == session_id,
@@ -95,11 +138,11 @@ class SqlAttendanceRepository:
             )
         )
         obj = result.scalar_one_or_none()
-        return _attendance_to_dict(obj) if obj else None
+        return _to_record(obj) if obj else None
 
     async def admin_mark_attended(
         self, session_id: str, member_id: str, recorded_by: str
-    ) -> dict[str, Any]:
+    ) -> NamedAttendanceRecord:
         obj = Attendance(
             session_id=session_id,
             member_id=member_id,
@@ -115,10 +158,9 @@ class SqlAttendanceRepository:
             .where(Attendance.id == obj.id)
         )
         row = result.one()
-        return {
-            **_attendance_to_dict(row.Attendance),
-            "display_name": member_name(row.display_name, row.first_name, row.surname),
-        }
+        return _to_named_record(
+            row.Attendance, row.display_name, row.first_name, row.surname
+        )
 
     async def remove_attendance(self, session_id: str, member_id: str) -> bool:
         result = await self._session.execute(
@@ -136,7 +178,7 @@ class SqlAttendanceRepository:
 
     async def add_visitor(
         self, session_id: str, visitor_name: str, recorded_by: str
-    ) -> dict[str, Any]:
+    ) -> AttendanceRecord:
         obj = Attendance(
             session_id=session_id,
             member_id=None,
@@ -146,9 +188,9 @@ class SqlAttendanceRepository:
         )
         self._session.add(obj)
         await self._session.flush()
-        return _attendance_to_dict(obj)
+        return _to_record(obj)
 
-    async def list_for_member(self, member_id: str) -> list[dict[str, Any]]:
+    async def list_for_member(self, member_id: str) -> list[MemberAttendanceRecord]:
         result = await self._session.execute(
             select(Attendance, SessionInstance.title, SessionInstance.date)
             .join(SessionInstance, Attendance.session_id == SessionInstance.id)
@@ -156,17 +198,17 @@ class SqlAttendanceRepository:
             .order_by(SessionInstance.date.desc(), Attendance.checked_in_at.desc())
         )
         return [
-            {
-                **_attendance_to_dict(row.Attendance),
-                "session_title": row.title,
-                "session_date": row.date,
-            }
+            MemberAttendanceRecord(
+                **_to_record(row.Attendance).model_dump(),
+                session_title=row.title,
+                session_date=row.date,
+            )
             for row in result.all()
         ]
 
     async def summary_for_sessions(
         self, session_ids: list[str], member_id: str | None
-    ) -> dict[str, dict[str, Any]]:
+    ) -> dict[str, AttendanceFiguresRecord]:
         """Attendance count, and whether member_id is among the attendees, for
         every requested session -- in one query.
 
@@ -196,15 +238,11 @@ class SqlAttendanceRepository:
             .group_by(Attendance.session_id)
         )
         found = {
-            row.session_id: {
-                "attendance_count": row.attendance_count,
-                "is_checked_in": row.own_records > 0,
-            }
+            row.session_id: AttendanceFiguresRecord(
+                attendance_count=row.attendance_count,
+                is_checked_in=row.own_records > 0,
+            )
             for row in result.all()
         }
-        return {
-            session_id: found.get(
-                session_id, {"attendance_count": 0, "is_checked_in": False}
-            )
-            for session_id in session_ids
-        }
+        nobody = AttendanceFiguresRecord(attendance_count=0, is_checked_in=False)
+        return {session_id: found.get(session_id, nobody) for session_id in session_ids}

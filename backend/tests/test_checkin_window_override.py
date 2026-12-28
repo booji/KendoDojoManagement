@@ -36,9 +36,11 @@ from app.auth.guards import REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.main import app
 from app.sessions.dependencies import get_session_instance_repo
+from app.sessions.repository import SessionInstanceRecord
 from app.settings.dependencies import get_dojo_settings_repo
 from tests.fake_repositories import (
     InMemoryAttendanceRepository,
+    InMemoryDojoSettingsRepository,
     InMemorySessionInstanceRepository,
 )
 
@@ -76,7 +78,7 @@ class _WindowSessionRepo(InMemorySessionInstanceRepository):
         end: datetime | None = None,
         checkin_window_before_minutes: int | None = None,
         checkin_window_after_minutes: int | None = None,
-    ) -> dict[str, Any]:
+    ) -> SessionInstanceRecord:
         now = datetime.now()
         start = start if start is not None else now
         end = end if end is not None else now + timedelta(minutes=60)
@@ -96,28 +98,6 @@ class _WindowSessionRepo(InMemorySessionInstanceRepository):
                 }
             ],
         )
-
-
-class StubDojoSettingsRepo:
-    def __init__(
-        self,
-        before_minutes: int = _DEFAULT_BEFORE_MINUTES,
-        after_minutes: int = _DEFAULT_AFTER_MINUTES,
-    ) -> None:
-        self._settings: dict[str, Any] = {
-            "dojo_name": "My Dojo",
-            "logo_url": None,
-            "primary_colour": "#4F46E5",
-            "checkin_window_before_minutes": before_minutes,
-            "checkin_window_after_minutes": after_minutes,
-        }
-
-    async def get(self) -> dict[str, Any]:
-        return dict(self._settings)
-
-    async def update(self, data: dict[str, Any]) -> dict[str, Any]:
-        self._settings.update(data)
-        return dict(self._settings)
 
 
 @pytest.fixture(autouse=True)
@@ -153,8 +133,8 @@ def attendance_repo() -> InMemoryAttendanceRepository:
 
 
 @pytest.fixture()
-def settings_repo() -> StubDojoSettingsRepo:
-    repo = StubDojoSettingsRepo()
+def settings_repo() -> InMemoryDojoSettingsRepository:
+    repo = InMemoryDojoSettingsRepository()
     app.dependency_overrides[get_dojo_settings_repo] = lambda: repo
     return repo
 
@@ -174,7 +154,7 @@ async def _post_checkin(session_id: str) -> Any:
 async def test_before_override_opens_checkin_when_dojo_default_would_be_too_early(
     session_repo: _WindowSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """Dojo default before-minutes is 60. Session starts in 90 minutes, so
     the dojo default would classify this as TOO_EARLY. A per-session
@@ -189,7 +169,7 @@ async def test_before_override_opens_checkin_when_dojo_default_would_be_too_earl
     )
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    response = await _post_checkin(session["id"])
+    response = await _post_checkin(session.id)
 
     assert response.status_code == 200
 
@@ -202,7 +182,7 @@ async def test_before_override_opens_checkin_when_dojo_default_would_be_too_earl
 async def test_after_override_opens_checkin_when_dojo_default_would_be_closed(
     session_repo: _WindowSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """Dojo default after-minutes is 120. Session ended 150 minutes ago, so
     the dojo default would classify this as CLOSED. A per-session override
@@ -218,7 +198,7 @@ async def test_after_override_opens_checkin_when_dojo_default_would_be_closed(
     )
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    response = await _post_checkin(session["id"])
+    response = await _post_checkin(session.id)
 
     assert response.status_code == 200
 
@@ -231,7 +211,7 @@ async def test_after_override_opens_checkin_when_dojo_default_would_be_closed(
 async def test_null_override_falls_back_to_dojo_default_too_early(
     session_repo: _WindowSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """No override set (both fields NULL) — behaviour matches dojo default:
     a session starting beyond the default 60-minute before-window is
@@ -243,7 +223,7 @@ async def test_null_override_falls_back_to_dojo_default_too_early(
     )
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    response = await _post_checkin(session["id"])
+    response = await _post_checkin(session.id)
 
     assert response.status_code == 403
     assert response.json()["detail"]["reason"] == "too_early"
@@ -257,7 +237,7 @@ async def test_null_override_falls_back_to_dojo_default_too_early(
 async def test_before_overridden_after_null_resolves_independently(
     session_repo: _WindowSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """before is overridden to 120 (opens the window for a session starting
     in 90 min, which the dojo default of 60 would reject); after is left
@@ -276,7 +256,7 @@ async def test_before_overridden_after_null_resolves_independently(
     )
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    response = await _post_checkin(session["id"])
+    response = await _post_checkin(session.id)
 
     assert response.status_code == 200
 
@@ -284,7 +264,7 @@ async def test_before_overridden_after_null_resolves_independently(
 async def test_after_overridden_before_null_resolves_independently(
     session_repo: _WindowSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """after is overridden to 200 (opens the window for a session that
     ended 150 min ago, which the dojo default of 120 would reject); before
@@ -303,7 +283,7 @@ async def test_after_overridden_before_null_resolves_independently(
     )
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    response = await _post_checkin(session["id"])
+    response = await _post_checkin(session.id)
 
     assert response.status_code == 403
     assert response.json()["detail"]["reason"] == "too_early"
@@ -318,7 +298,7 @@ async def test_after_overridden_before_null_resolves_independently(
 async def test_changing_dojo_default_affects_session_without_override(
     session_repo: _WindowSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """A session with no override is TOO_EARLY under the original 60-minute
     default. Raising the dojo default to 120 (without touching the
@@ -330,13 +310,13 @@ async def test_changing_dojo_default_affects_session_without_override(
     )
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    first = await _post_checkin(session["id"])
+    first = await _post_checkin(session.id)
     assert first.status_code == 403
     assert first.json()["detail"]["reason"] == "too_early"
 
     await settings_repo.update({"checkin_window_before_minutes": 120})
 
-    second = await _post_checkin(session["id"])
+    second = await _post_checkin(session.id)
     assert second.status_code == 200
 
 
@@ -410,7 +390,9 @@ async def test_sql_session_instance_repo_get_returns_override_minutes(
         SessionInstance,
         SessionInstanceSegment,
     )
-    from app.sessions.repository import SqlSessionInstanceRepository
+    from app.sessions.repository import (
+        SqlSessionInstanceRepository,
+    )
 
     instance_id = str(uuid.uuid4())
     instance = SessionInstance(
@@ -435,6 +417,6 @@ async def test_sql_session_instance_repo_get_returns_override_minutes(
     record = await repo.get(instance_id)
 
     assert record is not None
-    assert record["checkin_window_before_minutes"] == 120
-    assert record["checkin_window_after_minutes"] is None
-    assert record["end_time"] == "24:30"
+    assert record.checkin_window_before_minutes == 120
+    assert record.checkin_window_after_minutes is None
+    assert record.end_time == "24:30"

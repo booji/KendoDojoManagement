@@ -34,6 +34,8 @@ from pydantic import ValidationError
 from app.sessions.ical import build_ical
 from app.sessions.schemas import SegmentCreate
 from app.sessions.service import generate_instances
+from tests.fake_repositories import InMemorySessionTemplateRepository
+from tests.ical_support import feed_session
 
 
 def _session_with_segment(**seg_overrides):
@@ -43,14 +45,9 @@ def _session_with_segment(**seg_overrides):
         "type_names": ["Basics"],
     }
     segment.update(seg_overrides)
-    return {
-        "id": "uid-1",
-        "title": "Evening Training",
-        "date": "2099-11-07",
-        "info": None,
-        "cancelled": False,
-        "segments": [segment],
-    }
+    return feed_session(
+        id="uid-1", title="Evening Training", date="2099-11-07", segments=[segment]
+    )
 
 
 def _description_line(ical: str) -> str:
@@ -156,13 +153,13 @@ def test_title_is_trimmed() -> None:
 
 
 def test_generate_instances_copies_title() -> None:
-    template = {
-        "id": str(uuid.uuid4()),
-        "title": "Tuesday Keiko",
-        "start_date": "2025-03-04",  # Tuesday
-        "recurrence_days": [1],
-        "interval_weeks": 1,
-        "segments": [
+    template = InMemorySessionTemplateRepository().seed(
+        id=str(uuid.uuid4()),
+        title="Tuesday Keiko",
+        start_date="2025-03-04",  # Tuesday
+        recurrence_days=[1],
+        interval_weeks=1,
+        segments=[
             {
                 "start_time": "19:00",
                 "duration_minutes": 60,
@@ -170,7 +167,7 @@ def test_generate_instances_copies_title() -> None:
                 "type_ids": ["t1"],
             }
         ],
-    }
+    )
 
     instances = generate_instances(template, date(2025, 3, 18))
     assert len(instances) >= 2
@@ -181,7 +178,7 @@ def test_generate_instances_copies_title() -> None:
     # Overridable per instance: mutating one instance never reaches the
     # template or a sibling.
     instances[0]["segments"][0]["title"] = "Different"
-    assert template["segments"][0]["title"] == "Warm up"
+    assert template.segments[0].title == "Warm up"
     assert instances[1]["segments"][0]["title"] == "Warm up"
 
 
@@ -198,8 +195,7 @@ def test_segment_create_drops_note() -> None:
 def test_segment_line_omits_a_lingering_note() -> None:
     """Rows written before the column was dropped must not reach the feed.
 
-    The renderer takes dicts straight from the repository, so it filters by
-    allow-list rather than trusting the caller's keys.
+    The feed's segment model declares no note, so one handed to it is dropped.
     """
     ical = build_ical([_session_with_segment(title="Kihon", note="stale text")])
     assert "Kihon" in ical

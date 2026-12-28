@@ -17,8 +17,8 @@ from __future__ import annotations
 from typing import Any
 
 # Canonical default dojo-settings payload — the shape returned by
-# GET /settings/dojo when nothing has been saved. Keep this in step with the
-# response body assembled in app/settings/router.py.
+# GET /settings/dojo when nothing has been saved. Written out by hand, not built
+# from app/settings, so that a change to the response fails a test.
 DEFAULT_DOJO_SETTINGS: dict[str, Any] = {
     "dojo_name": "My Dojo",
     "logo_url": None,
@@ -37,23 +37,3 @@ def default_dojo_settings(**overrides: Any) -> dict[str, Any]:
     payload = dict(DEFAULT_DOJO_SETTINGS)
     payload.update(overrides)
     return payload
-
-
-class StubDojoSettingsRepo:
-    """In-memory stand-in for the dojo settings repository — no real DB.
-
-    Starts from the canonical default payload so it stays in step with the real
-    response shape. ``update`` merges partial data exactly as the router expects,
-    and both ``get`` and ``update`` hand back copies so callers can't mutate the
-    stored state by accident.
-    """
-
-    def __init__(self, **overrides: Any) -> None:
-        self._settings: dict[str, Any] = default_dojo_settings(**overrides)
-
-    async def get(self) -> dict[str, Any]:
-        return dict(self._settings)
-
-    async def update(self, data: dict[str, Any]) -> dict[str, Any]:
-        self._settings.update(data)
-        return dict(self._settings)

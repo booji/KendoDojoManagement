@@ -5,11 +5,13 @@ https://www.kendo-fik.org/organization/affiliate saved in tests/fixtures: the
 live page is fetched only when a maintainer runs the script.
 """
 
+import io
 from pathlib import Path
 
 import pytest
 
-from app.federations.fik_catalogue import validate
+from app.federations.fik_catalogue import FikAffiliate, load, validate
+from scripts import update_fik_affiliates
 from scripts.update_fik_affiliates import LayoutError, parse_affiliates
 
 _PAGE = (Path(__file__).parent / "fixtures" / "fik_affiliate_page.html").read_text(
@@ -17,16 +19,16 @@ _PAGE = (Path(__file__).parent / "fixtures" / "fik_affiliate_page.html").read_te
 )
 
 
-def _by_key(records: list[dict]) -> dict[str, dict]:
-    return {r["source_key"]: r for r in records}
+def _by_key(affiliates: list[FikAffiliate]) -> dict[str, FikAffiliate]:
+    return {a.source_key: a for a in affiliates}
 
 
 def test_parses_every_entry_on_the_saved_page() -> None:
-    records = parse_affiliates(_PAGE)
+    affiliates = parse_affiliates(_PAGE)
 
-    assert len(records) == 13
-    assert _by_key(records)["HU"]["name"] == "Hungarian Kendo, Iaido & Jodo Federation"
-    assert _by_key(records)["ZA"] == {
+    assert len(affiliates) == 13
+    assert _by_key(affiliates)["HU"].name == "Hungarian Kendo, Iaido & Jodo Federation"
+    assert _by_key(affiliates)["ZA"].model_dump() == {
         "source_key": "ZA",
         "name": "South African Kendo Federation",
         "iso_code": "ZA",
@@ -36,30 +38,30 @@ def test_parses_every_entry_on_the_saved_page() -> None:
     }
 
 
-def test_parsed_records_pass_the_schema_check() -> None:
+def test_parsed_affiliates_pass_the_schema_check() -> None:
     validate(parse_affiliates(_PAGE))
 
 
 def test_hawaii_is_a_us_subdivision_and_its_bare_url_gets_https() -> None:
     hawaii = _by_key(parse_affiliates(_PAGE))["US-HI"]
 
-    assert hawaii["name"] == "Hawaii Kendo Federation"
-    assert hawaii["continental_grouping"] == "Pan-Am"
-    assert hawaii["website"] == "https://www.hawaiikendofederation.org"
+    assert hawaii.name == "Hawaii Kendo Federation"
+    assert hawaii.continental_grouping == "Pan-Am"
+    assert hawaii.website == "https://www.hawaiikendofederation.org"
 
 
 def test_special_status_affiliates() -> None:
-    records = _by_key(parse_affiliates(_PAGE))
+    affiliates = _by_key(parse_affiliates(_PAGE))
 
-    assert records["AW"]["type"] == "Special Status"
-    assert records["MO"]["type"] == "Special Status"
-    assert records["MO"]["continental_grouping"] == "Asia"
+    assert affiliates["AW"].type == "Special Status"
+    assert affiliates["MO"].type == "Special Status"
+    assert affiliates["MO"].continental_grouping == "Asia"
 
 
 def test_continental_and_international_bodies_have_no_iso_code() -> None:
-    records = _by_key(parse_affiliates(_PAGE))
+    affiliates = _by_key(parse_affiliates(_PAGE))
 
-    assert records["fik"] == {
+    assert affiliates["fik"].model_dump() == {
         "source_key": "fik",
         "name": "International Kendo Federation",
         "iso_code": None,
@@ -67,19 +69,19 @@ def test_continental_and_international_bodies_have_no_iso_code() -> None:
         "website": "https://www.kendo-fik.org",
         "type": "Global Body",
     }
-    assert records["ekf"]["name"] == "European Kendo Federation"
-    assert records["ekf"]["type"] == "Regional Body"
-    assert records["ekf"]["website"] == "https://www.ekf-eu.com"
-    assert records["lakc"]["name"] == "Latin American Kendo Confederation"
-    assert records["lakc"]["continental_grouping"] == "Pan-Am"
+    assert affiliates["ekf"].name == "European Kendo Federation"
+    assert affiliates["ekf"].type == "Regional Body"
+    assert affiliates["ekf"].website == "https://www.ekf-eu.com"
+    assert affiliates["lakc"].name == "Latin American Kendo Confederation"
+    assert affiliates["lakc"].continental_grouping == "Pan-Am"
 
 
 def test_homepage_variants() -> None:
-    records = _by_key(parse_affiliates(_PAGE))
+    affiliates = _by_key(parse_affiliates(_PAGE))
 
-    assert records["CO"]["website"] == "https://kendocolombia.org/"  # plain text
-    assert records["HU"]["website"] == "https://www.kendo.hu"  # first of three
-    assert records["CN"]["website"] is None  # no Homepage field at all
+    assert affiliates["CO"].website == "https://kendocolombia.org/"  # plain text
+    assert affiliates["HU"].website == "https://www.kendo.hu"  # first of three
+    assert affiliates["CN"].website is None  # no Homepage field at all
 
 
 def test_no_officials_are_kept() -> None:
@@ -111,3 +113,28 @@ def test_an_entry_without_a_name_fails_loudly() -> None:
 
     with pytest.raises(LayoutError, match="HUNGARY"):
         parse_affiliates(page)
+
+
+def test_the_written_file_is_the_list_that_load_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "affiliates.json"
+    monkeypatch.setattr(update_fik_affiliates, "CATALOGUE_PATH", path)
+    monkeypatch.setattr(
+        "urllib.request.urlopen", lambda *_, **__: io.BytesIO(_PAGE.encode())
+    )
+
+    update_fik_affiliates.main()
+
+    assert load(path) == parse_affiliates(_PAGE)
+    # The layout a maintainer reviews as a diff.
+    assert """
+  {
+    "source_key": "ZA",
+    "name": "South African Kendo Federation",
+    "iso_code": "ZA",
+    "continental_grouping": "Africa",
+    "website": "https://www.sakf.co.za",
+    "type": "National"
+  },
+""" in path.read_text(encoding="utf-8")

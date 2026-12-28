@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
@@ -10,7 +10,7 @@ from app.auth.schemas import AccountClaims
 from app.db.unit_of_work import AbstractUnitOfWork
 from app.dependencies import get_uow
 from app.federations.dependencies import get_federation_repo
-from app.federations.repository import AbstractFederationRepository
+from app.federations.repository import AbstractFederationRepository, FederationRecord
 from app.federations.schemas import (
     FederationCreate,
     FederationResponse,
@@ -25,17 +25,17 @@ _Admin = Annotated[AccountClaims, Depends(REQUIRE_ADMIN)]
 _Member = Annotated[AccountClaims, Depends(REQUIRE_MEMBER)]
 
 
-def _to_response(record: dict[str, Any]) -> FederationResponse:
+def _to_response(record: FederationRecord) -> FederationResponse:
     return FederationResponse(
-        id=record["id"],
-        name=record["name"],
-        abbreviation=record.get("abbreviation"),
-        iso_code=record.get("iso_code"),
-        website=record.get("website"),
-        continental_grouping=record.get("continental_grouping"),
-        type=record.get("type"),
-        is_pinned=record.get("is_pinned", False),
-        is_active=record.get("is_active", True),
+        id=record.id,
+        name=record.name,
+        abbreviation=record.abbreviation,
+        iso_code=record.iso_code,
+        website=record.website,
+        continental_grouping=record.continental_grouping,
+        type=record.type,
+        is_pinned=record.is_pinned,
+        is_active=record.is_active,
     )
 
 

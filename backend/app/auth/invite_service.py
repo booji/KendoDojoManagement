@@ -20,19 +20,21 @@ from __future__ import annotations
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, NoReturn
+from typing import NoReturn
 
 from fastapi import HTTPException, status
 
 from app import config
 from app.auth.account_repository import AbstractAccountRepository, AccountRecord
-from app.auth.invite_repository import AbstractInviteRepository
+from app.auth.invite_repository import AbstractInviteRepository, InviteRecord
 from app.auth.member_directory import member_directory_for
 from app.auth.passkey_ceremony import CeremonyFailed, PasskeyCeremony
 from app.auth.passkey_service import AUTH_FAILED
 from app.auth.schemas import (
     InviteCreateRequest,
+    InviteMintResponse,
     InviteRedeemCompleteRequest,
+    InviteStatus,
     PasskeyRegisterCompleteResponse,
 )
 from app.core.security_logger import log_security_event
@@ -58,16 +60,12 @@ def invite_link(token: str) -> str:
     return f"{config.WEBAUTHN_ORIGIN}/invite/{token}"
 
 
-def invite_status(
-    record: dict[str, Any],
-) -> Literal["pending", "redeemed", "expired", "revoked"]:
-    if record.get("revoked_at") is not None:
+def invite_status(invite: InviteRecord) -> InviteStatus:
+    if invite.revoked_at is not None:
         return "revoked"
-    if record.get("redeemed_at") is not None:
+    if invite.redeemed_at is not None:
         return "redeemed"
-    expires_at = record["expires_at"]
-    if isinstance(expires_at, str):
-        expires_at = datetime.fromisoformat(expires_at)
+    expires_at = invite.expires_at
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=UTC)
     if expires_at < datetime.now(UTC):
@@ -75,8 +73,8 @@ def invite_status(
     return "pending"
 
 
-def _is_usable(record: dict[str, Any]) -> bool:
-    return invite_status(record) == "pending"
+def _is_usable(invite: InviteRecord) -> bool:
+    return invite_status(invite) == "pending"
 
 
 async def mint_invite(
@@ -85,7 +83,7 @@ async def mint_invite(
     repo: AbstractInviteRepository,
     accounts: AbstractAccountRepository,
     uow: AbstractUnitOfWork,
-) -> dict[str, Any]:
+) -> InviteMintResponse:
     if await accounts.find_by_email(payload.email) is not None:
         # An invite must never be a way to attach a credential to a live
         # account: the link-holder would gain access and the account's owner
@@ -123,11 +121,17 @@ async def mint_invite(
             "issued_by": issued_by,
         }
     )
-    return {**record, "token": plaintext, "link": invite_link(plaintext)}
+    return InviteMintResponse(
+        id=record.id,
+        email=record.email,
+        token=plaintext,
+        link=invite_link(plaintext),
+        expires_at=record.expires_at,
+    )
 
 
 async def _create_invited_account(
-    record: dict[str, Any],
+    record: InviteRecord,
     accounts: AbstractAccountRepository,
     uow: AbstractUnitOfWork,
 ) -> AccountRecord | None:
@@ -142,12 +146,12 @@ async def _create_invited_account(
     one (#432).
     """
     directory = member_directory_for(uow)
-    if await accounts.find_by_email(record["email"]) is not None:
+    if await accounts.find_by_email(record.email) is not None:
         return None
-    if await directory.barred_status(record["email"]) is not None:
+    if await directory.barred_status(record.email) is not None:
         return None
     member_id = await directory.ensure_member(
-        record["email"], record["first_name"], record["surname"]
+        record.email, record.first_name, record.surname
     )
     return await accounts.create(member_id)
 
@@ -178,7 +182,7 @@ async def invite_redeem_begin(
     account = None
     if record is not None and _is_usable(record):
         account = await _create_invited_account(record, accounts, uow)
-    name = record["email"] if record is not None else ""
+    name = record.email if record is not None else ""
     return await ceremony.begin_invite(token, account, name)
 
 
@@ -197,7 +201,7 @@ async def invite_redeem_complete(
     if record is None or not _is_usable(record):
         _refuse()
 
-    account = await accounts.find_by_email(record["email"])
+    account = await accounts.find_by_email(record.email)
     if account is None:
         _refuse()
 
@@ -217,14 +221,14 @@ async def invite_redeem_complete(
     except CeremonyFailed:
         _refuse(account.id)
 
-    if await invites.mark_redeemed(record["id"]) is None:
+    if await invites.mark_redeemed(record.id) is None:
         # Redeemed or revoked since it was read. The conditional update is the
         # only point at which that is knowable, so refuse here
         # and let the uncommitted passkey roll back with the transaction.
         _refuse(account.id)
     return PasskeyRegisterCompleteResponse(
         sub=account.id,
-        email=record["email"],
+        email=record.email,
         role=account.role,
         show_nudge=True,
     )

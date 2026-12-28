@@ -29,7 +29,7 @@ class Member(UUIDBase):
     display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     dob: Mapped[str | None] = mapped_column(IsoDate(), nullable=True)
     join_date: Mapped[str] = mapped_column(IsoDate(), nullable=False)
-    membership_status: Mapped[str] = mapped_column(
+    membership_status: Mapped[MembershipStatus] = mapped_column(
         String(20), nullable=False, default="active"
     )
     is_coach: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

@@ -1,7 +1,7 @@
 """Unit / integration tests for issue #39 — Recovery codes.
 
-Uses StubRepository pattern — NO real DB. Dependencies are overridden via
-app.dependency_overrides to inject in-memory stubs.
+Mostly NO real DB: dependencies are overridden via app.dependency_overrides
+to inject in-memory repositories.
 
 Acceptance criteria exercised here:
   1. recovery_codes table fields: id, user_id, code_hash, set_id, used_at, created_at
@@ -19,7 +19,6 @@ import asyncio
 import re
 import uuid
 from datetime import UTC, datetime
-from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -31,6 +30,11 @@ from httpx import ASGITransport, AsyncClient
 from app.auth.guards import REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.main import app
+from tests.account_support import seed_account
+from tests.fake_repositories import (
+    InMemoryPasskeyRepository,
+    InMemoryRecoveryRepository,
+)
 
 # Code format: three 4-char alphanumeric segments separated by hyphens
 _CODE_PATTERN = re.compile(r"^[a-zA-Z0-9]{4}-[a-zA-Z0-9]{4}-[a-zA-Z0-9]{4}$")
@@ -52,131 +56,6 @@ def _user_b_override():
 
 
 # ---------------------------------------------------------------------------
-# Stub passkey repository (mirrors test_passkey_management.py)
-# ---------------------------------------------------------------------------
-
-
-class StubPasskeyRepo:
-    """In-memory stand-in for a PasskeyCredential repository."""
-
-    def __init__(self) -> None:
-        self._store: dict[str, dict[str, Any]] = {}
-
-    def _seed(
-        self,
-        user_id: str,
-        *,
-        label: str = "My Passkey",
-    ) -> dict[str, Any]:
-        pk_id = str(uuid.uuid4())
-        record: dict[str, Any] = {
-            "id": pk_id,
-            "user_id": user_id,
-            "credential_id": b"fake-cred-id-" + pk_id.encode(),
-            "public_key": b"fake-public-key",
-            "label": label,
-            "aaguid": None,
-            "sign_count": 0,
-            "created_at": datetime.now(UTC),
-            "last_used_at": None,
-        }
-        self._store[pk_id] = record
-        return record
-
-    async def list_for_user(self, user_id: str) -> list[dict[str, Any]]:
-        return [r for r in self._store.values() if r["user_id"] == user_id]
-
-    async def get(self, passkey_id: str) -> dict[str, Any] | None:
-        return self._store.get(passkey_id)
-
-    async def update_label(
-        self, passkey_id: str, user_id: str, label: str
-    ) -> dict[str, Any] | None:
-        record = self._store.get(passkey_id)
-        if record is None or record["user_id"] != user_id:
-            return None
-        record["label"] = label
-        return record
-
-    async def delete(self, passkey_id: str, user_id: str) -> bool:
-        record = self._store.get(passkey_id)
-        if record is None or record["user_id"] != user_id:
-            return False
-        del self._store[passkey_id]
-        return True
-
-    async def count_for_user(self, user_id: str) -> int:
-        return sum(1 for r in self._store.values() if r["user_id"] == user_id)
-
-
-# ---------------------------------------------------------------------------
-# Stub recovery repository
-# ---------------------------------------------------------------------------
-
-
-class StubRecoveryRepo:
-    """In-memory stand-in for an AbstractRecoveryRepository."""
-
-    def __init__(self) -> None:
-        # Each entry: {id, user_id, code_hash, set_id, used_at, created_at}
-        self._store: list[dict[str, Any]] = []
-
-    def _seed(
-        self,
-        user_id: str,
-        code_hash: str = "bcrypt-hash",
-        set_id: str | None = None,
-        used_at: datetime | None = None,
-    ) -> dict[str, Any]:
-        record: dict[str, Any] = {
-            "id": str(uuid.uuid4()),
-            "user_id": user_id,
-            "code_hash": code_hash,
-            "set_id": set_id or str(uuid.uuid4()),
-            "used_at": used_at,
-            "created_at": datetime.now(UTC),
-        }
-        self._store.append(record)
-        return record
-
-    async def create_codes(
-        self, user_id: str, hashed_codes: list[str], set_id: str
-    ) -> list[dict[str, Any]]:
-        records = []
-        for h in hashed_codes:
-            record: dict[str, Any] = {
-                "id": str(uuid.uuid4()),
-                "user_id": user_id,
-                "code_hash": h,
-                "set_id": set_id,
-                "used_at": None,
-                "created_at": datetime.now(UTC),
-            }
-            self._store.append(record)
-            records.append(record)
-        return records
-
-    async def has_active_set(self, user_id: str) -> bool:
-        return any(
-            r["user_id"] == user_id and r["used_at"] is None for r in self._store
-        )
-
-    async def invalidate_all(self, user_id: str) -> None:
-        now = datetime.now(UTC)
-        for r in self._store:
-            if r["user_id"] == user_id and r["used_at"] is None:
-                r["used_at"] = now
-
-    async def count_unused(self, user_id: str) -> int:
-        return sum(
-            1 for r in self._store if r["user_id"] == user_id and r["used_at"] is None
-        )
-
-    async def get_all_for_user(self, user_id: str) -> list[dict[str, Any]]:
-        return [r for r in self._store if r["user_id"] == user_id]
-
-
-# ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
 
@@ -188,19 +67,19 @@ def clear_overrides():
 
 
 @pytest.fixture()
-def passkey_repo() -> StubPasskeyRepo:
+def passkey_repo() -> InMemoryPasskeyRepository:
     from app.auth.dependencies import get_passkey_repo  # exists
 
-    repo = StubPasskeyRepo()
+    repo = InMemoryPasskeyRepository()
     app.dependency_overrides[get_passkey_repo] = lambda: repo
     return repo
 
 
 @pytest.fixture()
-def recovery_repo() -> StubRecoveryRepo:
+def recovery_repo() -> InMemoryRecoveryRepository:
     from app.auth.dependencies import get_recovery_repo  # red: does not exist yet
 
-    repo = StubRecoveryRepo()
+    repo = InMemoryRecoveryRepository()
     app.dependency_overrides[get_recovery_repo] = lambda: repo
     return repo
 
@@ -257,7 +136,7 @@ def test_stored_records_contain_code_hash_not_plaintext() -> None:
     """After generating codes, stored records have code_hash, not plaintext."""
     from app.auth.recovery_service import generate_recovery_codes  # red
 
-    repo = StubRecoveryRepo()
+    repo = InMemoryRecoveryRepository()
     codes = generate_recovery_codes()
 
     async def _run():
@@ -266,30 +145,30 @@ def test_stored_records_contain_code_hash_not_plaintext() -> None:
         dummy_hashes = ["$2b$12$fakehash" + str(i) for i in range(8)]
         records = await repo.create_codes(_USER_A.sub, dummy_hashes, set_id)
         for record, code in zip(records, codes):
-            assert record["code_hash"] != code, (
+            assert record.code_hash != code, (
                 "Plaintext code was stored instead of its bcrypt hash"
             )
-            assert record["used_at"] is None
-            assert record["set_id"] == set_id
+            assert record.used_at is None
+            assert record.set_id == set_id
 
     asyncio.run(_run())
 
 
 def test_stored_records_have_required_fields() -> None:
     """Stored recovery code records include id, user_id, code_hash, set_id, used_at, created_at."""
-    repo = StubRecoveryRepo()
-    record = repo._seed(_USER_A.sub)
+    repo = InMemoryRecoveryRepository()
+    record = repo.seed(user_id=_USER_A.sub)
 
     required = {"id", "user_id", "code_hash", "set_id", "used_at", "created_at"}
-    missing = required - set(record.keys())
+    missing = required - set(record.model_dump())
     assert not missing, f"Missing fields in recovery code record: {missing}"
 
 
 def test_stored_records_used_at_is_none_initially() -> None:
     """Freshly generated codes have used_at=None."""
-    repo = StubRecoveryRepo()
-    record = repo._seed(_USER_A.sub)
-    assert record["used_at"] is None
+    repo = InMemoryRecoveryRepository()
+    record = repo.seed(user_id=_USER_A.sub)
+    assert record.used_at is None
 
 
 # ---------------------------------------------------------------------------
@@ -299,17 +178,17 @@ def test_stored_records_used_at_is_none_initially() -> None:
 
 def test_regenerate_invalidates_old_codes() -> None:
     """After invalidate_all, old codes have used_at set."""
-    repo = StubRecoveryRepo()
+    repo = InMemoryRecoveryRepository()
     old_set_id = str(uuid.uuid4())
     for _ in range(8):
-        repo._seed(_USER_A.sub, set_id=old_set_id)
+        repo.seed(user_id=_USER_A.sub, set_id=old_set_id)
 
     async def _run():
         await repo.invalidate_all(_USER_A.sub)
         old_codes = await repo.get_all_for_user(_USER_A.sub)
         for c in old_codes:
-            if c["set_id"] == old_set_id:
-                assert c["used_at"] is not None, (
+            if c.set_id == old_set_id:
+                assert c.used_at is not None, (
                     "Old code was not invalidated after regenerate"
                 )
 
@@ -323,10 +202,10 @@ def test_regenerate_invalidates_old_codes() -> None:
 
 def test_count_unused_reflects_actual_unused_codes() -> None:
     """count_unused returns only codes where used_at is None."""
-    repo = StubRecoveryRepo()
-    repo._seed(_USER_A.sub, used_at=None)
-    repo._seed(_USER_A.sub, used_at=None)
-    repo._seed(_USER_A.sub, used_at=datetime.now(UTC))
+    repo = InMemoryRecoveryRepository()
+    repo.seed(user_id=_USER_A.sub, used_at=None)
+    repo.seed(user_id=_USER_A.sub, used_at=None)
+    repo.seed(user_id=_USER_A.sub, used_at=datetime.now(UTC))
 
     async def _run():
         count = await repo.count_unused(_USER_A.sub)
@@ -343,7 +222,7 @@ def test_count_unused_reflects_actual_unused_codes() -> None:
 async def test_generate_endpoint_returns_8_codes(passkey_repo, recovery_repo) -> None:
     """POST /auth/recovery/codes/generate returns a list of 8 plaintext codes."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    passkey_repo._seed(_USER_A.sub)
+    passkey_repo.seed(user_id=_USER_A.sub)
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -356,6 +235,7 @@ async def test_generate_endpoint_returns_8_codes(passkey_repo, recovery_repo) ->
     codes = body.get("codes")
     assert codes is not None, "Response missing 'codes' field"
     assert len(codes) == 8, f"Expected 8 codes, got {len(codes)}"
+    assert body == {"codes": codes}, "Nothing but the codes may be sent"
 
 
 async def test_generate_endpoint_codes_match_format(
@@ -363,7 +243,7 @@ async def test_generate_endpoint_codes_match_format(
 ) -> None:
     """POST /auth/recovery/codes/generate returns codes in xxxx-xxxx-xxxx format."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    passkey_repo._seed(_USER_A.sub)
+    passkey_repo.seed(user_id=_USER_A.sub)
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -383,10 +263,10 @@ async def test_generate_endpoint_returns_409_if_set_exists(
 ) -> None:
     """POST /auth/recovery/codes/generate returns 409 if an active set already exists."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    passkey_repo._seed(_USER_A.sub)
+    passkey_repo.seed(user_id=_USER_A.sub)
     # Seed an existing active set
     for _ in range(8):
-        recovery_repo._seed(_USER_A.sub, used_at=None)
+        recovery_repo.seed(user_id=_USER_A.sub, used_at=None)
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -417,10 +297,10 @@ async def test_regenerate_endpoint_returns_8_new_codes(
 ) -> None:
     """POST /auth/recovery/codes/regenerate returns 8 new plaintext codes."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    passkey_repo._seed(_USER_A.sub)
+    passkey_repo.seed(user_id=_USER_A.sub)
     old_set_id = str(uuid.uuid4())
     for _ in range(8):
-        recovery_repo._seed(_USER_A.sub, set_id=old_set_id)
+        recovery_repo.seed(user_id=_USER_A.sub, set_id=old_set_id)
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -432,6 +312,7 @@ async def test_regenerate_endpoint_returns_8_new_codes(
     codes = body.get("codes")
     assert codes is not None, "Response missing 'codes' field"
     assert len(codes) == 8, f"Expected 8 codes, got {len(codes)}"
+    assert body == {"codes": codes}, "Nothing but the codes may be sent"
 
 
 async def test_regenerate_endpoint_invalidates_old_set(
@@ -439,10 +320,10 @@ async def test_regenerate_endpoint_invalidates_old_set(
 ) -> None:
     """POST /auth/recovery/codes/regenerate marks old codes as used_at (not None)."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    passkey_repo._seed(_USER_A.sub)
+    passkey_repo.seed(user_id=_USER_A.sub)
     old_set_id = str(uuid.uuid4())
     for _ in range(8):
-        recovery_repo._seed(_USER_A.sub, set_id=old_set_id)
+        recovery_repo.seed(user_id=_USER_A.sub, set_id=old_set_id)
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -450,10 +331,15 @@ async def test_regenerate_endpoint_invalidates_old_set(
         await c.post("/auth/recovery/codes/regenerate")
 
     # After regeneration, old set codes must have used_at set
-    old_codes = [r for r in recovery_repo._store if r["set_id"] == old_set_id]
+    old_codes = [
+        code
+        for code in await recovery_repo.get_all_for_user(_USER_A.sub)
+        if code.set_id == old_set_id
+    ]
+    assert len(old_codes) == 8
     for code in old_codes:
-        assert code["used_at"] is not None, (
-            f"Old code {code['id']} was not invalidated after regenerate"
+        assert code.used_at is not None, (
+            f"Old code {code.id} was not invalidated after regenerate"
         )
 
 
@@ -478,11 +364,11 @@ async def test_status_endpoint_returns_unused_count_and_has_set(
 ) -> None:
     """GET /auth/recovery/codes/status returns unused_count and has_set."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    passkey_repo._seed(_USER_A.sub)
+    passkey_repo.seed(user_id=_USER_A.sub)
     for _ in range(6):
-        recovery_repo._seed(_USER_A.sub, used_at=None)
+        recovery_repo.seed(user_id=_USER_A.sub, used_at=None)
     for _ in range(2):
-        recovery_repo._seed(_USER_A.sub, used_at=datetime.now(UTC))
+        recovery_repo.seed(user_id=_USER_A.sub, used_at=datetime.now(UTC))
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -502,7 +388,7 @@ async def test_status_endpoint_has_set_false_when_no_codes(
 ) -> None:
     """GET /auth/recovery/codes/status returns has_set=False and unused_count=0 when empty."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    passkey_repo._seed(_USER_A.sub)
+    passkey_repo.seed(user_id=_USER_A.sub)
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -520,9 +406,9 @@ async def test_status_endpoint_never_returns_plaintext_codes(
 ) -> None:
     """GET /auth/recovery/codes/status must not include any plaintext code values."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    passkey_repo._seed(_USER_A.sub)
+    passkey_repo.seed(user_id=_USER_A.sub)
     for _ in range(8):
-        recovery_repo._seed(_USER_A.sub, used_at=None)
+        recovery_repo.seed(user_id=_USER_A.sub, used_at=None)
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -547,6 +433,36 @@ async def test_status_endpoint_requires_authentication(
 
 
 # ---------------------------------------------------------------------------
+# The bodies, over the real repository (#697)
+# ---------------------------------------------------------------------------
+
+
+async def test_the_recovery_code_bodies(db_client) -> None:
+    """Exactly these keys, so a code's hash or id cannot slip in."""
+    account_id = await seed_account(db_client, _USER_A.email)
+    app.dependency_overrides[REQUIRE_MEMBER] = lambda: _USER_A.model_copy(
+        update={"sub": account_id}
+    )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test/api"
+    ) as c:
+        before = await c.get("/auth/recovery/codes/status")
+        generated = await c.post("/auth/recovery/codes/generate")
+        regenerated = await c.post("/auth/recovery/codes/regenerate")
+        after = await c.get("/auth/recovery/codes/status")
+
+    assert before.json() == {"unused_count": 0, "has_set": False}
+    for response in (generated, regenerated):
+        assert response.status_code == 200
+        assert list(response.json()) == ["codes"]
+        assert len(response.json()["codes"]) == 8
+        assert all(_CODE_PATTERN.match(code) for code in response.json()["codes"])
+    assert generated.json() != regenerated.json()
+    assert after.json() == {"unused_count": 8, "has_set": True}
+
+
+# ---------------------------------------------------------------------------
 # AC5 — DELETE /auth/passkeys/{id} blocked if last passkey AND no unused codes
 # ---------------------------------------------------------------------------
 
@@ -557,8 +473,8 @@ async def test_delete_last_passkey_blocked_when_no_recovery_codes(
     """DELETE /auth/passkeys/{id} returns 400 when it is caller's last passkey
     AND there are zero unused recovery codes."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    record = passkey_repo._seed(_USER_A.sub, label="Only Key")
-    pk_id = record["id"]
+    record = passkey_repo.seed(user_id=_USER_A.sub, label="Only Key")
+    pk_id = record.id
     # No recovery codes — unused_count == 0
 
     async with AsyncClient(
@@ -574,11 +490,11 @@ async def test_delete_last_passkey_blocked_even_with_all_codes_used(
 ) -> None:
     """DELETE /auth/passkeys/{id} returns 400 when last passkey AND all recovery codes consumed."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    record = passkey_repo._seed(_USER_A.sub, label="Only Key")
-    pk_id = record["id"]
+    record = passkey_repo.seed(user_id=_USER_A.sub, label="Only Key")
+    pk_id = record.id
     # All codes are used (used_at is set)
     for _ in range(8):
-        recovery_repo._seed(_USER_A.sub, used_at=datetime.now(UTC))
+        recovery_repo.seed(user_id=_USER_A.sub, used_at=datetime.now(UTC))
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -597,11 +513,11 @@ async def test_delete_last_passkey_allowed_when_recovery_codes_exist(
     has at least one unused recovery code available.
     """
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    record = passkey_repo._seed(_USER_A.sub, label="Only Key")
-    pk_id = record["id"]
+    record = passkey_repo.seed(user_id=_USER_A.sub, label="Only Key")
+    pk_id = record.id
     # Seed 8 active (unused) recovery codes
     for _ in range(8):
-        recovery_repo._seed(_USER_A.sub, used_at=None)
+        recovery_repo.seed(user_id=_USER_A.sub, used_at=None)
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -616,9 +532,9 @@ async def test_delete_non_last_passkey_not_affected_by_recovery_codes(
 ) -> None:
     """DELETE /auth/passkeys/{id} succeeds normally when caller has multiple passkeys."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    passkey_repo._seed(_USER_A.sub, label="Keep")
-    record2 = passkey_repo._seed(_USER_A.sub, label="Delete Me")
-    pk_id = record2["id"]
+    passkey_repo.seed(user_id=_USER_A.sub, label="Keep")
+    record2 = passkey_repo.seed(user_id=_USER_A.sub, label="Delete Me")
+    pk_id = record2.id
     # No recovery codes — but this should still succeed (not the last passkey)
 
     async with AsyncClient(

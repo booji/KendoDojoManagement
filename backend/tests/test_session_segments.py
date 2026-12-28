@@ -104,7 +104,7 @@ async def test_create_session_with_one_segment_then_read_back(
     the segment (with its ordered type_ids) present in the response."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
     app.dependency_overrides[REQUIRE_MEMBER] = _admin_override
-    type_ids = [t["id"] for t in await type_repo.list()]
+    type_ids = [t.id for t in await type_repo.list()]
 
     payload = {
         "title": "Tuesday Evening Keiko",
@@ -159,7 +159,7 @@ async def test_create_session_missing_title_returns_422(
 ) -> None:
     """A session payload without a title must be rejected with 422."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
-    type_ids = [t["id"] for t in await type_repo.list()]
+    type_ids = [t.id for t in await type_repo.list()]
     payload = {
         "date": "2026-06-30",
         "segments": [
@@ -183,7 +183,7 @@ async def test_session_read_response_has_no_legacy_type_column(
     """The session-level `session_type_id` column is gone; type information
     only exists inside segments now."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
-    type_ids = [t["id"] for t in await type_repo.list()]
+    type_ids = [t.id for t in await type_repo.list()]
     payload = {
         "title": "No Legacy Column Session",
         "date": "2026-07-01",
@@ -285,7 +285,7 @@ async def test_create_session_with_unknown_template_returns_422(
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
     template_repo = InMemorySessionTemplateRepository()
     app.dependency_overrides[get_session_template_repo] = lambda: template_repo
-    known = (await type_repo.list())[0]["id"]
+    known = (await type_repo.list())[0].id
     payload = {
         "title": "Orphan",
         "date": "2026-07-03",
@@ -311,7 +311,7 @@ async def test_unknown_type_is_422_on_every_segment_write(
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
     template_repo = InMemorySessionTemplateRepository()
     app.dependency_overrides[get_session_template_repo] = lambda: template_repo
-    known = (await type_repo.list())[0]["id"]
+    known = (await type_repo.list())[0].id
     good = [{"start_time": "19:00", "duration_minutes": 60, "type_ids": [known]}]
     bad = [{**good[0], "type_ids": ["00000000-0000-0000-0000-000000000099"]}]
     template_body = {"title": "Keiko", "start_date": "2026-07-06"}
@@ -330,22 +330,16 @@ async def test_unknown_type_is_422_on_every_segment_write(
                 "/sessions/templates",
                 json={**template_body, "end_date": "2026-08-06", "segments": bad},
             ),
-            await c.patch(
-                f"/sessions/templates/{template['id']}", json={"segments": bad}
-            ),
-            await c.put(f"/sessions/{instance['id']}", json={"segments": bad}),
+            await c.patch(f"/sessions/templates/{template.id}", json={"segments": bad}),
+            await c.put(f"/sessions/{instance.id}", json={"segments": bad}),
         ]
 
     for response in responses:
         assert response.status_code == 422, response.text
         assert response.json()["detail"] == "Session type not found"
     assert len(await template_repo.list()) == 1
-    assert (await template_repo.get(template["id"]))["segments"][0]["type_ids"] == [
-        known
-    ]
-    assert (await instance_repo.get(instance["id"]))["segments"][0]["type_ids"] == [
-        known
-    ]
+    assert (await template_repo.get(template.id)).segments[0].type_ids == [known]
+    assert (await instance_repo.get(instance.id)).segments[0].type_ids == [known]
 
 
 async def test_create_session_with_nonpositive_duration_returns_422(
@@ -353,7 +347,7 @@ async def test_create_session_with_nonpositive_duration_returns_422(
 ) -> None:
     """A segment with duration_minutes <= 0 must be rejected."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
-    type_ids = [t["id"] for t in await type_repo.list()]
+    type_ids = [t.id for t in await type_repo.list()]
     payload = {
         "title": "Zero Duration Segment",
         "date": "2026-07-04",
@@ -377,7 +371,7 @@ async def test_create_session_with_negative_duration_returns_422(
 ) -> None:
     """A segment with a negative duration_minutes must be rejected."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
-    type_ids = [t["id"] for t in await type_repo.list()]
+    type_ids = [t.id for t in await type_repo.list()]
     payload = {
         "title": "Negative Duration Segment",
         "date": "2026-07-05",
@@ -407,7 +401,7 @@ async def test_create_session_with_overlapping_segments_is_accepted(
     """Overlapping segment times are a valid scenario (e.g. parallel
     activities) and must be accepted, not rejected."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
-    type_ids = [t["id"] for t in await type_repo.list()]
+    type_ids = [t.id for t in await type_repo.list()]
     payload = {
         "title": "Parallel Activities",
         "date": "2026-07-06",
@@ -442,7 +436,7 @@ async def test_create_session_with_same_type_in_multiple_segments_is_accepted(
     """The same session type may legitimately appear in more than one
     segment of the same session — this must be accepted."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
-    type_ids = [t["id"] for t in await type_repo.list()]
+    type_ids = [t.id for t in await type_repo.list()]
     repeated_type = type_ids[0]
     payload = {
         "title": "Repeated Type Across Segments",
@@ -478,7 +472,7 @@ async def test_member_cannot_create_session_with_segments(
     from tests.auth_support import sign_in
 
     token = sign_in(_MEMBER)
-    type_ids = [t["id"] for t in await type_repo.list()]
+    type_ids = [t.id for t in await type_repo.list()]
     payload = {
         "title": "Member Attempt",
         "date": "2026-07-08",

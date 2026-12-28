@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import delete
@@ -23,7 +23,11 @@ from app.members.admin_directory import AbstractAdminDirectory
 from app.members.db_models import BARRED_FROM_SIGN_IN
 from app.members.dependencies import get_admin_directory, get_member_repo
 from app.members.erasure import build_erasure_plan, can_erase
-from app.members.repository import AbstractMemberRepository
+from app.members.repository import (
+    AbstractMemberRepository,
+    MemberEmailTaken,
+    MemberRecord,
+)
 from app.members.schemas import (
     CreateMemberRequest,
     MemberListItem,
@@ -41,29 +45,24 @@ _AdminDirectory = Annotated[AbstractAdminDirectory, Depends(get_admin_directory)
 _GradeRepo = Annotated[AbstractGradeRepository, Depends(get_grade_repo)]
 
 
-def _stringify(value: Any) -> str | None:
-    if value is None:
-        return None
-    return value.isoformat() if hasattr(value, "isoformat") else str(value)
-
-
-def _to_response(record: dict[str, Any]) -> MemberResponse:
-    dob = record.get("dob")
+def _to_response(record: MemberRecord) -> MemberResponse:
     return MemberResponse(
-        id=record["id"],
-        email=record["email"],
-        first_name=record["first_name"],
-        surname=record["surname"],
-        display_name=record.get("display_name"),
-        dob=dob,
-        join_date=str(record.get("join_date", "")),
-        membership_status=record["membership_status"],
-        is_coach=record["is_coach"],
-        is_first_aider=record["is_first_aider"],
-        emergency_contact_name=record.get("emergency_contact_name"),
-        emergency_contact_phone=record.get("emergency_contact_phone"),
-        anonymised_at=_stringify(record.get("anonymised_at")),
-        anonymised_by=record.get("anonymised_by"),
+        id=record.id,
+        email=record.email,
+        first_name=record.first_name,
+        surname=record.surname,
+        display_name=record.display_name,
+        dob=record.dob,
+        join_date=record.join_date,
+        membership_status=record.membership_status,
+        is_coach=record.is_coach,
+        is_first_aider=record.is_first_aider,
+        emergency_contact_name=record.emergency_contact_name,
+        emergency_contact_phone=record.emergency_contact_phone,
+        anonymised_at=(
+            record.anonymised_at.isoformat() if record.anonymised_at else None
+        ),
+        anonymised_by=record.anonymised_by,
     )
 
 
@@ -87,11 +86,11 @@ async def create_member(
     try:
         record = await repo.add(data)
         await uow.commit()
-    except ValueError as exc:
+    except MemberEmailTaken as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc
-    log_admin_event("member_created", claims.sub, member_id=record["id"])
+    log_admin_event("member_created", claims.sub, member_id=record.id)
     return _to_response(record)
 
 
@@ -109,13 +108,11 @@ async def list_members(
     search: str | None = None,
 ) -> list[MemberListItem]:
     records = await repo.list(status=status, search=search)
-    grades = await grade_repo.get_current_grades([r["id"] for r in records])
+    grades = await grade_repo.get_current_grades([r.id for r in records])
     return [
         MemberListItem(
             **_to_response(r).model_dump(),
-            current_grade_name=grades[r["id"]]["display_name"]
-            if r["id"] in grades
-            else None,
+            current_grade_name=grades[r.id].display_name if r.id in grades else None,
         )
         for r in records
     ]
@@ -139,7 +136,7 @@ async def get_member(
         )
     # Admins may see any member; non-admins may only see their own profile
     if claims.role != "admin":
-        user_id = record.get("user_id")
+        user_id = record.user_id
         if user_id != claims.sub:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -174,7 +171,7 @@ async def update_member(
     # admin rows, so two admins barring each other at once serialise.
     if (
         data.get("membership_status") in BARRED_FROM_SIGN_IN
-        and await directory.is_admin(before.get("user_id"))
+        and await directory.is_admin(before.user_id)
         and await directory.count_admins() <= 1
     ):
         raise HTTPException(
@@ -189,15 +186,15 @@ async def update_member(
     # Barring ends every Auth Session the Account holds, in this transaction
     # (#484). The guard refuses them anyway, but only while the bar lasts:
     # reinstating the Member before they expired would revive them.
-    if data.get("membership_status") in BARRED_FROM_SIGN_IN and before.get("user_id"):
+    if data.get("membership_status") in BARRED_FROM_SIGN_IN and before.user_id:
         await end_every_auth_session(
-            SqlAuthSessionRepository(uow.session), before["user_id"]
+            SqlAuthSessionRepository(uow.session), before.user_id
         )
     # Before the commit: a write that commits always gets its event.
-    changed = changed_fields(before, record, data)
+    changed = changed_fields(before.model_dump(), record.model_dump(), data)
     await uow.commit()
     log_admin_event(
-        "member_updated", claims.sub, member_id=record["id"], changed_fields=changed
+        "member_updated", claims.sub, member_id=record.id, changed_fields=changed
     )
     return _to_response(record)
 
@@ -221,7 +218,7 @@ async def erase_member(
             status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
         )
 
-    target_user_id = record.get("user_id")
+    target_user_id = record.user_id
 
     decision = can_erase(actor_user_id=claims.sub, member=record)
     if not decision.allowed:

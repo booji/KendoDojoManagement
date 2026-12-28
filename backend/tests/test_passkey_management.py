@@ -18,15 +18,17 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
-from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.auth.db_models import PasskeyCredential
 from app.auth.guards import REQUIRE_MEMBER
+from app.auth.passkey_repository import PasskeyRecord
 from app.auth.schemas import AccountClaims
 from app.main import app
-from tests.fake_repositories import RecordingUnitOfWork
+from tests.account_support import seed_account
+from tests.fake_repositories import InMemoryPasskeyRepository, RecordingUnitOfWork
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -42,67 +44,6 @@ def _user_a_override():
 
 def _user_b_override():
     return _USER_B
-
-
-# ---------------------------------------------------------------------------
-# Stub passkey repository
-# ---------------------------------------------------------------------------
-
-
-class StubPasskeyRepo:
-    """In-memory stand-in for a PasskeyCredential repository."""
-
-    def __init__(self) -> None:
-        self._store: dict[str, dict[str, Any]] = {}
-
-    def _seed(
-        self,
-        user_id: str,
-        *,
-        label: str = "My Passkey",
-        aaguid: str | None = None,
-        created_at: datetime | None = None,
-        last_used_at: datetime | None = None,
-    ) -> dict[str, Any]:
-        pk_id = str(uuid.uuid4())
-        record: dict[str, Any] = {
-            "id": pk_id,
-            "user_id": user_id,
-            "credential_id": b"fake-cred-id-" + pk_id.encode(),
-            "public_key": b"fake-public-key",
-            "label": label,
-            "aaguid": aaguid,
-            "sign_count": 0,
-            "created_at": created_at or datetime.now(UTC),
-            "last_used_at": last_used_at,
-        }
-        self._store[pk_id] = record
-        return record
-
-    async def list_for_user(self, user_id: str) -> list[dict[str, Any]]:
-        return [r for r in self._store.values() if r["user_id"] == user_id]
-
-    async def get(self, passkey_id: str) -> dict[str, Any] | None:
-        return self._store.get(passkey_id)
-
-    async def update_label(
-        self, passkey_id: str, user_id: str, label: str
-    ) -> dict[str, Any] | None:
-        record = self._store.get(passkey_id)
-        if record is None or record["user_id"] != user_id:
-            return None
-        record["label"] = label
-        return record
-
-    async def delete(self, passkey_id: str, user_id: str) -> bool:
-        record = self._store.get(passkey_id)
-        if record is None or record["user_id"] != user_id:
-            return False
-        del self._store[passkey_id]
-        return True
-
-    async def count_for_user(self, user_id: str) -> int:
-        return sum(1 for r in self._store.values() if r["user_id"] == user_id)
 
 
 # ---------------------------------------------------------------------------
@@ -145,13 +86,13 @@ class StubRecoveryRepo:
 
 
 @pytest.fixture()
-def passkey_repo() -> StubPasskeyRepo:
+def passkey_repo() -> InMemoryPasskeyRepository:
     from app.auth.dependencies import (  # red: does not exist yet
         get_passkey_repo,
         get_recovery_repo,
     )
 
-    repo = StubPasskeyRepo()
+    repo = InMemoryPasskeyRepository()
     recovery_repo = StubRecoveryRepo()
     app.dependency_overrides[get_passkey_repo] = lambda: repo
     app.dependency_overrides[get_recovery_repo] = lambda: recovery_repo
@@ -227,9 +168,9 @@ async def test_list_passkeys_returns_caller_passkeys_only(passkey_repo) -> None:
     """GET /auth/passkeys returns only passkeys belonging to the authenticated user."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
 
-    passkey_repo._seed(_USER_A.sub, label="Laptop Touch ID")
-    passkey_repo._seed(_USER_A.sub, label="Phone Face ID")
-    passkey_repo._seed(_USER_B.sub, label="Other user key")  # must NOT appear
+    passkey_repo.seed(user_id=_USER_A.sub, label="Laptop Touch ID")
+    passkey_repo.seed(user_id=_USER_A.sub, label="Phone Face ID")
+    passkey_repo.seed(user_id=_USER_B.sub, label="Other user key")  # must NOT appear
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -247,8 +188,8 @@ async def test_list_passkeys_response_fields(passkey_repo) -> None:
     """GET /auth/passkeys items include id, label, aaguid, created_at, last_used_at."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
 
-    passkey_repo._seed(
-        _USER_A.sub,
+    passkey_repo.seed(
+        user_id=_USER_A.sub,
         label="Security Key",
         aaguid="aaguid-value",
         last_used_at=datetime(2026, 1, 1, tzinfo=UTC),
@@ -271,7 +212,7 @@ async def test_list_passkeys_response_fields(passkey_repo) -> None:
 async def test_list_passkeys_never_returns_public_key(passkey_repo) -> None:
     """GET /auth/passkeys must never include public_key in the response."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    passkey_repo._seed(_USER_A.sub)
+    passkey_repo.seed(user_id=_USER_A.sub)
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -281,6 +222,66 @@ async def test_list_passkeys_never_returns_public_key(passkey_repo) -> None:
     assert response.status_code == 200
     for item in response.json():
         assert "public_key" not in item
+
+
+async def test_passkey_response_json(db_client) -> None:
+    """The whole body of the list, the rename and the security status, from the
+    SQL repository: dates as they are sent, and nothing of the credential."""
+    account_id = await seed_account(db_client, "json@dojo.test")
+    used = PasskeyCredential(
+        id="11111111-1111-4111-8111-111111111111",
+        user_id=account_id,
+        credential_id=b"used",
+        public_key=b"key",
+        sign_count=3,
+        label="Phone",
+        aaguid="6028b017-b1d4-4c02-b4b3-afcdafc96bb2",
+        created_at=datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC),
+        last_used_at=datetime(2026, 2, 3, 4, 5, 6, tzinfo=UTC),
+    )
+    unused = PasskeyCredential(
+        id="22222222-2222-4222-8222-222222222222",
+        user_id=account_id,
+        credential_id=b"unused",
+        public_key=b"key",
+        label="Laptop",
+        created_at=datetime(2026, 1, 3, tzinfo=UTC),
+    )
+    db_client.add_all([used, unused])
+    await db_client.flush()
+    # So that the rows are read back from PostgreSQL, not from memory.
+    db_client.expunge_all()
+    app.dependency_overrides[REQUIRE_MEMBER] = lambda: AccountClaims(
+        sub=account_id, email="json@dojo.test", role="member"
+    )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test/api"
+    ) as c:
+        listed = await c.get("/auth/passkeys")
+        renamed = await c.patch(
+            "/auth/passkeys/11111111-1111-4111-8111-111111111111",
+            json={"label": "Old phone"},
+        )
+        security = await c.get("/auth/security-status")
+
+    phone = {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "label": "Phone",
+        "aaguid": "6028b017-b1d4-4c02-b4b3-afcdafc96bb2",
+        "created_at": "2026-01-02T03:04:05.678901Z",
+        "last_used_at": "2026-02-03T04:05:06Z",
+    }
+    laptop = {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "label": "Laptop",
+        "aaguid": None,
+        "created_at": "2026-01-03T00:00:00Z",
+        "last_used_at": None,
+    }
+    assert sorted(listed.json(), key=lambda p: p["id"]) == [phone, laptop]
+    assert renamed.json() == {**phone, "label": "Old phone"}
+    assert security.json() == {"passkey_count": 2}
 
 
 async def test_list_passkeys_requires_authentication() -> None:
@@ -313,8 +314,8 @@ async def test_list_passkeys_empty_for_new_user(passkey_repo) -> None:
 async def test_patch_passkey_label_succeeds(passkey_repo) -> None:
     """PATCH /auth/passkeys/{id} updates the label and returns the updated record."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    record = passkey_repo._seed(_USER_A.sub, label="Old Label")
-    pk_id = record["id"]
+    record = passkey_repo.seed(user_id=_USER_A.sub, label="Old Label")
+    pk_id = record.id
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -328,8 +329,8 @@ async def test_patch_passkey_label_succeeds(passkey_repo) -> None:
 async def test_patch_passkey_label_is_persisted(passkey_repo) -> None:
     """After PATCH, a subsequent GET /auth/passkeys reflects the new label."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    record = passkey_repo._seed(_USER_A.sub, label="Original")
-    pk_id = record["id"]
+    record = passkey_repo.seed(user_id=_USER_A.sub, label="Original")
+    pk_id = record.id
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -346,8 +347,8 @@ async def test_patch_passkey_label_is_persisted(passkey_repo) -> None:
 async def test_patch_passkey_returns_404_for_non_owner(passkey_repo) -> None:
     """PATCH /auth/passkeys/{id} returns 404 when the passkey belongs to a different user."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    record = passkey_repo._seed(_USER_B.sub, label="User B Key")  # owned by B
-    pk_id = record["id"]
+    record = passkey_repo.seed(user_id=_USER_B.sub, label="User B Key")  # owned by B
+    pk_id = record.id
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -372,12 +373,12 @@ async def test_patch_passkey_returns_404_for_unknown_id(passkey_repo) -> None:
     assert response.status_code == 404
 
 
-class _VanishingPasskeyRepo(StubPasskeyRepo):
+class _VanishingPasskeyRepo(InMemoryPasskeyRepository):
     """The passkey is found, then deleted by someone else before the rename."""
 
     async def update_label(
         self, passkey_id: str, user_id: str, label: str
-    ) -> dict[str, Any] | None:
+    ) -> PasskeyRecord | None:
         return None
 
 
@@ -387,7 +388,7 @@ async def test_patch_passkey_gone_before_the_rename_returns_404() -> None:
 
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
     repo = _VanishingPasskeyRepo()
-    pk_id = repo._seed(_USER_A.sub)["id"]
+    pk_id = repo.seed(user_id=_USER_A.sub).id
     app.dependency_overrides[get_passkey_repo] = lambda: repo
     uow = RecordingUnitOfWork()
     app.dependency_overrides[get_uow] = lambda: uow
@@ -419,9 +420,9 @@ async def test_patch_passkey_requires_authentication() -> None:
 async def test_delete_passkey_succeeds(passkey_repo) -> None:
     """DELETE /auth/passkeys/{id} removes the passkey when caller has more than one."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    record1 = passkey_repo._seed(_USER_A.sub, label="Keep")
-    record2 = passkey_repo._seed(_USER_A.sub, label="Delete Me")
-    pk_id = record2["id"]
+    record1 = passkey_repo.seed(user_id=_USER_A.sub, label="Keep")
+    record2 = passkey_repo.seed(user_id=_USER_A.sub, label="Delete Me")
+    pk_id = record2.id
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -432,14 +433,14 @@ async def test_delete_passkey_succeeds(passkey_repo) -> None:
 
     remaining = await passkey_repo.list_for_user(_USER_A.sub)
     assert len(remaining) == 1
-    assert remaining[0]["id"] == record1["id"]
+    assert remaining[0].id == record1.id
 
 
 async def test_delete_last_passkey_returns_400(passkey_repo) -> None:
     """DELETE /auth/passkeys/{id} returns 400 when it is the caller's only passkey."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    record = passkey_repo._seed(_USER_A.sub, label="Only Key")
-    pk_id = record["id"]
+    record = passkey_repo.seed(user_id=_USER_A.sub, label="Only Key")
+    pk_id = record.id
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -452,8 +453,8 @@ async def test_delete_last_passkey_returns_400(passkey_repo) -> None:
 async def test_delete_passkey_returns_404_for_non_owner(passkey_repo) -> None:
     """DELETE /auth/passkeys/{id} returns 404 when passkey belongs to another user."""
     app.dependency_overrides[REQUIRE_MEMBER] = _user_a_override
-    record = passkey_repo._seed(_USER_B.sub, label="User B Key")
-    pk_id = record["id"]
+    record = passkey_repo.seed(user_id=_USER_B.sub, label="User B Key")
+    pk_id = record.id
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"

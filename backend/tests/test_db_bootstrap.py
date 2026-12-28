@@ -192,7 +192,7 @@ async def test_fresh_database_holds_every_fik_affiliate(_bootstrap_db: str) -> N
     first = await catalogue()
     await prepare_database(_bootstrap_db, _app_url(_bootstrap_db))
 
-    assert {row[1] for row in first} == {r["source_key"] for r in load()}
+    assert {row[1] for row in first} == {a.source_key for a in load()}
     assert all(row[4] for row in first)
     assert await catalogue() == first
 
@@ -219,7 +219,7 @@ async def test_database_already_at_head_stays_at_head(
         import app.member_federations.db_models  # noqa: F401
         import app.members.db_models  # noqa: F401
         import app.sessions.db_models  # noqa: F401
-        import app.settings.schemas  # noqa: F401
+        import app.settings.db_models  # noqa: F401
         from app.db.base import Base
 
         async with engine.begin() as conn:
@@ -287,7 +287,7 @@ async def test_legacy_database_at_current_schema_needs_stamp_head(
         import app.member_federations.db_models  # noqa: F401
         import app.members.db_models  # noqa: F401
         import app.sessions.db_models  # noqa: F401
-        import app.settings.schemas  # noqa: F401
+        import app.settings.db_models  # noqa: F401
         from app.db.base import Base
 
         async with engine.begin() as conn:
