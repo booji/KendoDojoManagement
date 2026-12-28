@@ -47,7 +47,11 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 
 from app.auth.account_repository import AccountRecord
-from app.grades.repository import AbstractGradeRepository
+from app.grades.repository import (
+    AbstractGradeRepository,
+    PendingPromotionRecord,
+    PromotionRecord,
+)
 from app.grades.schemas import Grade
 from app.reports.facts import HeldSession, ReportMember
 from app.sessions.repository import _minutes_between, _segments_envelope
@@ -948,36 +952,37 @@ class InMemoryGradeRepository(AbstractGradeRepository):
         records: list[dict[str, Any]] | None = None,
         member_names: dict[str, str] | None = None,
     ) -> None:
-        self._store: list[dict[str, Any]] = []
+        self._store: list[PromotionRecord] = []
         self._member_names = member_names or {}
         for record in records or []:
             self._insert(record)
 
-    def _insert(self, data: dict[str, Any]) -> dict[str, Any]:
+    def _insert(self, data: dict[str, Any]) -> PromotionRecord:
         row = _row(self._DEFAULTS, data)
         row["id"] = row["id"] or str(uuid.uuid4())
-        self._store.append(row)
-        return dict(row)
+        record = PromotionRecord(**row)
+        self._store.append(record)
+        return record
 
-    def _by_date(self, member_id: str | None = None) -> list[dict[str, Any]]:
+    def _by_date(self, member_id: str | None = None) -> list[PromotionRecord]:
         return sorted(
-            (r for r in self._store if member_id in (None, r["member_id"])),
-            key=lambda r: r["promoted_at"],
+            (r for r in self._store if member_id in (None, r.member_id)),
+            key=lambda r: r.promoted_at,
         )
 
-    def _find(self, member_id: str, entry_id: str) -> dict[str, Any]:
+    def _find(self, member_id: str, entry_id: str) -> PromotionRecord:
         for row in self._store:
-            if row["id"] == entry_id and row["member_id"] == member_id:
+            if row.id == entry_id and row.member_id == member_id:
                 return row
         raise KeyError(f"Entry {entry_id} not found")
 
     async def get_current_grades(
         self, member_ids: list[str]
-    ) -> dict[str, dict[str, Any]]:
+    ) -> dict[str, PromotionRecord]:
         return {
-            r["member_id"]: dict(r)
+            r.member_id: r
             for r in self._by_date()
-            if r["member_id"] in member_ids and r["status"] == "confirmed"
+            if r.member_id in member_ids and r.status == "confirmed"
         }
 
     async def add_promotion(
@@ -988,7 +993,7 @@ class InMemoryGradeRepository(AbstractGradeRepository):
         assigned_by: str | None,
         promoted_at: str,
         status: str = "confirmed",
-    ) -> dict[str, Any]:
+    ) -> PromotionRecord:
         return self._insert(
             {
                 "member_id": member_id,
@@ -1000,30 +1005,34 @@ class InMemoryGradeRepository(AbstractGradeRepository):
             }
         )
 
-    async def get_history(self, member_id: str) -> list[dict[str, Any]]:
-        return [dict(r) for r in self._by_date(member_id)]
+    async def get_history(self, member_id: str) -> list[PromotionRecord]:
+        return self._by_date(member_id)
 
     async def approve_entry(
         self, member_id: str, entry_id: str, approved_by: str
-    ) -> dict[str, Any]:
+    ) -> PromotionRecord:
         row = self._find(member_id, entry_id)
-        if row["status"] != "pending":
+        if row.status != "pending":
             raise ValueError("Entry is not pending")
-        row["status"] = "confirmed"
-        row["assigned_by"] = approved_by
-        return dict(row)
+        confirmed = row.model_copy(
+            update={"status": "confirmed", "assigned_by": approved_by}
+        )
+        self._store[self._store.index(row)] = confirmed
+        return confirmed
 
     async def delete_entry(self, member_id: str, entry_id: str) -> None:
         row = self._find(member_id, entry_id)
-        if row["status"] != "pending":
+        if row.status != "pending":
             raise ValueError("Only pending entries may be deleted")
         self._store.remove(row)
 
-    async def list_pending(self) -> list[dict[str, Any]]:
+    async def list_pending(self) -> list[PendingPromotionRecord]:
         return [
-            {**r, "member_name": self._member_names.get(r["member_id"])}
+            PendingPromotionRecord(
+                **r.model_dump(), member_name=self._member_names[r.member_id]
+            )
             for r in self._by_date()
-            if r["status"] == "pending"
+            if r.status == "pending"
         ]
 
 

@@ -794,7 +794,7 @@ async def test_rokkyu_bug_cannot_skip_grade_via_post_grades(
     assert len(history) == 1, (
         f"Only one entry should exist — no phantom MUKYUU; found {len(history)}"
     )
-    assert history[0]["grade"] == "ROKKYUU"
+    assert history[0].grade == "ROKKYUU"
 
 
 async def test_rokkyu_bug_promote_endpoint_gone(member_repo, grade_repo) -> None:

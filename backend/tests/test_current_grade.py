@@ -63,8 +63,9 @@ async def test_pending_promotion_is_not_the_current_grade(db_session) -> None:
 
     current = await SqlGradeRepository(db_session).get_current_grade(member_id)
 
-    assert current["grade"] == "SHODAN"
-    assert current["promoted_at"] == "2026-01-15T00:00:00+00:00"
+    assert current is not None
+    assert current.grade == "SHODAN"
+    assert current.promoted_at == "2026-01-15T00:00:00+00:00"
 
 
 async def test_only_pending_promotions_means_no_current_grade(db_session) -> None:

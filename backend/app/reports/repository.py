@@ -96,7 +96,7 @@ class SqlReportRepository:
                 email=m.email,
                 join_date=date.fromisoformat(m.join_date),
                 status=cast(MembershipStatus, m.membership_status),
-                grade=Grade(grades[m.id]["grade"]) if m.id in grades else None,
+                grade=Grade(grades[m.id].grade) if m.id in grades else None,
             )
             for m in members
         ]

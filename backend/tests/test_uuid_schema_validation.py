@@ -36,6 +36,7 @@ from app.sessions.dependencies import (
 )
 from tests.fake_repositories import (
     InMemoryAttendanceRepository,
+    InMemoryGradeRepository,
     InMemoryMemberRepository,
     InMemorySessionInstanceRepository,
     InMemorySessionTemplateRepository,
@@ -65,17 +66,6 @@ _BAD_UUID = "not-a-uuid"
 # ---------------------------------------------------------------------------
 
 
-class _NoOpGradeRepo:
-    async def get_current_grade(self, member_id: str) -> dict[str, Any] | None:
-        return None
-
-    async def add_promotion(self, **kwargs: Any) -> dict[str, Any]:
-        return {}
-
-    async def get_history(self, member_id: str) -> list[dict[str, Any]]:
-        return []
-
-
 class _NoOpUoW:
     session = None
 
@@ -102,7 +92,7 @@ def _stub_all_repos():
     """Stub every repository and UoW so tests never touch the DB."""
     app.dependency_overrides[get_uow] = lambda: _NoOpUoW()
     app.dependency_overrides[get_member_repo] = lambda: InMemoryMemberRepository()
-    app.dependency_overrides[get_grade_repo] = lambda: _NoOpGradeRepo()
+    app.dependency_overrides[get_grade_repo] = lambda: InMemoryGradeRepository()
     app.dependency_overrides[get_session_instance_repo] = lambda: (
         InMemorySessionInstanceRepository()
     )

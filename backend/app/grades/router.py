@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
@@ -11,7 +11,7 @@ from app.auth.schemas import AccountClaims
 from app.db.unit_of_work import AbstractUnitOfWork
 from app.dependencies import get_uow
 from app.grades.dependencies import get_grade_repo
-from app.grades.repository import AbstractGradeRepository
+from app.grades.repository import AbstractGradeRepository, PromotionRecord
 from app.grades.schemas import (
     CurrentGradeResponse,
     Grade,
@@ -32,17 +32,17 @@ _Member = Annotated[AccountClaims, Depends(REQUIRE_MEMBER)]
 _UoW = Annotated[AbstractUnitOfWork, Depends(get_uow)]
 
 
-def _entry_from_dict(
-    d: dict[str, Any], *, include_assigned_by: bool
+def _to_entry(
+    record: PromotionRecord, *, include_assigned_by: bool
 ) -> GradeHistoryEntry:
     return GradeHistoryEntry(
-        id=d["id"],
-        member_id=d["member_id"],
-        grade=d["grade"],
-        display_name=d["display_name"],
-        promoted_at=d["promoted_at"],
-        assigned_by=d["assigned_by"] if include_assigned_by else None,
-        status=d["status"],
+        id=record.id,
+        member_id=record.member_id,
+        grade=record.grade,
+        display_name=record.display_name,
+        promoted_at=record.promoted_at,
+        assigned_by=record.assigned_by if include_assigned_by else None,
+        status=record.status,
     )
 
 
@@ -57,7 +57,18 @@ async def list_pending_grades(
     grade_repo: _GradeRepo,
 ) -> list[PendingGradeEntry]:
     entries = await grade_repo.list_pending()
-    return [PendingGradeEntry(**e) for e in entries]
+    return [
+        PendingGradeEntry(
+            id=e.id,
+            member_id=e.member_id,
+            member_name=e.member_name,
+            grade=e.grade,
+            display_name=e.display_name,
+            promoted_at=e.promoted_at,
+            status=e.status,
+        )
+        for e in entries
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -97,13 +108,13 @@ async def set_member_grade(
     )
     await uow.commit()
     return SetGradeResponse(
-        id=record["id"],
-        member_id=record["member_id"],
-        grade=record["grade"],
-        display_name=record["display_name"],
-        awarded_at=record["promoted_at"],
-        assigned_by=record["assigned_by"],
-        status=record["status"],
+        id=record.id,
+        member_id=record.member_id,
+        grade=record.grade,
+        display_name=record.display_name,
+        awarded_at=record.promoted_at,
+        assigned_by=record.assigned_by,
+        status=record.status,
     )
 
 
@@ -156,13 +167,13 @@ async def propose_member_grade(
     )
     await uow.commit()
     return SetGradeResponse(
-        id=record["id"],
-        member_id=record["member_id"],
-        grade=record["grade"],
-        display_name=record["display_name"],
-        awarded_at=record["promoted_at"],
-        assigned_by=record["assigned_by"],
-        status=record["status"],
+        id=record.id,
+        member_id=record.member_id,
+        grade=record.grade,
+        display_name=record.display_name,
+        awarded_at=record.promoted_at,
+        assigned_by=record.assigned_by,
+        status=record.status,
     )
 
 
@@ -196,9 +207,9 @@ async def get_current_grade(
         )
 
     return CurrentGradeResponse(
-        grade=current["grade"],
-        display_name=current["display_name"],
-        awarded_at=current["promoted_at"],
+        grade=current.grade,
+        display_name=current.display_name,
+        awarded_at=current.promoted_at,
     )
 
 
@@ -228,7 +239,7 @@ async def get_grade_history(
 
     is_admin = claims.role == "admin"
     history = await grade_repo.get_history(str(member_id))
-    return [_entry_from_dict(e, include_assigned_by=is_admin) for e in history]
+    return [_to_entry(e, include_assigned_by=is_admin) for e in history]
 
 
 # ---------------------------------------------------------------------------
@@ -257,7 +268,7 @@ async def approve_grade_entry(
             status_code=status.HTTP_409_CONFLICT, detail="Entry is not pending"
         )
     await uow.commit()
-    return _entry_from_dict(record, include_assigned_by=True)
+    return _to_entry(record, include_assigned_by=True)
 
 
 # ---------------------------------------------------------------------------
