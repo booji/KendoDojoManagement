@@ -11,7 +11,11 @@ from app.auth.schemas import AccountClaims
 from app.db.unit_of_work import AbstractUnitOfWork
 from app.dependencies import get_uow
 from app.grades.dependencies import get_grade_repo
-from app.grades.repository import AbstractGradeRepository, PromotionRecord
+from app.grades.repository import (
+    AbstractGradeRepository,
+    PromotionNotPending,
+    PromotionRecord,
+)
 from app.grades.schemas import (
     CurrentGradeResponse,
     Grade,
@@ -32,7 +36,19 @@ _Member = Annotated[AccountClaims, Depends(REQUIRE_MEMBER)]
 _UoW = Annotated[AbstractUnitOfWork, Depends(get_uow)]
 
 
-def _to_entry(
+def _to_set_grade_response(record: PromotionRecord) -> SetGradeResponse:
+    return SetGradeResponse(
+        id=record.id,
+        member_id=record.member_id,
+        grade=record.grade,
+        display_name=record.display_name,
+        awarded_at=record.promoted_at,
+        assigned_by=record.assigned_by,
+        status=record.status,
+    )
+
+
+def _to_history_response(
     record: PromotionRecord, *, include_assigned_by: bool
 ) -> GradeHistoryEntry:
     return GradeHistoryEntry(
@@ -107,15 +123,7 @@ async def set_member_grade(
         status="confirmed",
     )
     await uow.commit()
-    return SetGradeResponse(
-        id=record.id,
-        member_id=record.member_id,
-        grade=record.grade,
-        display_name=record.display_name,
-        awarded_at=record.promoted_at,
-        assigned_by=record.assigned_by,
-        status=record.status,
-    )
+    return _to_set_grade_response(record)
 
 
 # ---------------------------------------------------------------------------
@@ -166,15 +174,7 @@ async def propose_member_grade(
         status="pending",
     )
     await uow.commit()
-    return SetGradeResponse(
-        id=record.id,
-        member_id=record.member_id,
-        grade=record.grade,
-        display_name=record.display_name,
-        awarded_at=record.promoted_at,
-        assigned_by=record.assigned_by,
-        status=record.status,
-    )
+    return _to_set_grade_response(record)
 
 
 # ---------------------------------------------------------------------------
@@ -239,7 +239,7 @@ async def get_grade_history(
 
     is_admin = claims.role == "admin"
     history = await grade_repo.get_history(str(member_id))
-    return [_to_entry(e, include_assigned_by=is_admin) for e in history]
+    return [_to_history_response(e, include_assigned_by=is_admin) for e in history]
 
 
 # ---------------------------------------------------------------------------
@@ -263,12 +263,12 @@ async def approve_grade_entry(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Grade entry not found"
         )
-    except ValueError:
+    except PromotionNotPending:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Entry is not pending"
         )
     await uow.commit()
-    return _to_entry(record, include_assigned_by=True)
+    return _to_history_response(record, include_assigned_by=True)
 
 
 # ---------------------------------------------------------------------------
@@ -294,7 +294,7 @@ async def delete_grade_entry(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Grade entry not found"
         )
-    except ValueError:
+    except PromotionNotPending:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Only pending entries may be deleted",

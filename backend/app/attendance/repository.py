@@ -3,20 +3,18 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict
 from sqlalchemy import false, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.attendance.db_models import Attendance
+from app.core.record import Record
 from app.members.db_models import Member
 from app.members.schemas import member_name
 from app.sessions.db_models import SessionInstance
 
 
-class AttendanceRecord(BaseModel):
+class AttendanceRecord(Record):
     """One attendee of a Session: a Member, or a Visitor with only a name."""
-
-    model_config = ConfigDict(frozen=True)
 
     id: str
     session_id: str
@@ -39,10 +37,8 @@ class MemberAttendanceRecord(AttendanceRecord):
     session_date: str
 
 
-class AttendanceFiguresRecord(BaseModel):
+class AttendanceFiguresRecord(Record):
     """A Session's Attendance as one caller sees it."""
-
-    model_config = ConfigDict(frozen=True)
 
     attendance_count: int
     is_checked_in: bool

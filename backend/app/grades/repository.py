@@ -3,22 +3,25 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.record import Record
 from app.grades.db_models import GradeHistory
+from app.grades.schemas import PromotionStatus
 from app.members.db_models import Member
 from app.members.schemas import member_name
 
 
-class PromotionRecord(BaseModel):
+class PromotionNotPending(Exception):
+    """Only a pending Promotion can be approved or deleted."""
+
+
+class PromotionRecord(Record):
     """One Promotion as the repository hands it back.
 
     No field has a default: a mapper that forgets a column must fail (#690).
     """
-
-    model_config = ConfigDict(frozen=True)
 
     id: str
     member_id: str
@@ -27,7 +30,7 @@ class PromotionRecord(BaseModel):
     promoted_at: str
     # None until an Admin confirms a Promotion the Member proposed.
     assigned_by: str | None
-    status: str
+    status: PromotionStatus
 
 
 class PendingPromotionRecord(PromotionRecord):
@@ -62,7 +65,7 @@ class AbstractGradeRepository(ABC):
         display_name: str,
         assigned_by: str | None,
         promoted_at: str,
-        status: str = "confirmed",
+        status: PromotionStatus = "confirmed",
     ) -> PromotionRecord: ...
 
     @abstractmethod
@@ -75,7 +78,7 @@ class AbstractGradeRepository(ABC):
         """Transition a pending entry to confirmed, setting assigned_by.
 
         Raises KeyError if entry not found.
-        Raises ValueError if entry is not pending.
+        Raises PromotionNotPending if entry is not pending.
         """
         ...
 
@@ -84,7 +87,7 @@ class AbstractGradeRepository(ABC):
         """Remove a pending entry.
 
         Raises KeyError if entry not found.
-        Raises ValueError if entry is not pending (confirmed entries cannot be deleted).
+        Raises PromotionNotPending if entry is not pending: a confirmed one stays.
         """
         ...
 
@@ -132,7 +135,7 @@ class SqlGradeRepository(AbstractGradeRepository):
         display_name: str,
         assigned_by: str | None,
         promoted_at: str,
-        status: str = "confirmed",
+        status: PromotionStatus = "confirmed",
     ) -> PromotionRecord:
         obj = GradeHistory(
             id=str(uuid4()),
@@ -168,7 +171,7 @@ class SqlGradeRepository(AbstractGradeRepository):
         if obj is None:
             raise KeyError(f"Entry {entry_id} not found")
         if obj.status != "pending":
-            raise ValueError("Entry is not pending")
+            raise PromotionNotPending("Entry is not pending")
         obj.status = "confirmed"
         obj.assigned_by = approved_by
         await self._session.flush()
@@ -185,7 +188,7 @@ class SqlGradeRepository(AbstractGradeRepository):
         if obj is None:
             raise KeyError(f"Entry {entry_id} not found")
         if obj.status != "pending":
-            raise ValueError("Only pending entries may be deleted")
+            raise PromotionNotPending("Only pending entries may be deleted")
         await self._session.delete(obj)
         await self._session.flush()
 

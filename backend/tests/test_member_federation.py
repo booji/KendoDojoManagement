@@ -118,7 +118,9 @@ class StubMemberFederationRepo:
 
     async def add(self, data: dict[str, Any]) -> MemberFederationRecord:
         new_id = str(uuid.uuid4())
-        record = MemberFederationRecord(id=new_id, **_iso_dates(data))
+        # The column is nullable: left out, it reads back as None.
+        row = {"renewal_date": None, **_iso_dates(data)}
+        record = MemberFederationRecord(id=new_id, **row)
         self._store[new_id] = record
         return record
 

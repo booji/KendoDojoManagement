@@ -60,7 +60,9 @@ def _require_member_id(member_id: str | None) -> str:
     return member_id
 
 
-def _to_read(record: AttendanceRecord, display_name: str | None) -> AttendanceRead:
+def _to_attendance_response(
+    record: AttendanceRecord, display_name: str | None
+) -> AttendanceRead:
     return AttendanceRead(
         id=record.id,
         session_id=record.session_id,
@@ -72,11 +74,11 @@ def _to_read(record: AttendanceRecord, display_name: str | None) -> AttendanceRe
     )
 
 
-def _to_named_read(record: NamedAttendanceRecord) -> AttendanceRead:
-    return _to_read(record, record.display_name)
+def _to_named_response(record: NamedAttendanceRecord) -> AttendanceRead:
+    return _to_attendance_response(record, record.display_name)
 
 
-def _to_history_read(record: MemberAttendanceRecord) -> MemberAttendanceRead:
+def _to_history_response(record: MemberAttendanceRecord) -> MemberAttendanceRead:
     return MemberAttendanceRead(
         id=record.id,
         session_id=record.session_id,
@@ -165,7 +167,7 @@ async def checkin_to_session(
         str(session_id), member_id, current_user.sub
     )
     await uow.commit()
-    return _to_read(record, display_name=None)
+    return _to_attendance_response(record, display_name=None)
 
 
 @router.get("/sessions/{session_id}/attendance")
@@ -181,7 +183,7 @@ async def list_session_attendance(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
         )
     records = await attendance_repo.list_for_session(str(session_id))
-    return [_to_named_read(r) for r in records]
+    return [_to_named_response(r) for r in records]
 
 
 @router.post("/sessions/{session_id}/attendance", status_code=status.HTTP_201_CREATED)
@@ -202,7 +204,7 @@ async def admin_mark_attended(
         str(session_id), str(body.member_id), current_user.sub
     )
     await uow.commit()
-    return _to_named_read(record)
+    return _to_named_response(record)
 
 
 @router.delete(
@@ -244,7 +246,7 @@ async def add_visitor(
         str(session_id), body.visitor_name, current_user.sub
     )
     await uow.commit()
-    return _to_read(record, display_name=None)
+    return _to_attendance_response(record, display_name=None)
 
 
 @router.get("/members/{member_id}/attendance")
@@ -269,4 +271,4 @@ async def get_member_attendance_history(
                 detail="Cannot access another member's attendance history",
             )
     records = await attendance_repo.list_for_member(str(member_id))
-    return [_to_history_read(r) for r in records]
+    return [_to_history_response(r) for r in records]

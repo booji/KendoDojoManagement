@@ -5,21 +5,20 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import Field
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.db_models import AdminRecoveryToken, RecoveryCode
+from app.core.record import Record
 
 
-class RecoveryCodeRecord(BaseModel):
+class RecoveryCodeRecord(Record):
     """A stored recovery code: its hash, never the code."""
-
-    model_config = ConfigDict(frozen=True)
 
     id: str
     user_id: str
-    code_hash: str
+    code_hash: str = Field(repr=False)
     set_id: str
     used_at: datetime | None
     created_at: datetime
@@ -142,16 +141,14 @@ class SqlRecoveryRepository:
 # ── Admin recovery token protocol + implementation ────────────────────────────
 
 
-class AdminTokenRecord(BaseModel):
+class AdminTokenRecord(Record):
     """A stored admin recovery token: its hash, never the token."""
-
-    model_config = ConfigDict(frozen=True)
 
     id: str
     user_id: str
     # None when the CLI issued it, or its issuer was erased.
     created_by_id: str | None
-    token_hash: str
+    token_hash: str = Field(repr=False)
     expires_at: datetime
     used_at: datetime | None
     created_at: datetime

@@ -6,12 +6,12 @@ from collections.abc import Sequence
 from datetime import date
 from typing import Any, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.attendance.db_models import Attendance
+from app.core.record import Record
 from app.sessions.db_models import (
     SessionInstance,
     SessionInstanceSegment,
@@ -27,19 +27,19 @@ from app.sessions.envelope import TimedSegment, session_time_envelope
 # fail, not report a plausible value.
 
 
-class SessionTypeRecord(BaseModel):
-    model_config = ConfigDict(frozen=True)
+class SessionTypeNameTaken(Exception):
+    """A Session Type already has the name. The message is for the Admin."""
 
+
+class SessionTypeRecord(Record):
     id: str
     name: str
     colour: str | None
 
 
-class SegmentRecord(BaseModel):
+class SegmentRecord(Record):
     """One segment, of a Session Template or of a Session: the two tables hold
     the same columns. The records that carry it stay separate (ADR-0005)."""
-
-    model_config = ConfigDict(frozen=True)
 
     id: str
     start_time: str  # "HH:MM"
@@ -48,9 +48,7 @@ class SegmentRecord(BaseModel):
     type_ids: list[str]
 
 
-class SessionTemplateRecord(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
+class SessionTemplateRecord(Record):
     id: str
     title: str
     start_date: str  # "YYYY-MM-DD"
@@ -69,14 +67,11 @@ class SessionTemplateRecord(BaseModel):
     segments: list[SegmentRecord]
 
 
-class SessionInstanceRecord(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
+class SessionInstanceRecord(Record):
     id: str
     title: str
     date: str  # "YYYY-MM-DD"
     # Derived from the segments, not columns.
-    scheduled_at: str  # "YYYY-MM-DDTHH:MM:SS"
     start_time: str
     # For the check-in window; no response includes it. "24:00" or beyond when
     # a segment runs to or past midnight.
@@ -87,7 +82,6 @@ class SessionInstanceRecord(BaseModel):
     # The slot this Session covers in its template's recurrence (#578).
     original_date: str | None
     edited: bool
-    status: str  # "scheduled" or "cancelled"
     cancelled: bool
     info: str | None
     # Admins only (#619).
@@ -228,7 +222,6 @@ def _instance_to_record(obj: SessionInstance) -> SessionInstanceRecord:
         id=obj.id,
         title=obj.title,
         date=obj.date,
-        scheduled_at=f"{obj.date}T{start_time}:00",
         start_time=start_time,
         end_time=end_time,
         duration_minutes=_minutes_between(start_time, end_time),
@@ -236,7 +229,6 @@ def _instance_to_record(obj: SessionInstance) -> SessionInstanceRecord:
         template_id=obj.template_id,
         original_date=obj.original_date,
         edited=obj.edited,
-        status="cancelled" if obj.cancelled else "scheduled",
         cancelled=obj.cancelled,
         info=obj.info,
         coach_notes=obj.coach_notes,
@@ -297,7 +289,7 @@ class SqlSessionTypeRepository:
     async def add(self, name: str) -> SessionTypeRecord:
         existing = await self.get_by_name(name)
         if existing:
-            raise ValueError(f"Session type '{name}' already exists")
+            raise SessionTypeNameTaken(f"Session type '{name}' already exists")
         obj = SessionType(name=name)
         self._session.add(obj)
         await self._session.flush()

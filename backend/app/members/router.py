@@ -23,7 +23,11 @@ from app.members.admin_directory import AbstractAdminDirectory
 from app.members.db_models import BARRED_FROM_SIGN_IN
 from app.members.dependencies import get_admin_directory, get_member_repo
 from app.members.erasure import build_erasure_plan, can_erase
-from app.members.repository import AbstractMemberRepository, MemberRecord
+from app.members.repository import (
+    AbstractMemberRepository,
+    MemberEmailTaken,
+    MemberRecord,
+)
 from app.members.schemas import (
     CreateMemberRequest,
     MemberListItem,
@@ -82,7 +86,7 @@ async def create_member(
     try:
         record = await repo.add(data)
         await uow.commit()
-    except ValueError as exc:
+    except MemberEmailTaken as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc

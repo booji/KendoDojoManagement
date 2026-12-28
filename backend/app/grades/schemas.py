@@ -2,8 +2,12 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, field_validator
+
+# Pending until an Admin confirms what a Member proposed.
+PromotionStatus = Literal["pending", "confirmed"]
 
 _DISPLAY_NAMES: dict[str, str] = {
     "MUKYUU": "Mukyū",

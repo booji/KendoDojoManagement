@@ -10,7 +10,7 @@ from markdown_it import MarkdownIt
 from markdown_it.token import Token
 from pydantic import BaseModel, ConfigDict
 
-from app.sessions.envelope import session_time_envelope
+from app.sessions.envelope import envelope_bounds, session_time_envelope
 
 # The feed is public, so these two models are its allowlist: what they do not
 # declare (coach_notes above all) cannot reach the output.
@@ -185,18 +185,7 @@ def _event_bounds(session: FeedSession) -> tuple[datetime, datetime]:
     """Return the (start, end) naive local datetimes spanning a session's
     segment envelope. These wall-clock times are interpreted in the dojo's
     timezone when a TZID is applied at output time."""
-    date_str = session.date  # "YYYY-MM-DD"
-    start_time_str, end_time_str = session_time_envelope(session.segments)
-
-    year, month, day = (int(p) for p in date_str.split("-"))
-    start_hour, start_minute = (int(p) for p in start_time_str.split(":"))
-    end_hour, end_minute = (int(p) for p in end_time_str.split(":"))
-    midnight = datetime(year, month, day, 0, 0, 0)
-    # end may be 24:00 (or beyond) when a segment runs to/past midnight; add as
-    # an offset from midnight so hours >23 don't blow up the datetime ctor.
-    start_dt = midnight + timedelta(hours=start_hour, minutes=start_minute)
-    end_dt = midnight + timedelta(hours=end_hour, minutes=end_minute)
-    return start_dt, end_dt
+    return envelope_bounds(session.date, *session_time_envelope(session.segments))
 
 
 def _build_vevent(session: FeedSession, tz_name: str | None = None) -> str:

@@ -87,26 +87,37 @@ services depend on the Protocol, never the SQL class, so tests swap in the fakes
 in `backend/tests/fake_repositories.py`. The SQL class is built in
 `dependencies.py` by a `get_<thing>_repo` provider that takes the unit of work.
 
-Repositories return **records**, never `dict[str, Any]`, which switches the
-type checker off. `DojoSettingsRecord` (`app/settings/repository.py`) is the
-reference:
+Repositories return **records**, never a `dict[str, Any]` or a bare `dict`,
+which switch the type checker off. `DojoSettingsRecord`
+(`app/settings/repository.py`) is the reference:
 
-- A frozen Pydantic model named `<Thing>Record`, declared in the repository
-  module, holding plain values. Dates and times keep the string format the API
-  already sends.
+- A model named `<Thing>Record`, declared in the repository module, on the
+  `Record` base (`app/core/record.py`). The base freezes it and keeps the input
+  out of validation errors. A field that holds a secret, such as a
+  `token_hash`, is `Field(repr=False)`.
+- It holds plain values. A date or time that the API sends as stored is a
+  string in the format it sends. One that code compares or computes with (an
+  expiry, `last_used_at`, `anonymised_at`) is a `datetime`, and the router
+  formats it.
 - One `_to_record` maps the row, field by field. The record's fields have no
   defaults, so a column the mapper forgets raises.
 - The fake in `fake_repositories.py` returns the same record.
 - Callers read attributes. A record has no `[...]` or `.get`; code that needs
   field names at runtime, such as `changed_fields`, takes `model_dump()`.
 - A record is not a response. The router builds a model from `schemas.py` field
-  by field, so a secret such as a `token_hash` stays behind unless someone
-  names it.
+  by field, so a `token_hash` stays behind unless someone names it. The mapper
+  is `_to_response`, or `_to_<thing>_response` where a router has several.
+- A repository refuses with its own exception, such as `MemberEmailTaken`,
+  never a `ValueError`: Pydantic's `ValidationError` is one, so a route that
+  catches it reports a mapping bug as the user's mistake.
 - Writes still take the dict from `PartialUpdate.changes()`, which keeps "left
   out" and "null" distinct.
 
-`backend/tests/test_repository_conventions.py` enforces the return types.
-Its `UNCONVERTED` list is empty and stays that way.
+The existing frozen dataclasses (`AccountRecord`, the facts in
+`app/reports/facts.py`) are fine as they are: the type checker checks them too.
+
+`backend/tests/test_repository_conventions.py` enforces the return types and
+`test_records.py` the base.
 
 ### Unit of Work
 A request's transaction is the `AbstractUnitOfWork` from `app.dependencies.get_uow`.

@@ -11,23 +11,22 @@ import builtins
 from datetime import UTC, datetime
 from typing import Any, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.db_models import Invite
+from app.core.record import Record
 
 
-class InviteRecord(BaseModel):
+class InviteRecord(Record):
     """A stored Invite: the token's hash, never the token."""
-
-    model_config = ConfigDict(frozen=True)
 
     id: str
     email: str
     first_name: str
     surname: str
-    token_hash: str
+    token_hash: str = Field(repr=False)
     expires_at: datetime
     issued_by: str | None
     redeemed_at: datetime | None

@@ -36,6 +36,7 @@ from app.sessions.repository import (
     AbstractSessionTypeRepository,
     SessionInstanceRecord,
     SessionTemplateRecord,
+    SessionTypeNameTaken,
     SessionTypeRecord,
 )
 from app.sessions.schemas import (
@@ -58,7 +59,7 @@ from app.settings.repository import AbstractDojoSettingsRepository
 router = APIRouter(tags=["sessions"])
 
 
-def _admin_response(record: SessionInstanceRecord) -> SessionInstanceRead:
+def _to_admin_response(record: SessionInstanceRecord) -> SessionInstanceRead:
     """What an Admin write returns. The Attendance figures are zero: only
     ``SessionReader`` fills them in (#646)."""
     return admin_read(
@@ -66,11 +67,11 @@ def _admin_response(record: SessionInstanceRecord) -> SessionInstanceRead:
     )
 
 
-def _type_response(record: SessionTypeRecord) -> SessionTypeRead:
+def _to_type_response(record: SessionTypeRecord) -> SessionTypeRead:
     return SessionTypeRead(id=record.id, name=record.name, colour=record.colour)
 
 
-def _template_response(record: SessionTemplateRecord) -> SessionTemplateRead:
+def _to_template_response(record: SessionTemplateRecord) -> SessionTemplateRead:
     return SessionTemplateRead(
         id=record.id,
         title=record.title,
@@ -120,6 +121,15 @@ async def _require_known_types(
         )
 
 
+def _parse_date(value: str) -> date:
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+
+
 # ---------------------------------------------------------------------------
 # Session types
 # ---------------------------------------------------------------------------
@@ -129,7 +139,7 @@ async def _require_known_types(
 async def list_session_types(
     _claims: _Member, repo: _TypeRepo
 ) -> list[SessionTypeRead]:
-    return [_type_response(r) for r in await repo.list()]
+    return [_to_type_response(r) for r in await repo.list()]
 
 
 @router.put("/session-types/{type_id}")
@@ -146,7 +156,7 @@ async def update_session_type(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session type not found"
         )
     await uow.commit()
-    return _type_response(result)
+    return _to_type_response(result)
 
 
 def _feed_session(
@@ -209,11 +219,11 @@ async def create_session_type(
     try:
         result = await repo.add(payload.name)
         await uow.commit()
-    except ValueError as exc:
+    except SessionTypeNameTaken as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc
-    return _type_response(result)
+    return _to_type_response(result)
 
 
 def _type_is_referenced(
@@ -256,7 +266,7 @@ async def delete_session_type(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session type not found"
         )
     await uow.commit()
-    return _type_response(deleted)
+    return _to_type_response(deleted)
 
 
 # ---------------------------------------------------------------------------
@@ -276,7 +286,7 @@ async def create_session_template(
     await _require_known_types(payload.segments, type_repo)
     template = await templates.create(payload.model_dump(), repo, instance_repo)
     await uow.commit()
-    return _template_response(template)
+    return _to_template_response(template)
 
 
 @router.get("/sessions/templates/{template_id}")
@@ -290,7 +300,7 @@ async def get_session_template(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Template not found"
         )
-    return _template_response(template)
+    return _to_template_response(template)
 
 
 @router.post("/sessions/templates/{template_id}/generate")
@@ -305,11 +315,11 @@ async def generate_session_instances(
     try:
         created = await templates.generate_to_horizon(
             str(template_id),
-            date.fromisoformat(payload.horizon),
+            _parse_date(payload.horizon),
             template_repo,
             instance_repo,
         )
-    except ValueError as exc:
+    except templates.TemplateChangeRefused as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
@@ -318,7 +328,7 @@ async def generate_session_instances(
             status_code=status.HTTP_404_NOT_FOUND, detail="Template not found"
         )
     await uow.commit()
-    return [_admin_response(record) for record in created]
+    return [_to_admin_response(record) for record in created]
 
 
 # ---------------------------------------------------------------------------
@@ -348,7 +358,7 @@ async def create_adhoc_session(
         )
     result = await repo.add(payload.model_dump())
     await uow.commit()
-    return _admin_response(result)
+    return _to_admin_response(result)
 
 
 @router.post("/sessions/{instance_id}/cancel")
@@ -365,7 +375,7 @@ async def cancel_session_instance(
             detail="Session instance not found",
         )
     await uow.commit()
-    return _admin_response(record)
+    return _to_admin_response(record)
 
 
 @router.post("/sessions/{instance_id}/reinstate")
@@ -384,7 +394,7 @@ async def reinstate_session_instance(
             detail="Session instance not found",
         )
     await uow.commit()
-    return _admin_response(record)
+    return _to_admin_response(record)
 
 
 # response_model here is for OpenAPI only: a union does not choose by role. It
@@ -440,7 +450,7 @@ async def update_session_instance(
             detail="Session instance not found",
         )
     await uow.commit()
-    return _admin_response(record)
+    return _to_admin_response(record)
 
 
 @router.patch("/sessions/templates/{template_id}")
@@ -458,7 +468,7 @@ async def update_session_template(
         template = await templates.reschedule(
             str(template_id), payload.changes(), template_repo, instance_repo
         )
-    except ValueError as exc:
+    except templates.TemplateChangeRefused as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
@@ -467,7 +477,7 @@ async def update_session_template(
             status_code=status.HTTP_404_NOT_FOUND, detail="Template not found"
         )
     await uow.commit()
-    return _template_response(template)
+    return _to_template_response(template)
 
 
 @router.post("/sessions/templates/{template_id}/extend")
@@ -482,11 +492,11 @@ async def extend_session_template(
     try:
         template = await templates.extend(
             str(template_id),
-            date.fromisoformat(payload.end_date),
+            _parse_date(payload.end_date),
             template_repo,
             instance_repo,
         )
-    except ValueError as exc:
+    except templates.TemplateChangeRefused as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
@@ -495,7 +505,7 @@ async def extend_session_template(
             status_code=status.HTTP_404_NOT_FOUND, detail="Template not found"
         )
     await uow.commit()
-    return _template_response(template)
+    return _to_template_response(template)
 
 
 @router.delete("/sessions/templates/{template_id}")
@@ -512,4 +522,4 @@ async def delete_session_template(
             status_code=status.HTTP_404_NOT_FOUND, detail="Template not found"
         )
     await uow.commit()
-    return _template_response(template)
+    return _to_template_response(template)

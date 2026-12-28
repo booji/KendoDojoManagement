@@ -62,15 +62,17 @@ from app.federations.repository import FederationRecord
 from app.grades.repository import (
     AbstractGradeRepository,
     PendingPromotionRecord,
+    PromotionNotPending,
     PromotionRecord,
 )
-from app.grades.schemas import Grade
-from app.members.repository import MemberRecord
+from app.grades.schemas import Grade, PromotionStatus
+from app.members.repository import MemberEmailTaken, MemberRecord
 from app.reports.facts import HeldSession, ReportMember
 from app.sessions.repository import (
     SegmentRecord,
     SessionInstanceRecord,
     SessionTemplateRecord,
+    SessionTypeNameTaken,
     SessionTypeRecord,
     _minutes_between,
     _recurrence_days,
@@ -146,7 +148,7 @@ class InMemorySessionTypeRepository:
         if row["name"] is None:
             raise TypeError("a session type needs a name")
         if any(r["name"] == row["name"] for r in self._store.values()):
-            raise ValueError(f"Session type '{row['name']}' already exists")
+            raise SessionTypeNameTaken(f"Session type '{row['name']}' already exists")
         row["id"] = row["id"] or str(uuid.uuid4())
         self._store[row["id"]] = row
         return SessionTypeRecord(**row)
@@ -417,7 +419,6 @@ def _instance_record(row: dict[str, Any]) -> SessionInstanceRecord:
         id=row["id"],
         title=row["title"],
         date=row["date"],
-        scheduled_at=f"{row['date']}T{start_time}:00",
         start_time=start_time,
         end_time=end_time,
         duration_minutes=_minutes_between(start_time, end_time),
@@ -425,7 +426,6 @@ def _instance_record(row: dict[str, Any]) -> SessionInstanceRecord:
         template_id=row["template_id"],
         original_date=row["original_date"],
         edited=row["edited"],
-        status="cancelled" if row["cancelled"] else "scheduled",
         cancelled=row["cancelled"],
         info=row["info"],
         coach_notes=row["coach_notes"],
@@ -670,7 +670,9 @@ class InMemoryMemberRepository:
 
     async def add(self, data: dict[str, Any]) -> MemberRecord:
         if await self.get_by_email(data.get("email")):
-            raise ValueError(f"Member with email '{data['email']}' already exists")
+            raise MemberEmailTaken(
+                f"Member with email '{data['email']}' already exists"
+            )
         return self._insert(data)
 
     async def update(self, member_id: str, data: dict[str, Any]) -> MemberRecord | None:
@@ -1126,7 +1128,7 @@ class InMemoryGradeRepository(AbstractGradeRepository):
         display_name: str,
         assigned_by: str | None,
         promoted_at: str,
-        status: str = "confirmed",
+        status: PromotionStatus = "confirmed",
     ) -> PromotionRecord:
         return self._insert(
             {
@@ -1147,7 +1149,7 @@ class InMemoryGradeRepository(AbstractGradeRepository):
     ) -> PromotionRecord:
         row = self._find(member_id, entry_id)
         if row.status != "pending":
-            raise ValueError("Entry is not pending")
+            raise PromotionNotPending("Entry is not pending")
         confirmed = row.model_copy(
             update={"status": "confirmed", "assigned_by": approved_by}
         )
@@ -1157,7 +1159,7 @@ class InMemoryGradeRepository(AbstractGradeRepository):
     async def delete_entry(self, member_id: str, entry_id: str) -> None:
         row = self._find(member_id, entry_id)
         if row.status != "pending":
-            raise ValueError("Only pending entries may be deleted")
+            raise PromotionNotPending("Only pending entries may be deleted")
         self._store.remove(row)
 
     async def list_pending(self) -> list[PendingPromotionRecord]:
@@ -1178,28 +1180,27 @@ class InMemoryGradeRepository(AbstractGradeRepository):
 class InMemoryFederationRepository:
     """Seeded with the fields each Federation starts from."""
 
+    _DEFAULTS: dict[str, Any] = {
+        "id": None,
+        "name": None,
+        "abbreviation": None,
+        "iso_code": None,
+        "website": None,
+        "continental_grouping": None,
+        "type": None,
+        "is_pinned": False,
+        "is_active": True,
+    }
+
     def __init__(self, seed: list[dict[str, Any]] | None = None) -> None:
         self._store: dict[str, FederationRecord] = {}
         for data in seed or []:
             self._insert(data)
 
     def _insert(self, data: dict[str, Any]) -> FederationRecord:
-        unknown = set(data) - set(FederationRecord.model_fields)
-        if unknown:
-            raise TypeError(f"{sorted(unknown)} is not a column of federations")
-        # The table's own defaults.
-        fields = {
-            "id": str(uuid.uuid4()),
-            "abbreviation": None,
-            "iso_code": None,
-            "website": None,
-            "continental_grouping": None,
-            "type": None,
-            "is_pinned": False,
-            "is_active": True,
-            **data,
-        }
-        record = FederationRecord(**fields)
+        row = _row(self._DEFAULTS, data)
+        row["id"] = row["id"] or str(uuid.uuid4())
+        record = FederationRecord(**row)
         self._store[record.id] = record
         return record
 

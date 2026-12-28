@@ -20,6 +20,7 @@ from app.auth.schemas import AccountClaims
 from app.main import app
 from app.members.dependencies import get_current_member_id
 from app.sessions.repository import SqlSessionInstanceRepository
+from tests.session_json_support import without_segment_ids
 
 _ORIGIN = "https://dojo.test"
 _ADMIN = AccountClaims(sub=str(uuid.uuid4()), email="a@dojo.test", role="admin")
@@ -48,14 +49,6 @@ async def _call(method: str, path: str, status: int = 200, body: Any = None) -> 
 async def _add_type(name: str) -> str:
     created = await _call("POST", "/session-types", 201, {"name": name})
     return created["id"]
-
-
-def _without_segment_ids(body: dict[str, Any]) -> dict[str, Any]:
-    """The body less the ids the database assigns, after checking them."""
-    segments = [dict(segment) for segment in body["segments"]]
-    ids = [str(uuid.UUID(segment.pop("id"))) for segment in segments]
-    assert len(set(ids)) == len(segments)
-    return {**body, "segments": segments}
 
 
 async def test_session_bodies_with_every_field_set(db_client) -> None:
@@ -98,7 +91,7 @@ async def test_session_bodies_with_every_field_set(db_client) -> None:
     )
     path = f"/sessions/{created['id']}"
 
-    assert _without_segment_ids(created) == {
+    assert without_segment_ids(created) == {
         "id": str(uuid.UUID(created["id"])),
         "title": "Gasshuku",
         "date": "2099-06-05",
@@ -166,7 +159,7 @@ async def test_session_body_with_only_required_fields(db_client) -> None:
         },
     )
 
-    assert _without_segment_ids(created) == {
+    assert without_segment_ids(created) == {
         "id": created["id"],
         "title": "Late Keiko",
         "date": "2099-06-05",
@@ -223,7 +216,7 @@ async def test_generated_session_bodies(db_client) -> None:
 
     [generated] = await _call("POST", path, body={"horizon": second_week})
 
-    assert _without_segment_ids(generated) == {
+    assert without_segment_ids(generated) == {
         "id": str(uuid.UUID(generated["id"])),
         "title": "Weekly Keiko",
         "date": second_week,

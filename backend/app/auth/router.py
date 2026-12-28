@@ -308,7 +308,7 @@ class _LabelUpdate(BaseModel):
     label: str = Field(..., min_length=1, max_length=255)
 
 
-def _passkey_to_response(record: PasskeyRecord) -> PasskeyRead:
+def _to_passkey_response(record: PasskeyRecord) -> PasskeyRead:
     return PasskeyRead(
         id=record.id,
         label=record.label,
@@ -324,7 +324,7 @@ async def list_passkeys(
     repo: Annotated[AbstractPasskeyRepository, Depends(get_passkey_repo)],
 ) -> list[PasskeyRead]:
     records = await repo.list_for_user(claims.sub)
-    return [_passkey_to_response(r) for r in records]
+    return [_to_passkey_response(r) for r in records]
 
 
 @router.patch("/passkeys/{passkey_id}")
@@ -342,7 +342,7 @@ async def update_passkey_label(
     if updated is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
     await uow.commit()
-    return _passkey_to_response(updated)
+    return _to_passkey_response(updated)
 
 
 @router.delete("/passkeys/{passkey_id}", status_code=204)

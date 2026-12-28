@@ -235,6 +235,7 @@ async def test_generate_endpoint_returns_8_codes(passkey_repo, recovery_repo) ->
     codes = body.get("codes")
     assert codes is not None, "Response missing 'codes' field"
     assert len(codes) == 8, f"Expected 8 codes, got {len(codes)}"
+    assert body == {"codes": codes}, "Nothing but the codes may be sent"
 
 
 async def test_generate_endpoint_codes_match_format(
@@ -311,6 +312,7 @@ async def test_regenerate_endpoint_returns_8_new_codes(
     codes = body.get("codes")
     assert codes is not None, "Response missing 'codes' field"
     assert len(codes) == 8, f"Expected 8 codes, got {len(codes)}"
+    assert body == {"codes": codes}, "Nothing but the codes may be sent"
 
 
 async def test_regenerate_endpoint_invalidates_old_set(

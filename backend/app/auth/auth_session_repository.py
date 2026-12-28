@@ -5,23 +5,22 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict
-from sqlalchemy import delete, insert, select, update
+from pydantic import Field
+from sqlalchemy import Row, delete, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.db_models import Account, AuthSession
 from app.auth.member_directory import MAY_SIGN_IN
 from app.auth.schemas import AuthSessionKind
+from app.core.record import Record
 from app.members.db_models import Member
 
 
-class NewAuthSession(BaseModel):
+class NewAuthSession(Record):
     """The row to store for a new Auth Session: the token's hash, never the
     token."""
 
-    model_config = ConfigDict(frozen=True)
-
-    token_hash: str
+    token_hash: str = Field(repr=False)
     account_id: str
     passkey_id: str | None
     kind: AuthSessionKind
@@ -29,11 +28,9 @@ class NewAuthSession(BaseModel):
     expires_at: datetime
 
 
-class AuthSessionRecord(BaseModel):
+class AuthSessionRecord(Record):
     """An Auth Session joined to its Account's role, and its Member's email
     and whether they may sign in."""
-
-    model_config = ConfigDict(frozen=True)
 
     account_id: str
     kind: AuthSessionKind
@@ -63,6 +60,18 @@ class AbstractAuthSessionRepository(Protocol):
     async def delete_expired(self, now: datetime) -> None: ...
 
 
+def _to_record(row: Row) -> AuthSessionRecord:
+    return AuthSessionRecord(
+        account_id=row.account_id,
+        kind=row.kind,
+        created_at=row.created_at,
+        expires_at=row.expires_at,
+        role=row.role,
+        may_sign_in=row.may_sign_in,
+        email=row.email,
+    )
+
+
 class SqlAuthSessionRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -87,17 +96,7 @@ class SqlAuthSessionRepository:
             .where(AuthSession.token_hash == token_hash)
         )
         row = result.one_or_none()
-        if row is None:
-            return None
-        return AuthSessionRecord(
-            account_id=row.account_id,
-            kind=row.kind,
-            created_at=row.created_at,
-            expires_at=row.expires_at,
-            role=row.role,
-            may_sign_in=row.may_sign_in,
-            email=row.email,
-        )
+        return _to_record(row) if row else None
 
     async def slide(self, token_hash: str, expires_at: datetime) -> None:
         """Push the expiry out, and commit it.

@@ -1,4 +1,4 @@
-"""A repository method returns a record, not a `dict[str, Any]` (#688, #690).
+"""A repository method returns a record, not an untyped dict (#688, #690).
 
 `Any` switches the type checker off: `record["first_nmae"]` passes `ty` and
 fails at runtime. CODING_STANDARDS.md, "Repositories", describes the record
@@ -15,26 +15,30 @@ import pytest
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
-# Repositories not yet converted, as `module:class`. All are since
-# #688: do not add to this.
-UNCONVERTED: frozenset[str] = frozenset()
-
 
 def _is_untyped_dict(annotation: ast.expr | None) -> bool:
-    """Whether a return annotation holds a dict of `Any`, at any depth."""
+    """Whether a return annotation holds a dict of `Any`, at any depth.
+
+    A bare `dict` counts: its values are `Any` too.
+    """
     if annotation is None:
         return False
+    subscripted = [n for n in ast.walk(annotation) if isinstance(n, ast.Subscript)]
+    typed = {
+        id(node.value)
+        for node in subscripted
+        if isinstance(node.slice, ast.Tuple)
+        and ast.unparse(node.slice.elts[-1]) not in {"Any", "object"}
+    }
     return any(
-        isinstance(node, ast.Subscript)
-        and ast.unparse(node.value) in {"dict", "Mapping"}
-        and isinstance(node.slice, ast.Tuple)
-        and ast.unparse(node.slice.elts[-1]) in {"Any", "object"}
+        ast.unparse(node) in {"dict", "Mapping"} and id(node) not in typed
         for node in ast.walk(annotation)
+        if isinstance(node, ast.Name)
     )
 
 
 def _methods_returning_dicts() -> dict[str, list[str]]:
-    """The offending methods of each repository class, keyed as in UNCONVERTED."""
+    """The offending methods of each repository class, by `module:class`."""
     found: dict[str, list[str]] = {}
     for path in sorted((BACKEND_DIR / "app").rglob("*.py")):
         module = ".".join(path.relative_to(BACKEND_DIR).with_suffix("").parts)
@@ -55,21 +59,11 @@ def _methods_returning_dicts() -> dict[str, list[str]]:
 
 
 def test_repositories_return_records() -> None:
-    offenders = {
-        name: methods
-        for name, methods in _methods_returning_dicts().items()
-        if name not in UNCONVERTED
-    }
+    offenders = _methods_returning_dicts()
     assert not offenders, (
-        f"These repository methods return dict[str, Any]: {offenders}. Return a "
-        'record model instead; see "Repositories" in CODING_STANDARDS.md. Do not '
-        "add to UNCONVERTED."
+        f"These repository methods return an untyped dict: {offenders}. Return a "
+        'record instead; see "Repositories" in CODING_STANDARDS.md.'
     )
-
-
-def test_unconverted_list_has_no_stale_entries() -> None:
-    stale = sorted(UNCONVERTED - _methods_returning_dicts().keys())
-    assert not stale, f"Converted or gone, so delete from UNCONVERTED: {stale}"
 
 
 @pytest.mark.parametrize(
@@ -79,6 +73,11 @@ def test_unconverted_list_has_no_stale_entries() -> None:
         ("dict[str, Any] | None", True),
         ("builtins.list[dict[str, Any]]", True),
         ("dict[str, dict[str, Any]]", True),
+        ("dict", True),
+        ("list[dict]", True),
+        ("builtins.list[dict] | None", True),
+        ("dict[str, dict]", True),
+        ("Mapping", True),
         ("MemberFederationRecord | None", False),
         ("dict[str, MemberFederationRecord]", False),
         ("dict[str, int]", False),

@@ -3,14 +3,14 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Protocol, runtime_checkable
 
-from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.record import Record
 from app.member_federations.db_models import MemberFederation
 
 
-class MemberFederationRecord(BaseModel):
+class MemberFederationRecord(Record):
     """What the repository hands back for one federation membership.
 
     Owned by the repository, not by the HTTP layer: `MemberFederationResponse`
@@ -28,7 +28,7 @@ class MemberFederationRecord(BaseModel):
     member_id: str
     federation_id: str
     member_number: str
-    renewal_date: str | None = None
+    renewal_date: str | None
 
 
 @runtime_checkable

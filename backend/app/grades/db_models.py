@@ -4,6 +4,7 @@ from sqlalchemy import ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import IsoTimestamp, UUIDBase, UUIDType
+from app.grades.schemas import PromotionStatus
 
 
 class GradeHistory(UUIDBase):
@@ -19,6 +20,6 @@ class GradeHistory(UUIDBase):
     display_name: Mapped[str] = mapped_column(String(100), nullable=False)
     promoted_at: Mapped[str] = mapped_column(IsoTimestamp(), nullable=False)
     assigned_by: Mapped[str | None] = mapped_column(UUIDType(), nullable=True)
-    status: Mapped[str] = mapped_column(
+    status: Mapped[PromotionStatus] = mapped_column(
         String(20), nullable=False, server_default="confirmed"
     )

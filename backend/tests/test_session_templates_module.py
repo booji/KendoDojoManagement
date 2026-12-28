@@ -134,7 +134,7 @@ async def test_extending_beyond_the_horizon_cap_is_refused() -> None:
     template_repo, instance_repo = _repos()
     template = await templates.create(_template_data(), template_repo, instance_repo)
 
-    with pytest.raises(ValueError, match="months from today"):
+    with pytest.raises(templates.TemplateChangeRefused, match="months from today"):
         await templates.extend(
             template.id,
             date.today() + timedelta(days=365),
@@ -147,7 +147,7 @@ async def test_extending_backwards_is_refused() -> None:
     template_repo, instance_repo = _repos()
     template = await templates.create(_template_data(), template_repo, instance_repo)
 
-    with pytest.raises(ValueError, match="earlier than"):
+    with pytest.raises(templates.TemplateChangeRefused, match="earlier than"):
         await templates.extend(
             template.id, date(2026, 1, 12), template_repo, instance_repo
         )

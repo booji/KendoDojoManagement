@@ -4,23 +4,25 @@ import builtins
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.db_models import Account
+from app.core.record import Record
 from app.members.db_models import Member
 from app.members.schemas import MembershipStatus
 
 
-class MemberRecord(BaseModel):
+class MemberEmailTaken(Exception):
+    """Another Member already has the email. The message is for the Admin."""
+
+
+class MemberRecord(Record):
     """A Member as the repository hands it back, personal data included.
 
     What each role may see of it is the response model's business. No field has
     a default, so a mapper that forgets a column fails.
     """
-
-    model_config = ConfigDict(frozen=True)
 
     id: str
     # None once erased.
@@ -114,7 +116,9 @@ class SqlMemberRepository:
     async def add(self, data: dict[str, Any]) -> MemberRecord:
         existing = await self.get_by_email(data["email"])
         if existing:
-            raise ValueError(f"Member with email '{data['email']}' already exists")
+            raise MemberEmailTaken(
+                f"Member with email '{data['email']}' already exists"
+            )
         # Convert date objects to ISO strings for storage
         row_data = {**data}
         if hasattr(row_data.get("dob"), "isoformat"):
