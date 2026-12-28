@@ -17,6 +17,7 @@ from tests.e2e_support import (
     BASE_URL,
     authenticate,
     complete_onboarding,
+    deactivate_federation,
     list_with,
     make_token,
 )
@@ -153,9 +154,7 @@ def test_federation_edit_needs_no_sideways_scroll(page: Page, width: int) -> Non
     token = authenticate(page, "admin")
     active = _create_long_federation(token)
     inactive = _create_long_federation(token)
-    requests.delete(
-        f"{API_URL}/federations/{inactive['id']}", cookies={"access_token": token}
-    ).raise_for_status()
+    deactivate_federation(token, inactive["id"])
 
     _open(page, width, "/admin/settings/federations")
     row = page.get_by_role("row").filter(has_text=inactive["name"])
@@ -213,6 +212,33 @@ def test_invite_revoke_needs_no_sideways_scroll(page: Page, width: int) -> None:
     _expect_inside_table_frame(row.get_by_role("button", name="Revoking…"))
 
 
+@pytest.mark.parametrize("width", [640, *_WIDTHS])
+def test_invite_form_fits_its_card(page: Page, width: int) -> None:
+    """Three inputs and a button in one row need more than Admin Settings has at
+    768px: the button was cut off and the inputs were a few characters wide."""
+    authenticate(page, "admin")
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(f"{BASE_URL}/admin/settings/invites")
+
+    submit = page.get_by_test_id("invite-submit")
+    expect(submit).to_be_visible()
+    for control in (
+        page.get_by_label("First name"),
+        page.get_by_label("Surname"),
+        page.get_by_label("Email"),
+        submit,
+    ):
+        size = control.evaluate(
+            """el => {
+                const box = el.getBoundingClientRect()
+                const form = el.closest("form").getBoundingClientRect()
+                return { width: box.width, past: box.right - form.right }
+            }"""
+        )
+        assert size["past"] <= 0.5, size
+        assert control == submit or size["width"] >= 150, size
+
+
 def _propose_grade(first_name: str, surname: str) -> dict:
     """A pending Grade proposal from a new Member with this name."""
     token = make_token("member")
@@ -232,9 +258,15 @@ def test_grade_review_needs_no_sideways_scroll(page: Page, width: int) -> None:
     row = page.get_by_role("row").filter(has_text=surname)
     reject = row.get_by_role("button", name="Reject")
     approve = row.get_by_role("button", name="Approve")
-    for text in (_LONG, re.compile(r"^\d+ \w{3} \d{4}$")):
-        value = row.get_by_text(text, exact=True).filter(visible=True)
-        _expect_inside_table_frame(value)
+    # Under "Member" there is no column header to say what each value is.
+    in_columns = width >= 1024
+    grade = "" if in_columns else "Proposed grade: "
+    date = "" if in_columns else "Proposed date: "
+    for text in (
+        re.compile(f"^{grade}{_LONG}$"),
+        re.compile(rf"^{date}\d+ \w{{3}} \d{{4}}$"),
+    ):
+        _expect_inside_table_frame(row.get_by_text(text).filter(visible=True))
     _expect_inside_table_frame(reject)
     _expect_inside_table_frame(approve)
 

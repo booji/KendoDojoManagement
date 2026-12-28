@@ -11,6 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { FROM_LG, WRAP_ANYWHERE } from "@/components/ui/table-classes"
 import {
   type PendingGradeEntry,
   listPendingGrades,
@@ -24,10 +25,8 @@ import { Section } from "@/components/ui/section"
 
 // Admin Settings leaves this table about 220px at `md`, too little for its
 // columns. Until there is room, the Member cell carries the proposal, so an
-// Admin still sees what they approve (#704). Free text wraps anywhere: one long
-// word would otherwise push Reject and Approve out of view.
-const FROM_LG = "hidden lg:table-cell"
-const FREE_TEXT = "min-w-24 whitespace-normal wrap-anywhere"
+// Admin still sees what they approve (#704).
+const FREE_TEXT = cn("min-w-24", WRAP_ANYWHERE)
 
 const formatDate = (value: string | null): string => {
   if (!value) return "Not provided"
@@ -133,9 +132,9 @@ const GradesPage = () => {
                     <TableCell className={FREE_TEXT}>
                       <span className="font-medium">{entry.member_name}</span>
                       <div className="mt-1 lg:hidden">
-                        <p>{entry.display_name}</p>
+                        <p>Proposed grade: {entry.display_name}</p>
                         <p className="text-muted-foreground">
-                          {formatDate(entry.promoted_at)}
+                          Proposed date: {formatDate(entry.promoted_at)}
                         </p>
                       </div>
                     </TableCell>

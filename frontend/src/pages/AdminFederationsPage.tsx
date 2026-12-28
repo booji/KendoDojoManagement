@@ -32,6 +32,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { FROM_LG, FROM_XL, WRAP_ANYWHERE } from "@/components/ui/table-classes"
 import {
   Select,
   SelectContent,
@@ -94,8 +95,6 @@ type SettledCatalogue = Exclude<CatalogueLoadState, { status: "loading" }> & {
 // Beside the sidebar and the sub-page list, this table has about 210px at `md`,
 // so columns appear as there is room for them (#684). The Edit dialog has every
 // field at any width.
-const FROM_LG = "hidden lg:table-cell"
-const FROM_XL = "hidden xl:table-cell"
 
 export const AdminFederationCatalogue = () => {
   const [catResult, setCatResult] = useState<SettledCatalogue | null>(null)
@@ -337,13 +336,13 @@ export const AdminFederationCatalogue = () => {
                       key={fed.id}
                       className={fed.is_active ? undefined : "text-muted-foreground"}
                     >
-                      <TableCell className="min-w-24 font-medium whitespace-normal wrap-anywhere lg:min-w-40">
+                      <TableCell className={cn(WRAP_ANYWHERE, "min-w-24 font-medium lg:min-w-40")}>
                         {fed.name}{" "}
                         {!fed.is_active && (
                           <Badge variant="secondary">Inactive</Badge>
                         )}
                       </TableCell>
-                      <TableCell className={cn(FROM_LG, "min-w-16 text-muted-foreground whitespace-normal wrap-anywhere")}>
+                      <TableCell className={cn(FROM_LG, WRAP_ANYWHERE, "min-w-16 text-muted-foreground")}>
                         {fed.abbreviation ?? "—"}
                       </TableCell>
                       <TableCell className={FROM_XL}>{fed.type ?? "—"}</TableCell>
