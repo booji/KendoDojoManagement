@@ -109,7 +109,7 @@ class PasskeyCeremony:
                 "label": label_from_aaguid(verified.aaguid),
             }
         )
-        return Enrolled(passkey_id=passkey["id"], is_first=is_first)
+        return Enrolled(passkey_id=passkey.id, is_first=is_first)
 
     async def complete_sign_in(
         self, account: AccountRecord | None, credential: PasskeyCredentialResponse
@@ -134,16 +134,16 @@ class PasskeyCeremony:
         challenge = _live_challenge(account)
         try:
             sign_count = self._verifier.sign_in(
-                credential, challenge, passkey["public_key"], passkey["sign_count"]
+                credential, challenge, passkey.public_key, passkey.sign_count
             )
         except Exception as exc:
             raise CeremonyFailed from exc
         # The passkey's row before the Account's, as erasure takes them: the
         # other order can deadlock with it. A refusal below undoes this, since
         # the caller rolls back.
-        await self._passkeys.record_use(passkey["id"], sign_count, datetime.now(UTC))
+        await self._passkeys.record_use(passkey.id, sign_count, datetime.now(UTC))
         await self._use_up(account, challenge)
-        return passkey["id"]
+        return passkey.id
 
     async def _use_up(self, account: AccountRecord, challenge: str) -> None:
         """After verifying, so a failed attempt can be retried; refuses when a

@@ -12,7 +12,7 @@ type Step = {
   description: string
   // A [data-tour] value. Nav items are in the sidebar, which is always
   // rendered; anything else may still be loading when the page opens.
-  target?: string
+  target: string
   nav?: boolean
 }
 
@@ -46,10 +46,11 @@ const MEMBER_STEPS: Step[] = [
     description: "Your own Attendance history: every Session you checked in to.",
   },
   {
-    path: "/attendance",
+    path: "/settings",
+    target: "grade",
     title: "Grades",
     description:
-      "Your Grade and Grade History are kept by your dojo's Admins, who record each Promotion.",
+      "Your Grade and Grade History. Submit a Grade you already hold, and an Admin confirms it.",
   },
   {
     path: "/settings",
@@ -61,7 +62,7 @@ const MEMBER_STEPS: Step[] = [
 ]
 
 // Every Member step first, then the Admin steps in sidebar order, so the tour
-// does not jump between pages (#629). An Admin skips the Member's Grades note
+// does not jump between pages (#629). An Admin skips the Member's Grades step
 // and meets Grade approval last, inside Admin Settings.
 const ADMIN_STEPS: Step[] = [
   ...MEMBER_STEPS.filter((s) => s.title !== "Grades"),
@@ -133,7 +134,7 @@ export const startTour = (role: AccountClaims["role"], navigate: (path: string) 
     }
     const step = steps[index]
     if (window.location.pathname !== step.path) navigate(step.path)
-    if (step.target !== undefined && !step.nav) await waitForTarget(step.target)
+    if (!step.nav) await waitForTarget(step.target)
     if (d.isActive()) d.moveTo(index)
     else d.drive(index)
   }
@@ -145,7 +146,7 @@ export const startTour = (role: AccountClaims["role"], navigate: (path: string) 
     doneBtnText: "Done",
     steps: steps.map((s) => ({
       // The cast: driver.js centres the popover when this returns nothing.
-      element: s.target === undefined ? undefined : () => visibleTarget(s.target!) as Element,
+      element: () => visibleTarget(s.target) as Element,
       popover: { title: s.title, description: s.description },
     })),
     onNextClick: () => void go(d, (d.getActiveIndex() ?? 0) + 1),

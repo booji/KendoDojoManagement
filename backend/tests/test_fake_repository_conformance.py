@@ -40,7 +40,21 @@ from app.auth.account_repository import (
     AbstractAccountRepository,
     SqlAccountRepository,
 )
+from app.auth.auth_session_repository import (
+    AbstractAuthSessionRepository,
+    SqlAuthSessionRepository,
+)
+from app.auth.invite_repository import AbstractInviteRepository, SqlInviteRepository
 from app.auth.passkey_repository import AbstractPasskeyRepository, SqlPasskeyRepository
+from app.auth.recovery_repository import (
+    AbstractRecoveryRepository,
+    SqlRecoveryRepository,
+)
+from app.federations.repository import (
+    AbstractFederationRepository,
+    SqlFederationRepository,
+)
+from app.grades.repository import AbstractGradeRepository, SqlGradeRepository
 from app.members.repository import AbstractMemberRepository, SqlMemberRepository
 from app.reports.repository import AbstractReportRepository, SqlReportRepository
 from app.sessions.repository import (
@@ -51,11 +65,21 @@ from app.sessions.repository import (
     SqlSessionTemplateRepository,
     SqlSessionTypeRepository,
 )
+from app.settings.repository import (
+    AbstractDojoSettingsRepository,
+    SqlDojoSettingsRepository,
+)
 from tests.fake_repositories import (
     InMemoryAccountRepository,
     InMemoryAttendanceRepository,
+    InMemoryAuthSessionRepository,
+    InMemoryDojoSettingsRepository,
+    InMemoryFederationRepository,
+    InMemoryGradeRepository,
+    InMemoryInviteRepository,
     InMemoryMemberRepository,
     InMemoryPasskeyRepository,
+    InMemoryRecoveryRepository,
     InMemoryReportRepository,
     InMemorySessionInstanceRepository,
     InMemorySessionTemplateRepository,
@@ -75,12 +99,24 @@ _PAIRS = [
     (AbstractAttendanceRepository, SqlAttendanceRepository),
     (AbstractMemberRepository, InMemoryMemberRepository),
     (AbstractMemberRepository, SqlMemberRepository),
+    (AbstractFederationRepository, InMemoryFederationRepository),
+    (AbstractFederationRepository, SqlFederationRepository),
+    (AbstractGradeRepository, InMemoryGradeRepository),
+    (AbstractGradeRepository, SqlGradeRepository),
     (AbstractReportRepository, InMemoryReportRepository),
     (AbstractReportRepository, SqlReportRepository),
     (AbstractAccountRepository, InMemoryAccountRepository),
     (AbstractAccountRepository, SqlAccountRepository),
     (AbstractPasskeyRepository, InMemoryPasskeyRepository),
     (AbstractPasskeyRepository, SqlPasskeyRepository),
+    (AbstractAuthSessionRepository, InMemoryAuthSessionRepository),
+    (AbstractAuthSessionRepository, SqlAuthSessionRepository),
+    (AbstractInviteRepository, InMemoryInviteRepository),
+    (AbstractInviteRepository, SqlInviteRepository),
+    (AbstractRecoveryRepository, InMemoryRecoveryRepository),
+    (AbstractRecoveryRepository, SqlRecoveryRepository),
+    (AbstractDojoSettingsRepository, InMemoryDojoSettingsRepository),
+    (AbstractDojoSettingsRepository, SqlDojoSettingsRepository),
 ]
 
 

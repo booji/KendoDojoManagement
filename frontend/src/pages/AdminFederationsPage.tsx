@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import {
-  listFederations,
+  listFederationCatalogue,
   createFederation,
   updateFederation,
   deactivateFederation,
 } from "@/api/federations"
 import type { FederationResponse, FederationCreateRequest } from "@/api/federations"
-import { isApiError } from "@/api/auth"
+import { errorMessage } from "@/api/client"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -22,6 +22,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog"
+import { ErrorText } from "@/components/ui/error-text"
 import { Switch } from "@/components/ui/switch"
 import {
   Table,
@@ -31,6 +32,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { FROM_LG, FROM_XL, WRAP_ANYWHERE } from "@/components/ui/table-classes"
 import {
   Select,
   SelectContent,
@@ -38,6 +40,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { cn } from "@/lib/utils"
 import { Pencil, Pin } from "lucide-react"
 
 // ── Federation Catalogue ──────────────────────────────────────────────────────
@@ -89,6 +92,10 @@ type SettledCatalogue = Exclude<CatalogueLoadState, { status: "loading" }> & {
   filters: string
 }
 
+// Beside the sidebar and the sub-page list, this table has about 210px at `md`,
+// so columns appear as there is room for them (#684). The Edit dialog has every
+// field at any width.
+
 export const AdminFederationCatalogue = () => {
   const [catResult, setCatResult] = useState<SettledCatalogue | null>(null)
   const [search, setSearch] = useState("")
@@ -113,27 +120,36 @@ export const AdminFederationCatalogue = () => {
   const catState: CatalogueLoadState =
     catResult && catResult.filters === filterKey ? catResult : { status: "loading" }
 
-  const loadFederations = useCallback(() => {
-    listFederations({
+  // Bumped by a write to load the list again. The effect then reads the filters
+  // of that moment, not those the write began under, and drops whatever an
+  // earlier load still brings: a late one would leave the table loading.
+  const [revision, setRevision] = useState(0)
+  const reload = () => setRevision((r) => r + 1)
+
+  useEffect(() => {
+    let superseded = false
+    const settle = (result: SettledCatalogue) => {
+      if (!superseded) setCatResult(result)
+    }
+    listFederationCatalogue({
       search: debouncedSearch || undefined,
       type: typeFilter || undefined,
       continental_grouping: groupingFilter || undefined,
     })
       .then((feds) =>
-        setCatResult({ status: "ready", federations: feds, filters: filterKey })
+        settle({ status: "ready", federations: feds, filters: filterKey })
       )
       .catch((err: unknown) => {
-        setCatResult({
+        settle({
           status: "error",
-          message: isApiError(err) ? err.message : "Failed to load federations",
+          message: errorMessage(err, "Failed to load federations"),
           filters: filterKey,
         })
       })
-  }, [debouncedSearch, typeFilter, groupingFilter, filterKey])
-
-  useEffect(() => {
-    loadFederations()
-  }, [loadFederations])
+    return () => {
+      superseded = true
+    }
+  }, [debouncedSearch, typeFilter, groupingFilter, filterKey, revision])
 
   const openAdd = () => {
     setCatForm(EMPTY_CAT_FORM)
@@ -188,9 +204,9 @@ export const AdminFederationCatalogue = () => {
         await createFederation(body)
       }
       setModalOpen(false)
-      loadFederations()
+      reload()
     } catch (err) {
-      setFormError(isApiError(err) ? err.message : "Failed to save")
+      setFormError(errorMessage(err, "Failed to save"))
     } finally {
       setFormSaving(false)
     }
@@ -200,9 +216,9 @@ export const AdminFederationCatalogue = () => {
     setToggleError(null)
     try {
       await updateFederation(fed.id, { is_pinned: !fed.is_pinned })
-      loadFederations()
+      reload()
     } catch (err) {
-      setToggleError(isApiError(err) ? err.message : "Failed to update pin")
+      setToggleError(errorMessage(err, "Failed to update pin"))
     }
   }
 
@@ -214,9 +230,9 @@ export const AdminFederationCatalogue = () => {
       } else {
         await updateFederation(fed.id, { is_active: true })
       }
-      loadFederations()
+      reload()
     } catch (err) {
-      setToggleError(isApiError(err) ? err.message : "Failed to update status")
+      setToggleError(errorMessage(err, "Failed to update status"))
     }
   }
 
@@ -262,9 +278,7 @@ export const AdminFederationCatalogue = () => {
             </Select>
           </div>
 
-          {toggleError !== null && (
-            <p className="text-sm text-destructive" role="alert">{toggleError}</p>
-          )}
+          <ErrorText>{toggleError}</ErrorText>
 
           {catState.status === "loading" && (
             <div className="space-y-2">
@@ -275,7 +289,7 @@ export const AdminFederationCatalogue = () => {
           )}
 
           {catState.status === "error" && (
-            <p className="text-sm text-destructive" role="alert">{catState.message}</p>
+            <ErrorText>{catState.message}</ErrorText>
           )}
 
           {catState.status === "ready" && (
@@ -303,92 +317,91 @@ export const AdminFederationCatalogue = () => {
                 <EmptyState message="No federations found." />
               )
             ) : (
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Name</TableHead>
-                      <TableHead>Abbr.</TableHead>
-                      <TableHead>Type</TableHead>
-                      <TableHead>Region</TableHead>
-                      <TableHead>Website</TableHead>
-                      <TableHead className="text-center">Pinned</TableHead>
-                      <TableHead className="text-center">Active</TableHead>
-                      <TableHead className="w-10" />
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {catState.federations.map((fed) => (
-                      <TableRow
-                        key={fed.id}
-                        className={!fed.is_active ? "opacity-50" : undefined}
-                      >
-                        <TableCell className="font-medium max-w-48 truncate">
-                          <span className="flex items-center gap-1.5">
-                            {fed.name}
-                            {!fed.is_active && (
-                              <Badge variant="secondary" className="text-xs">Inactive</Badge>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Name</TableHead>
+                    <TableHead className={FROM_LG}>Abbr.</TableHead>
+                    <TableHead className={FROM_XL}>Type</TableHead>
+                    <TableHead className={FROM_XL}>Region</TableHead>
+                    <TableHead className={FROM_XL}>Website</TableHead>
+                    <TableHead className={cn(FROM_LG, "text-center")}>Pinned</TableHead>
+                    <TableHead className="text-center">Active</TableHead>
+                    <TableHead className="w-10" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {catState.federations.map((fed) => (
+                    <TableRow
+                      key={fed.id}
+                      className={fed.is_active ? undefined : "text-muted-foreground"}
+                    >
+                      <TableCell className={cn(WRAP_ANYWHERE, "min-w-24 font-medium lg:min-w-40")}>
+                        {fed.name}{" "}
+                        {!fed.is_active && (
+                          <Badge variant="secondary">Inactive</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className={cn(FROM_LG, WRAP_ANYWHERE, "min-w-16 text-muted-foreground")}>
+                        {fed.abbreviation ?? "—"}
+                      </TableCell>
+                      <TableCell className={FROM_XL}>{fed.type ?? "—"}</TableCell>
+                      <TableCell className={FROM_XL}>{fed.continental_grouping ?? "—"}</TableCell>
+                      <TableCell className={cn(FROM_XL, "max-w-32")}>
+                        {fed.website !== null && /^https?:\/\//i.test(fed.website) ? (
+                          <a
+                            href={fed.website}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={cn(
+                              "underline-offset-4 hover:underline truncate block max-w-28",
+                              fed.is_active && "text-primary",
                             )}
-                          </span>
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          {fed.abbreviation ?? "—"}
-                        </TableCell>
-                        <TableCell>{fed.type ?? "—"}</TableCell>
-                        <TableCell>{fed.continental_grouping ?? "—"}</TableCell>
-                        <TableCell className="max-w-40">
-                          {fed.website !== null && /^https?:\/\//i.test(fed.website) ? (
-                            <a
-                              href={fed.website}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-primary underline-offset-4 hover:underline truncate block max-w-36"
-                              title={fed.website}
-                            >
-                              {fed.website.replace(/^https?:\/\//, "").replace(/\/$/, "")}
-                            </a>
-                          ) : (
-                            <span className="text-muted-foreground">—</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <button
-                            type="button"
-                            onClick={() => void handleTogglePin(fed)}
-                            aria-label={fed.is_pinned ? "Unpin federation" : "Pin federation"}
-                            className={[
-                              "inline-flex items-center justify-center rounded p-1 transition-colors hover:bg-accent",
-                              fed.is_pinned
-                                ? "text-primary"
-                                : "text-muted-foreground",
-                            ].join(" ")}
+                            title={fed.website}
                           >
-                            <Pin className="h-4 w-4" aria-hidden="true" />
-                          </button>
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <Switch
-                            checked={fed.is_active}
-                            onCheckedChange={() => void handleToggleActive(fed)}
-                            aria-label={fed.is_active ? "Deactivate federation" : "Reactivate federation"}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-8 w-8 p-0"
-                            onClick={() => openEdit(fed)}
-                            aria-label={`Edit ${fed.name}`}
-                          >
-                            <Pencil className="h-4 w-4" aria-hidden="true" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+                            {fed.website.replace(/^https?:\/\//, "").replace(/\/$/, "")}
+                          </a>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </TableCell>
+                      <TableCell className={cn(FROM_LG, "text-center")}>
+                        <button
+                          type="button"
+                          onClick={() => void handleTogglePin(fed)}
+                          aria-label={fed.is_pinned ? "Unpin federation" : "Pin federation"}
+                          className={[
+                            "inline-flex items-center justify-center rounded p-1 transition-colors hover:bg-accent",
+                            fed.is_pinned
+                              ? "text-primary"
+                              : "text-muted-foreground",
+                          ].join(" ")}
+                        >
+                          <Pin className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <Switch
+                          checked={fed.is_active}
+                          onCheckedChange={() => void handleToggleActive(fed)}
+                          aria-label={fed.is_active ? "Deactivate federation" : "Reactivate federation"}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 w-8 p-0 text-foreground"
+                          onClick={() => openEdit(fed)}
+                          aria-label={`Edit ${fed.name}`}
+                        >
+                          <Pencil className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             )
           )}
         </CardContent>
@@ -495,9 +508,7 @@ export const AdminFederationCatalogue = () => {
                 <Label htmlFor="cat_fed_active">Active</Label>
               </div>
             </div>
-            {formError !== null && (
-              <p className="text-sm text-destructive" role="alert">{formError}</p>
-            )}
+            <ErrorText>{formError}</ErrorText>
           </div>
           <DialogFooter>
             <Button

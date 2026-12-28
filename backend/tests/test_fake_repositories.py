@@ -13,6 +13,7 @@ from datetime import date, timedelta
 
 import pytest
 
+from app.sessions.repository import SessionTypeNameTaken
 from tests.fake_repositories import (
     InMemoryAttendanceRepository,
     InMemorySessionInstanceRepository,
@@ -32,9 +33,9 @@ def test_envelope_is_derived_from_segments_not_supplied() -> None:
     repo = InMemorySessionInstanceRepository()
     record = repo.seed(segments=[_segment("19:00", 60), _segment("18:30", 45)])
 
-    assert record["start_time"] == "18:30"
-    assert record["end_time"] == "20:00"
-    assert record["duration_minutes"] == 90
+    assert record.start_time == "18:30"
+    assert record.end_time == "20:00"
+    assert record.duration_minutes == 90
 
 
 def test_envelope_runs_past_midnight_without_wrapping() -> None:
@@ -43,7 +44,7 @@ def test_envelope_runs_past_midnight_without_wrapping() -> None:
     repo = InMemorySessionInstanceRepository()
     record = repo.seed(date="2026-03-01", segments=[_segment("23:30", 45)])
 
-    assert record["end_time"] == "24:15"
+    assert record.end_time == "24:15"
 
 
 def test_seeding_an_unknown_column_is_refused() -> None:
@@ -67,7 +68,7 @@ async def test_list_upcoming_excludes_past_and_cancelled() -> None:
         ]
     )
 
-    assert [r["title"] for r in await repo.list_upcoming()] == ["today"]
+    assert [r.title for r in await repo.list_upcoming()] == ["today"]
 
 
 async def test_list_in_range_is_inclusive_of_both_bounds() -> None:
@@ -82,7 +83,7 @@ async def test_list_in_range_is_inclusive_of_both_bounds() -> None:
 
     rows = await repo.list_in_range(date(2026, 3, 1), date(2026, 3, 31))
 
-    assert sorted(r["title"] for r in rows) == ["from", "to"]
+    assert sorted(r.title for r in rows) == ["from", "to"]
 
 
 async def test_cancel_future_for_template_leaves_past_instances_alone() -> None:
@@ -96,14 +97,14 @@ async def test_cancel_future_for_template_leaves_past_instances_alone() -> None:
 
     cancelled = await repo.cancel_future_for_template("t1", date(2026, 3, 1))
 
-    assert [r["date"] for r in cancelled] == ["2026-04-01"]
-    assert [r["date"] for r in await repo.list() if r["cancelled"]] == ["2026-04-01"]
+    assert [r.date for r in cancelled] == ["2026-04-01"]
+    assert [r.date for r in await repo.list() if r.cancelled] == ["2026-04-01"]
 
 
 async def test_duplicate_session_type_name_is_refused() -> None:
     repo = InMemorySessionTypeRepository([{"name": "Kata"}])
 
-    with pytest.raises(ValueError, match="already exists"):
+    with pytest.raises(SessionTypeNameTaken, match="already exists"):
         await repo.add("Kata")
 
 
@@ -114,4 +115,4 @@ async def test_attendance_display_name_comes_from_the_member_mapping() -> None:
 
     rows = await repo.list_for_session("s1")
 
-    assert [r["display_name"] for r in rows] == ["Ito Sensei", None]
+    assert [r.display_name for r in rows] == ["Ito Sensei", None]

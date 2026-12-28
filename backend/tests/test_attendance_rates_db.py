@@ -26,6 +26,7 @@ from app.main import app
 from app.members.repository import SqlMemberRepository
 from app.reports import figures
 from app.reports.repository import SqlReportRepository
+from app.reports.schemas import AttendanceRateRead
 from app.sessions.repository import SqlSessionInstanceRepository
 
 _ADMIN = AccountClaims(sub=str(uuid.uuid4()), email="a@dojo.test", role="admin")
@@ -52,15 +53,15 @@ async def _member(
             "membership_status": membership_status,
         }
     )
-    return member["id"]
+    return member.id
 
 
 async def _session(db, day: str, cancelled: bool = False) -> str:
     repo = SqlSessionInstanceRepository(db)
     instance = await repo.add({"title": "Keiko", "date": day, "segments": [_SEGMENT]})
     if cancelled:
-        await repo.cancel(instance["id"])
-    return instance["id"]
+        await repo.cancel(instance.id)
+    return instance.id
 
 
 async def _attend(
@@ -78,7 +79,7 @@ async def _attend(
     )
 
 
-async def _top(db, statuses=("active",)) -> list[dict]:
+async def _top(db, statuses=("active",)) -> list[AttendanceRateRead]:
     db.expire_all()
     repo = SqlReportRepository(db)
     in_range = date.fromisoformat(_FROM), date.fromisoformat(_TO)
@@ -97,13 +98,13 @@ async def test_a_member_s_rate_carries_their_name_and_counts(db_client) -> None:
         await _attend(db_client, session, kenji)
 
     assert await _top(db_client) == [
-        {
-            "member_id": kenji,
-            "display_name": "Kenji",
-            "sessions_attended": 3,
-            "total_sessions": 4,
-            "attendance_rate": 0.75,
-        }
+        AttendanceRateRead(
+            member_id=kenji,
+            display_name="Kenji",
+            sessions_attended=3,
+            total_sessions=4,
+            attendance_rate=0.75,
+        )
     ]
 
 
@@ -122,7 +123,7 @@ async def test_a_member_with_fewer_than_4_eligible_held_sessions_is_not_ranked(
     for session in sessions[1:]:
         await _attend(db_client, session, regular)
 
-    assert [r["member_id"] for r in await _top(db_client)] == [regular]
+    assert [r.member_id for r in await _top(db_client)] == [regular]
 
 
 async def test_only_members_of_the_chosen_statuses_are_ranked(db_client) -> None:
@@ -136,7 +137,7 @@ async def test_only_members_of_the_chosen_statuses_are_ranked(db_client) -> None
 
     ranked = await _top(db_client, ("inactive", "archived"))
 
-    assert {r["member_id"] for r in ranked} == {
+    assert {r.member_id for r in ranked} == {
         by_status["inactive"],
         by_status["archived"],
     }
@@ -167,7 +168,7 @@ async def test_the_ten_highest_rates_come_highest_first(db_client) -> None:
 
     ranked = await _top(db_client)
 
-    assert [(r["display_name"], r["attendance_rate"]) for r in ranked] == [
+    assert [(r.display_name, r.attendance_rate) for r in ranked] == [
         ("Yui Sato", 1.0),
         ("Aya Sato", 1.0),
         ("Rio Sato", 0.8),

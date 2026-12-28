@@ -1,8 +1,8 @@
 """
 Unit / integration tests for issue #124 — Federation catalogue management.
 
-Uses StubRepository pattern — NO real DB. Dependencies are overridden via
-app.dependency_overrides to inject in-memory stubs.
+Most tests override the repository with the in-memory fake; those that take
+`db_client` run the SQL one.
 
 Acceptance criteria exercised here:
   8.  Pinned federations float to top of selection lists
@@ -12,23 +12,26 @@ Acceptance criteria exercised here:
  14.  Admins can deactivate a federation (DELETE /federations/{id} sets is_active=false)
  15.  Admins can reactivate a deactivated federation (PUT /federations/{id} with is_active=true)
  16.  GET /federations returns active, ordered pinned-first, supports filters
- 17.  POST/PUT/DELETE are admin-only; GET requires any authenticated user
- 19.  Inactive federations hidden from list but preserved for referential integrity
+ 17.  POST/PUT/DELETE and GET /federations/catalogue are admin-only; the other
+      GETs require any authenticated user
+ 19.  Inactive federations are left out of GET /federations but kept, and listed
+      in the Admin catalogue (#702)
  20.  federation_number column no longer on members table
 """
 
 from __future__ import annotations
 
 import uuid
-from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
+from app.federations.db_models import Federation
 from app.federations.dependencies import get_federation_repo  # noqa: F401 — red
 from app.main import app
+from tests.fake_repositories import InMemoryFederationRepository
 
 # ---------------------------------------------------------------------------
 # Auth helpers
@@ -47,88 +50,6 @@ def _member_override():
 
 
 # ---------------------------------------------------------------------------
-# Stub repository
-# ---------------------------------------------------------------------------
-
-
-class StubFederationRepo:
-    """In-memory stand-in for a Federation repository."""
-
-    def __init__(self) -> None:
-        self._store: dict[str, dict[str, Any]] = {}
-
-    async def get(self, federation_id: str) -> dict[str, Any] | None:
-        return self._store.get(federation_id)
-
-    async def add(self, data: dict[str, Any]) -> dict[str, Any]:
-        new_id = str(uuid.uuid4())
-        record: dict[str, Any] = {
-            "id": new_id,
-            "is_pinned": False,
-            "is_active": True,
-            "abbreviation": None,
-            "iso_code": None,
-            "website": None,
-            "continental_grouping": None,
-            "type": None,
-            **data,
-        }
-        self._store[new_id] = record
-        return record
-
-    async def update(
-        self, federation_id: str, data: dict[str, Any]
-    ) -> dict[str, Any] | None:
-        record = self._store.get(federation_id)
-        if record is None:
-            return None
-        record.update(data)
-        return record
-
-    async def deactivate(self, federation_id: str) -> dict[str, Any] | None:
-        record = self._store.get(federation_id)
-        if record is None:
-            return None
-        record["is_active"] = False
-        return record
-
-    async def list(
-        self,
-        type: str | None = None,
-        continental_grouping: str | None = None,
-        search: str | None = None,
-        include_inactive: bool = False,
-    ) -> list[dict[str, Any]]:
-        results = list(self._store.values())
-        if not include_inactive:
-            results = [r for r in results if r.get("is_active", True)]
-        if type is not None:
-            results = [r for r in results if r.get("type") == type]
-        if continental_grouping is not None:
-            results = [
-                r
-                for r in results
-                if r.get("continental_grouping") == continental_grouping
-            ]
-        if search is not None:
-            term = search.lower()
-            results = [
-                r
-                for r in results
-                if r["name"].lower().startswith(term)
-                or (r.get("abbreviation") or "").lower().startswith(term)
-            ]
-        # Ordering: pinned-first alpha, then unpinned alpha
-        pinned = sorted(
-            [r for r in results if r.get("is_pinned")], key=lambda r: r["name"]
-        )
-        unpinned = sorted(
-            [r for r in results if not r.get("is_pinned")], key=lambda r: r["name"]
-        )
-        return pinned + unpinned
-
-
-# ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
 
@@ -140,8 +61,8 @@ def clear_overrides():
 
 
 @pytest.fixture()
-def fed_repo() -> StubFederationRepo:
-    repo = StubFederationRepo()
+def fed_repo() -> InMemoryFederationRepository:
+    repo = InMemoryFederationRepository()
     app.dependency_overrides[get_federation_repo] = lambda: repo
     return repo
 
@@ -232,7 +153,7 @@ async def test_member_cannot_create_federation(fed_repo) -> None:
 async def test_admin_can_edit_federation_metadata(fed_repo) -> None:
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
     record = await fed_repo.add({"name": "Old Name"})
-    fed_id = record["id"]
+    fed_id = record.id
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -258,9 +179,9 @@ async def test_edit_federation_clears_a_field_sent_as_null(fed_repo) -> None:
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.put(
-            f"/federations/{record['id']}", json=dict.fromkeys(optional)
+            f"/federations/{record.id}", json=dict.fromkeys(optional)
         )
-        refused = await c.put(f"/federations/{record['id']}", json={"name": None})
+        refused = await c.put(f"/federations/{record.id}", json={"name": None})
     assert response.status_code == 200
     for field in optional:
         assert response.json()[field] is None, field
@@ -283,7 +204,7 @@ async def test_edit_federation_unauthenticated_returns_401(fed_repo) -> None:
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.put(f"/federations/{record['id']}", json={"name": "Hack"})
+        response = await c.put(f"/federations/{record.id}", json={"name": "Hack"})
     assert response.status_code == 401
 
 
@@ -296,7 +217,7 @@ async def test_member_cannot_edit_federation(fed_repo) -> None:
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.put(
-            f"/federations/{record['id']}",
+            f"/federations/{record.id}",
             json={"name": "Hacked"},
             cookies={"access_token": token},
         )
@@ -311,8 +232,8 @@ async def test_member_cannot_edit_federation(fed_repo) -> None:
 async def test_admin_can_pin_federation(fed_repo) -> None:
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
     record = await fed_repo.add({"name": "Pinnable Fed"})
-    fed_id = record["id"]
-    assert record["is_pinned"] is False
+    fed_id = record.id
+    assert record.is_pinned is False
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -325,7 +246,7 @@ async def test_admin_can_pin_federation(fed_repo) -> None:
 async def test_admin_can_unpin_federation(fed_repo) -> None:
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
     record = await fed_repo.add({"name": "Pinned Fed", "is_pinned": True})
-    fed_id = record["id"]
+    fed_id = record.id
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -343,7 +264,7 @@ async def test_admin_can_unpin_federation(fed_repo) -> None:
 async def test_admin_can_deactivate_federation(fed_repo) -> None:
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
     record = await fed_repo.add({"name": "Active Fed"})
-    fed_id = record["id"]
+    fed_id = record.id
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -368,7 +289,7 @@ async def test_delete_federation_unauthenticated_returns_401(fed_repo) -> None:
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.delete(f"/federations/{record['id']}")
+        response = await c.delete(f"/federations/{record.id}")
     assert response.status_code == 401
 
 
@@ -381,7 +302,7 @@ async def test_member_cannot_delete_federation(fed_repo) -> None:
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.delete(
-            f"/federations/{record['id']}",
+            f"/federations/{record.id}",
             cookies={"access_token": token},
         )
     assert response.status_code == 403
@@ -395,7 +316,7 @@ async def test_member_cannot_delete_federation(fed_repo) -> None:
 async def test_admin_can_reactivate_federation(fed_repo) -> None:
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
     record = await fed_repo.add({"name": "Dormant Fed", "is_active": False})
-    fed_id = record["id"]
+    fed_id = record.id
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -414,7 +335,7 @@ async def test_get_federations_returns_active_only(fed_repo) -> None:
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
     await fed_repo.add({"name": "Active Fed"})
     inactive = await fed_repo.add({"name": "Inactive Fed"})
-    await fed_repo.deactivate(inactive["id"])
+    await fed_repo.deactivate(inactive.id)
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -424,6 +345,53 @@ async def test_get_federations_returns_active_only(fed_repo) -> None:
     names = [r["name"] for r in response.json()]
     assert "Active Fed" in names
     assert "Inactive Fed" not in names
+
+
+async def test_only_an_admin_lists_inactive_federations(db_client) -> None:
+    """#702: the catalogue is where a federation is reactivated, so it
+    has the inactive ones; nothing a Member can ask for lists them."""
+    from tests.auth_support import sign_in
+
+    db_client.add_all(
+        [
+            Federation(name="Catalogue Dormant", type="National", is_active=False),
+            Federation(name="Catalogue Running", type="National"),
+            Federation(name="Catalogue Global", type="Global Body"),
+        ]
+    )
+    await db_client.flush()
+
+    async def names(claims: AccountClaims, path: str) -> list[str]:
+        cookies = {"access_token": sign_in(claims)}
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test/api",
+            cookies=cookies,
+        ) as c:
+            response = await c.get(path)
+        assert response.status_code == 200, path
+        return [r["name"] for r in response.json()]
+
+    filters = "search=catalogue&type=National"
+    active = ["Catalogue Running"]
+    everything = ["Catalogue Dormant", "Catalogue Running"]
+    assert await names(_ADMIN, f"/federations/catalogue?{filters}") == everything
+    assert await names(_ADMIN, f"/federations?{filters}") == active
+    assert await names(_MEMBER, f"/federations?{filters}") == active
+    asked = f"/federations?{filters}&include_inactive=true"
+    assert await names(_MEMBER, asked) == active
+
+
+async def test_member_cannot_read_the_admin_catalogue(fed_repo) -> None:
+    from tests.auth_support import sign_in
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test/api",
+        cookies={"access_token": sign_in(_MEMBER)},
+    ) as c:
+        response = await c.get("/federations/catalogue")
+    assert response.status_code == 403
 
 
 async def test_get_federations_pinned_first_alphabetical(fed_repo) -> None:
@@ -533,7 +501,7 @@ async def test_deactivated_federation_hidden_from_list_but_record_preserved(
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
     app.dependency_overrides[REQUIRE_MEMBER] = _admin_override
     record = await fed_repo.add({"name": "Will Be Deactivated"})
-    fed_id = record["id"]
+    fed_id = record.id
 
     # Deactivate
     async with AsyncClient(
@@ -557,6 +525,68 @@ async def test_deactivated_federation_hidden_from_list_but_record_preserved(
         get_resp = await c.get(f"/federations/{fed_id}")
     assert get_resp.status_code == 200
     assert get_resp.json()["is_active"] is False
+
+
+# ---------------------------------------------------------------------------
+# Response bodies, over the SQL repository (#691)
+# ---------------------------------------------------------------------------
+
+
+async def test_federation_bodies_carry_every_field(db_client) -> None:
+    app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
+    app.dependency_overrides[REQUIRE_MEMBER] = _member_override
+    sent = {
+        "name": "Zeta Test Federation",
+        "abbreviation": "ZTF",
+        "iso_code": "GB",
+        "website": "https://zeta.example.org",
+        "continental_grouping": "Europe",
+        "type": "National",
+        "is_pinned": True,
+        "is_active": True,
+    }
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test/api"
+    ) as c:
+        created = await c.post("/federations", json=sent)
+        path = f"/federations/{created.json()['id']}"
+        got = await c.get(path)
+        by_name = await c.get("/federations?search=zeta test")
+        by_abbreviation = await c.get("/federations?search=ztf")
+        updated = await c.put(path, json={"abbreviation": None, "is_pinned": False})
+        deactivated = await c.delete(path)
+
+    body = {"id": created.json()["id"], **sent}
+    assert created.status_code == 201
+    assert created.json() == body
+    assert got.json() == body
+    assert by_name.json() == [body]
+    assert by_abbreviation.json() == [body]
+    body |= {"abbreviation": None, "is_pinned": False}
+    assert updated.json() == body
+    assert deactivated.json() == {**body, "is_active": False}
+
+
+async def test_federation_body_when_only_the_name_is_given(db_client) -> None:
+    app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test/api"
+    ) as c:
+        response = await c.post("/federations", json={"name": "Bare Federation"})
+
+    assert response.json() == {
+        "id": response.json()["id"],
+        "name": "Bare Federation",
+        "abbreviation": None,
+        "iso_code": None,
+        "website": None,
+        "continental_grouping": None,
+        "type": None,
+        "is_pinned": False,
+        "is_active": True,
+    }
 
 
 # ---------------------------------------------------------------------------

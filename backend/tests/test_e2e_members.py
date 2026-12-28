@@ -8,6 +8,7 @@ which creates a real Account and its Member; the session cookie is set on the pa
 import asyncio
 import concurrent.futures
 import os
+import re
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -72,28 +73,48 @@ def _create_member_via_api(
     return r.json()["id"]
 
 
+def _get_member(admin_token: str, member_id: str) -> dict:
+    r = requests.get(
+        f"{API_BASE}/members/{member_id}", cookies=_cookie_dict(admin_token)
+    )
+    r.raise_for_status()
+    return r.json()
+
+
 # ---------------------------------------------------------------------------
 # AC3 — Admin can create a member via the UI
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="frontend member form still uses full_name — UI update is a separate issue from #158",
-)
 def test_admin_can_create_member_via_ui(page: Page) -> None:
     admin_token = _make_token("admin")
     _inject_cookie(page, admin_token)
-    page.goto(f"{BASE_URL}/members")
-    page.wait_for_load_state("networkidle")
-    page.get_by_role("button", name="Add member").click()
+    surname = f"Created {uuid.uuid4().hex[:8]}"
     email = f"new_ui_{uuid.uuid4().hex[:8]}@dojo.test"
-    page.get_by_label("Email").fill(email)
-    page.get_by_label("Full name").fill("UI Test Member")
-    page.get_by_label("Date of birth").fill("1985-06-15")
-    page.get_by_label("Join date").fill("2024-03-01")
-    page.get_by_role("button", name="Create").click()
-    expect(page.get_by_text("UI Test Member").first).to_be_visible(timeout=8000)
+    page.goto(f"{BASE_URL}/members")
+    page.get_by_role("button", name="Add member").click()
+    dialog = page.get_by_role("dialog", name="Add Member")
+    dialog.get_by_label("First name").fill("Hanako")
+    dialog.get_by_label("Surname").fill(surname)
+    dialog.get_by_label("Email").fill(email)
+    dialog.get_by_label("Date of birth").fill("1985-06-15")
+    dialog.get_by_label("Join date").fill("2024-03-01")
+    dialog.get_by_role("button", name="Create").click()
+    expect(dialog).to_be_hidden(timeout=8000)
+
+    # The page adds the new row itself, so reload to see what the server kept.
+    page.reload()
+    page.get_by_role("row", name=f"View Hanako {surname}").click()
+    expect(page.get_by_role("heading", name=f"Hanako {surname}")).to_be_visible(
+        timeout=8000
+    )
+    saved = _get_member(admin_token, page.url.rsplit("/", 1)[-1])
+    assert saved["first_name"] == "Hanako"
+    assert saved["surname"] == surname
+    assert saved["email"] == email
+    assert saved["dob"] == "1985-06-15"
+    assert saved["join_date"] == "2024-03-01"
+    assert saved["membership_status"] == "active"
 
 
 # ---------------------------------------------------------------------------
@@ -115,16 +136,25 @@ def test_admin_sees_full_member_profile(page: Page) -> None:
 
 
 # ---------------------------------------------------------------------------
-# AC4 — Member can view own profile (redirect to own detail page)
+# #705 — a Member who opens a member page by its address is turned away
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="member profile link requires member_id which is not yet surfaced in session",
-)
-def test_member_can_view_own_profile_only(page: Page) -> None:
-    pytest.fail("member id not surfaced in session yet")
+@pytest.mark.parametrize("whose", ["their own", "another Member's"])
+def test_member_cannot_open_a_member_page_by_address(page: Page, whose: str) -> None:
+    member_token = _make_token("member")
+    if whose == "their own":
+        member_id = complete_onboarding(member_token)["id"]
+    else:
+        member_id = _create_member_via_api(_make_token("admin"), "Private Person")
+    _inject_cookie(page, member_token)
+
+    page.goto(f"{BASE_URL}/members/{member_id}")
+
+    expect(page).to_have_url(f"{BASE_URL}/", timeout=8000)
+    # The home page took its place, rather than a blank screen.
+    expect(page.get_by_role("link", name="Sessions").first).to_be_visible()
+    expect(page.get_by_role("heading", name=re.compile("Person|User"))).to_have_count(0)
 
 
 # ---------------------------------------------------------------------------
@@ -132,22 +162,28 @@ def test_member_can_view_own_profile_only(page: Page) -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="frontend member form/detail still reads full_name — UI update is a separate issue from #158",
-)
 def test_admin_can_update_member_via_ui(page: Page) -> None:
     admin_token = _make_token("admin")
-    member_id = _create_member_via_api(admin_token, "Update Test Member")
+    member_id = _create_member_via_api(admin_token, "Update Before")
+    before = _get_member(admin_token, member_id)
     _inject_cookie(page, admin_token)
     page.goto(f"{BASE_URL}/members/{member_id}")
-    page.wait_for_load_state("networkidle")
-    page.get_by_role("button", name="Edit").click()
-    name_field = page.get_by_label("Full name")
-    name_field.clear()
-    name_field.fill("Updated Name")
-    page.get_by_role("button", name="Save").click()
-    expect(page.get_by_role("heading", name="Updated Name")).to_be_visible(timeout=8000)
+    page.get_by_role("button", name="Edit Update Before").click()
+    form = page.get_by_role("form", name="Edit member form")
+    form.get_by_label("First name").fill("Updated")
+    form.get_by_label("Surname").fill("After")
+    form.get_by_role("button", name="Save changes").click()
+    expect(form).to_be_hidden(timeout=8000)
+
+    page.reload()
+    expect(page.get_by_role("heading", name="Updated After")).to_be_visible(
+        timeout=8000
+    )
+    # The form starts with a blank date of birth: saving it must not clear one.
+    after = _get_member(admin_token, member_id)
+    assert (after["first_name"], after["surname"]) == ("Updated", "After")
+    for field in ("email", "dob", "join_date", "membership_status"):
+        assert after[field] == before[field], field
 
 
 # ---------------------------------------------------------------------------
@@ -155,21 +191,21 @@ def test_admin_can_update_member_via_ui(page: Page) -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="frontend member detail still reads full_name — UI update is a separate issue from #158",
-)
 def test_admin_can_change_member_status_via_ui(page: Page) -> None:
     admin_token = _make_token("admin")
-    member_id = _create_member_via_api(admin_token, "Status Test Member")
+    member_id = _create_member_via_api(admin_token, "Status Test")
     _inject_cookie(page, admin_token)
     page.goto(f"{BASE_URL}/members/{member_id}")
-    page.wait_for_load_state("networkidle")
-    page.get_by_role("button", name="Edit").click()
-    page.get_by_label("Membership status").click()
+    page.get_by_role("button", name="Edit Status Test").click()
+    page.get_by_role("combobox", name="Membership status").click()
     page.get_by_role("option", name="Inactive").click()
-    page.get_by_role("button", name="Save").click()
+    form = page.get_by_role("form", name="Edit member form")
+    form.get_by_role("button", name="Save changes").click()
+    expect(form).to_be_hidden(timeout=8000)
+
+    page.reload()
     expect(page.get_by_label("Membership status: inactive")).to_be_visible(timeout=8000)
+    assert _get_member(admin_token, member_id)["membership_status"] == "inactive"
 
 
 # ---------------------------------------------------------------------------

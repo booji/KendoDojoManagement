@@ -3,8 +3,7 @@
 Each role's test walks the whole tour on a desktop viewport and fails if a
 step's target is missing. driver.js shows a step whose element it cannot find
 as a centred popover over a dummy element, which would otherwise break a step
-silently, so every step but the deliberately targetless ones must highlight a
-real element.
+silently, so every step must highlight a real element.
 
 Every other e2e test runs with the tour marked as seen (conftest.py); these
 opt out with the ``tour`` marker.
@@ -22,29 +21,29 @@ BASE_URL = "http://localhost:5173"
 
 pytestmark = pytest.mark.tour
 
-# (title, has a target). A Member has no Grades page, so that step is a
-# centred note; the Admin's points at the Grades sub-page of Admin Settings.
+# Titles. The Member's Grades step is their Grade card in User Settings (#707);
+# the Admin's is the Grades sub-page of Admin Settings.
 MEMBER_STEPS = [
-    ("Dashboard", True),
-    ("Sessions", True),
-    ("Calendar feed", True),
-    ("My Attendance", True),
-    ("Grades", False),
-    ("Settings", True),
+    "Dashboard",
+    "Sessions",
+    "Calendar feed",
+    "My Attendance",
+    "Grades",
+    "Settings",
 ]
-# Every Member step comes first, without the Member's Grades note, then the
+# Every Member step comes first, without the Member's Grades step, then the
 # Admin steps in sidebar order, ending in Admin Settings (#629).
 ADMIN_STEPS = [
-    ("Dashboard", True),
-    ("Sessions", True),
-    ("Calendar feed", True),
-    ("My Attendance", True),
-    ("Settings", True),
-    ("Members", True),
-    ("Create a Session or Series", True),
-    ("Reports", True),
-    ("Admin Settings", True),
-    ("Grades", True),
+    "Dashboard",
+    "Sessions",
+    "Calendar feed",
+    "My Attendance",
+    "Settings",
+    "Members",
+    "Create a Session or Series",
+    "Reports",
+    "Admin Settings",
+    "Grades",
 ]
 
 DESKTOP = {"width": 1280, "height": 800}
@@ -54,15 +53,14 @@ def _popover_title(page: Page):
     return page.locator(".driver-popover-title")
 
 
-def _walk(page: Page, steps: list[tuple[str, bool]]) -> None:
-    for i, (title, has_target) in enumerate(steps):
+def _walk(page: Page, steps: list[str]) -> None:
+    for i, title in enumerate(steps):
         expect(_popover_title(page)).to_have_text(title)
         active = page.locator(".driver-active-element")
         expect(active).to_have_count(1)
-        if has_target:
-            assert active.get_attribute("id") != "driver-dummy-element", (
-                f"step {i + 1} ({title}) lost its target"
-            )
+        assert active.get_attribute("id") != "driver-dummy-element", (
+            f"step {i + 1} ({title}) lost its target"
+        )
         page.locator(".driver-popover-next-btn").click()
     expect(page.locator(".driver-popover")).to_have_count(0)
 

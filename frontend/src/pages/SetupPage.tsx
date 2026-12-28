@@ -1,15 +1,11 @@
 import { useState, useEffect } from "react"
 import { useNavigate } from "react-router-dom"
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-} from "@/components/ui/card"
+import { AuthCard } from "@/components/AuthCard"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
+import { ErrorText } from "@/components/ui/error-text"
 import { checkSetupAvailable, performSetupPasskeyRegistration } from "@/api/setup"
 import { errorMessage } from "@/api/client"
 import { generateRecoveryCodes } from "@/api/recovery"
@@ -89,143 +85,121 @@ const SetupPage = () => {
 
   if (step === "recovery") {
     return (
-      <div className="flex min-h-screen items-center justify-center px-4 py-8">
-        <Card className="w-full max-w-sm">
-          <CardHeader>
-            <CardTitle>Save your recovery codes</CardTitle>
-            <CardDescription>
-              Recovery codes let you access your account if you ever lose your passkey.
-              Generate and save them now — they won't be shown again.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            {codes.length === 0 ? (
-              <>
-                {generateError !== null && (
-                  <p className="text-sm text-destructive" role="alert">
-                    {generateError}
-                  </p>
-                )}
-                <Button onClick={handleGenerate} disabled={generating} className="w-full">
-                  {generating ? "Generating…" : "Generate recovery codes"}
-                </Button>
-                <button
-                  type="button"
-                  onClick={() => navigate("/", { replace: true })}
-                  className="text-sm text-muted-foreground underline underline-offset-4 text-center"
-                >
-                  Skip for now
-                </button>
-              </>
-            ) : (
-              <>
-                <div className="grid grid-cols-2 gap-2 font-mono text-sm">
-                  {codes.map((code) => (
-                    <span key={code} className="rounded bg-muted px-2 py-1 text-center">
-                      {code}
-                    </span>
-                  ))}
-                </div>
-                <label className="flex items-center gap-2 text-sm cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={acknowledged}
-                    onChange={(e) => setAcknowledged(e.target.checked)}
-                    className="h-4 w-4"
-                  />
-                  I have saved my recovery codes
-                </label>
-                <Button
-                  onClick={() => navigate("/", { replace: true })}
-                  disabled={!acknowledged}
-                  className="w-full"
-                >
-                  Continue
-                </Button>
-              </>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+      <AuthCard
+        title="Save your recovery codes"
+        description="Recovery codes let you access your account if you ever lose your passkey. Generate and save them now — they won't be shown again."
+      >
+        {codes.length === 0 ? (
+          <>
+            <ErrorText>{generateError}</ErrorText>
+            <Button onClick={handleGenerate} disabled={generating} className="w-full">
+              {generating ? "Generating…" : "Generate recovery codes"}
+            </Button>
+            <Button
+              variant="link"
+              onClick={() => navigate("/", { replace: true })}
+              className="w-full text-muted-foreground underline"
+            >
+              Skip for now
+            </Button>
+          </>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-2 font-mono text-sm">
+              {codes.map((code) => (
+                <span key={code} className="rounded bg-muted px-2 py-1 text-center">
+                  {code}
+                </span>
+              ))}
+            </div>
+            <label className="flex items-center gap-2 text-sm cursor-pointer">
+              <Checkbox
+                checked={acknowledged}
+                onCheckedChange={setAcknowledged}
+              />
+              I have saved my recovery codes
+            </label>
+            <Button
+              onClick={() => navigate("/", { replace: true })}
+              disabled={!acknowledged}
+              className="w-full"
+            >
+              Continue
+            </Button>
+          </>
+        )}
+      </AuthCard>
     )
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-8">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <img src="/logo.svg" alt="" className="size-16" />
-          <CardTitle>Welcome to Kendo Dojo</CardTitle>
-          <CardDescription>
-            No accounts exist yet. Tell us who you are, enter the setup token
-            this instance was deployed with, and create your admin passkey.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="first-name">First name</Label>
-                <Input
-                  id="first-name"
-                  value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  required
-                  maxLength={100}
-                  autoComplete="given-name"
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="surname">Surname</Label>
-                <Input
-                  id="surname"
-                  value={surname}
-                  onChange={(e) => setSurname(e.target.value)}
-                  required
-                  maxLength={100}
-                  autoComplete="family-name"
-                />
-              </div>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                type="email"
-                placeholder="you@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                autoComplete="email"
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="setup-token">Setup token</Label>
-              <Input
-                id="setup-token"
-                type="password"
-                value={setupToken}
-                onChange={(e) => setSetupToken(e.target.value)}
-                required
-                autoComplete="off"
-              />
-              <p className="text-xs text-muted-foreground">
-                The SETUP_TOKEN secret provisioned before this instance first
-                started.
-              </p>
-            </div>
-            {error !== null && (
-              <p className="text-sm text-destructive" role="alert">
-                {error}
-              </p>
-            )}
-            <Button type="submit" size="lg" disabled={loading} className="w-full">
-              {loading ? "Setting up…" : "Create admin passkey"}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+    <AuthCard
+      title={
+        <>
+          <img src="/logo.svg" alt="" className="mb-1 size-16" />
+          Welcome to Kendo Dojo
+        </>
+      }
+      description="No accounts exist yet. Tell us who you are, enter the setup token this instance was deployed with, and create your admin passkey."
+    >
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <div className="grid grid-cols-2 gap-3">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="first-name">First name</Label>
+            <Input
+              id="first-name"
+              value={firstName}
+              onChange={(e) => setFirstName(e.target.value)}
+              required
+              maxLength={100}
+              autoComplete="given-name"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="surname">Surname</Label>
+            <Input
+              id="surname"
+              value={surname}
+              onChange={(e) => setSurname(e.target.value)}
+              required
+              maxLength={100}
+              autoComplete="family-name"
+            />
+          </div>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="email">Email</Label>
+          <Input
+            id="email"
+            type="email"
+            placeholder="you@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            autoComplete="email"
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="setup-token">Setup token</Label>
+          <Input
+            id="setup-token"
+            type="password"
+            value={setupToken}
+            onChange={(e) => setSetupToken(e.target.value)}
+            required
+            autoComplete="off"
+          />
+          <p className="text-xs text-muted-foreground">
+            The SETUP_TOKEN secret provisioned before this instance first
+            started.
+          </p>
+        </div>
+        <ErrorText>{error}</ErrorText>
+        <Button type="submit" size="lg" disabled={loading} className="w-full">
+          {loading ? "Setting up…" : "Create admin passkey"}
+        </Button>
+      </form>
+    </AuthCard>
   )
 }
 

@@ -13,6 +13,7 @@ sidebar visibility); the server reconcile is covered by the preferences tests.
 
 import uuid
 
+import pytest
 import requests
 from playwright.sync_api import BrowserContext, Page, expect
 
@@ -20,7 +21,9 @@ from app.auth.schemas import AccountClaims
 from tests.e2e_support import (
     API_URL,
     complete_onboarding,
+    contrast,
     login_as,
+    pixel_luminances,
 )
 
 BASE_URL = "http://localhost:5173"
@@ -284,7 +287,7 @@ def test_toggle_visible_in_sidebar_footer_without_scrolling(page: Page) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _user_with_saved_theme(theme: str) -> tuple[str, str]:
+def _user_with_saved_theme(theme: str, role: str = "member") -> tuple[str, str]:
     """Create a real user whose saved theme is ``theme``.
 
     Returns the session token and the ``theme`` cookie value the server issued —
@@ -295,7 +298,7 @@ def _user_with_saved_theme(theme: str) -> tuple[str, str]:
     """
     email = f"theme-{uuid.uuid4().hex[:8]}@example.com"
     login = requests.post(
-        f"{API_URL}/auth/login/test", json={"email": email, "role": "member"}
+        f"{API_URL}/auth/login/test", json={"email": email, "role": role}
     )
     login.raise_for_status()
     token = login.cookies["access_token"]
@@ -309,9 +312,9 @@ def _user_with_saved_theme(theme: str) -> tuple[str, str]:
     return token, saved.cookies["theme"]
 
 
-def _fresh_client(browser, theme: str, color_scheme: str):
+def _fresh_client(browser, theme: str, color_scheme: str, role: str = "member"):
     """A client that has never seen this user: server cookies only, no localStorage."""
-    token, theme_cookie = _user_with_saved_theme(theme)
+    token, theme_cookie = _user_with_saved_theme(theme, role)
     context: BrowserContext = browser.new_context()
     page = context.new_page()
     page.emulate_media(color_scheme=color_scheme)
@@ -388,6 +391,49 @@ def test_toggling_the_theme_updates_the_cookie_for_the_next_load(browser) -> Non
         page.evaluate("() => localStorage.clear()")
         page.goto(BASE_URL)
         assert _is_dark(page), "the toggle must leave the cookie holding 'dark'"
+    finally:
+        page.close()
+        context.close()
+
+
+# ---------------------------------------------------------------------------
+# #683 — the browser's own controls follow the app theme, not the OS theme
+# ---------------------------------------------------------------------------
+
+# WCAG 2.1 SC 1.4.11: a control must reach 3:1 against what is next to it.
+_VISIBLE = 3.0
+
+
+@pytest.mark.parametrize(
+    ("theme", "os_theme"),
+    [("dark", "light"), ("dark", "dark"), ("light", "dark"), ("light", "light")],
+)
+def test_native_controls_follow_the_app_theme(
+    browser, theme: str, os_theme: str
+) -> None:
+    """#683: date icons and unticked checkboxes are visible and fit the theme."""
+    context, page = _fresh_client(browser, theme, os_theme, role="admin")
+    try:
+        page.goto(f"{BASE_URL}/members")
+        page.get_by_role("button", name="Add Member").click()
+        dialog = page.get_by_role("dialog")
+
+        field = pixel_luminances(dialog.get_by_label("Date of birth"))
+        middle = field[len(field) // 2]
+        # The icon sits in the last 30px; stop short of the field's own border.
+        # The empty stretch left of it is the field's background.
+        background = middle[-60]
+        icon = max(
+            contrast(pixel, background) for row in field[8:-8] for pixel in row[-30:-4]
+        )
+        assert icon >= _VISIBLE, f"date icon contrast is only {icon:.2f}:1"
+
+        box = pixel_luminances(dialog.get_by_role("checkbox", name="Is coach"))
+        surface = box[0][0]
+        fill = contrast(box[len(box) // 2][len(box[0]) // 2], surface)
+        outline = max(contrast(pixel, surface) for row in box for pixel in row)
+        assert outline >= _VISIBLE, f"checkbox contrast is only {outline:.2f}:1"
+        assert fill < _VISIBLE, f"unticked checkbox glares at {fill:.2f}:1"
     finally:
         page.close()
         context.close()

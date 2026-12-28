@@ -1,10 +1,22 @@
 import { useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
+import SessionTypeDot from "@/components/SessionTypeDot"
 import type { SessionInstance, SessionType } from "@/api/sessions"
-import { checkIn } from "@/api/attendance"
-import { Button } from "@/components/ui/button"
+import CheckInButton from "@/components/CheckInButton"
+import { Badge } from "@/components/ui/badge"
+import { Checkbox } from "@/components/ui/checkbox"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import { FROM_LG, FROM_XL, WRAP_ANYWHERE } from "@/components/ui/table-classes"
 import { formatSessionDate } from "@/lib/date"
 import { distinctSessionTypes } from "@/lib/sessionTypes"
+import { cn } from "@/lib/utils"
 
 export type SessionsTableProps = {
   sessions: SessionInstance[]
@@ -18,27 +30,20 @@ const isUpcoming = (s: SessionInstance): boolean =>
   new Date(`${s.date}T${s.start_time}`) >= new Date()
 
 const CheckInCell = ({ session }: { session: SessionInstance }) => {
-  const [checkedIn, setCheckedIn] = useState(false)
-
   if (session.cancelled || !isUpcoming(session)) return null
 
-  if (checkedIn) {
-    return <span className="text-sm text-muted-foreground">Checked in!</span>
-  }
-
+  // Stopped here rather than on the button: while disabled it takes no pointer
+  // events, so a second click would reach the row and open the Session.
   return (
-    <Button
-      size="sm"
-      onClick={(e) => {
-        e.stopPropagation()
-        e.preventDefault()
-        void checkIn(session.id).then(() => setCheckedIn(true))
-      }}
-    >
-      Check In
-    </Button>
+    <div className="w-fit max-w-48" onClick={(e) => e.stopPropagation()}>
+      <CheckInButton sessionId={session.id} compact />
+    </div>
   )
 }
+
+// The sidebar leaves this table about 480px at `md`, so the columns a Session's
+// own page also shows appear only once there is room (#684).
+const FREE_TEXT = cn("min-w-32", WRAP_ANYWHERE)
 
 const SessionsTable = ({ sessions, typeMap, isAdmin }: SessionsTableProps) => {
   const [showPast, setShowPast] = useState(false)
@@ -50,100 +55,78 @@ const SessionsTable = ({ sessions, typeMap, isAdmin }: SessionsTableProps) => {
     <div data-testid="sessions-table">
       <div className="flex items-center justify-end mb-3">
         <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={showPast}
-            onChange={(e) => setShowPast(e.target.checked)}
-            className="cursor-pointer"
+            onCheckedChange={setShowPast}
             aria-label="Show past sessions"
           />
           Show past sessions
         </label>
       </div>
 
-      <table className="w-full text-sm border-collapse">
-        <thead>
-          <tr>
-            <th className="text-left font-medium text-muted-foreground text-xs uppercase tracking-wider py-2 px-3">
-              Date
-            </th>
-            <th className="text-left font-medium text-muted-foreground text-xs uppercase tracking-wider py-2 px-3">
-              Title
-            </th>
-            <th className="text-left font-medium text-muted-foreground text-xs uppercase tracking-wider py-2 px-3">
-              Type
-            </th>
-            <th className="text-left font-medium text-muted-foreground text-xs uppercase tracking-wider py-2 px-3">
-              Time
-            </th>
-            <th className="text-left font-medium text-muted-foreground text-xs uppercase tracking-wider py-2 px-3">
-              Duration
-            </th>
-            <th className="text-left font-medium text-muted-foreground text-xs uppercase tracking-wider py-2 px-3">
-              Location
-            </th>
+      <Table aria-label="Sessions">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Date</TableHead>
+            <TableHead>Title</TableHead>
+            <TableHead className={FROM_LG}>Type</TableHead>
+            <TableHead>Time</TableHead>
+            <TableHead className={FROM_XL}>Duration</TableHead>
+            <TableHead className={FROM_LG}>Location</TableHead>
             {isAdmin && (
-              <th className="text-left font-medium text-muted-foreground text-xs uppercase tracking-wider py-2 px-3">
-                Attendees
-              </th>
+              <TableHead className={FROM_XL}>Attendees</TableHead>
             )}
-            <th className="text-left font-medium text-muted-foreground text-xs uppercase tracking-wider py-2 px-3">
-              Status
-            </th>
-            <th className="text-left font-medium text-muted-foreground text-xs uppercase tracking-wider py-2 px-3">
-              Actions
-            </th>
-          </tr>
-        </thead>
-        <tbody>
+            <TableHead>Actions</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {filtered.map((session) => (
-            <tr
+            <TableRow
               key={session.id}
-              className={`relative cursor-pointer hover:bg-muted/50 border-t border-border${session.cancelled ? " opacity-60" : ""}`}
+              className={cn("relative cursor-pointer", session.cancelled && "text-muted-foreground")}
               onClick={() => navigate(`/sessions/${session.id}`)}
             >
-              <td className="py-2 px-3">
+              <TableCell>
                 <Link
                   to={`/sessions/${session.id}`}
                   className="block after:absolute after:inset-0 after:content-['']"
-                  aria-label={`${formatDate(session.date)} ${session.title}`}
+                  aria-label={`${formatDate(session.date)} ${session.title}${session.cancelled ? " (cancelled)" : ""}`}
                 >
                   {formatDate(session.date)}
                 </Link>
-              </td>
-              <td className="py-2 px-3">{session.title}</td>
-              <td className="py-2 px-3">
-                <div className="flex items-center gap-2">
+              </TableCell>
+              <TableCell className={cn(FREE_TEXT, "min-w-40")}>
+                {session.title}{" "}
+                {session.cancelled && (
+                  <Badge variant="secondary">Cancelled</Badge>
+                )}
+              </TableCell>
+              <TableCell className={cn(FROM_LG, FREE_TEXT)}>
+                <div className="flex flex-wrap items-center gap-x-2">
                   {distinctSessionTypes(session.segments, typeMap).map((t) => (
                     <span key={t.id} className="inline-flex items-center gap-1 text-xs">
-                      <span
-                        className="h-2 w-2 rounded-full shrink-0"
-                        style={{ backgroundColor: t.colour ?? "var(--muted-foreground)" }}
-                        aria-hidden="true"
-                      />
+                      <SessionTypeDot colour={t.colour} />
                       {t.name}
                     </span>
                   ))}
                 </div>
-              </td>
-              <td className="py-2 px-3">{session.start_time}</td>
-              <td className="py-2 px-3">{session.duration_minutes} min</td>
-              <td className="py-2 px-3">{session.location ?? "—"}</td>
+              </TableCell>
+              <TableCell>{session.start_time}</TableCell>
+              <TableCell className={FROM_XL}>{session.duration_minutes} min</TableCell>
+              <TableCell className={cn(FROM_LG, FREE_TEXT)}>{session.location ?? "—"}</TableCell>
               {isAdmin && (
-                <td className="py-2 px-3">{session.attendance_count}</td>
+                <TableCell className={FROM_XL}>{session.attendance_count}</TableCell>
               )}
-              <td className="py-2 px-3">
-                {session.cancelled && <span>Cancelled</span>}
-              </td>
-              <td className="py-2 px-3">
+              {/* Wraps, so a check-in error does not widen the column. */}
+              <TableCell className="whitespace-normal">
                 <div className="relative z-10">
                   <CheckInCell session={session} />
                 </div>
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   )
 }

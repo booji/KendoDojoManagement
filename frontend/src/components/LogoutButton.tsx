@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom"
 import { LogOut } from "lucide-react"
 import { logout } from "@/api/auth"
 import { cn } from "@/lib/utils"
+import { ErrorText } from "@/components/ui/error-text"
 
 type LogoutButtonProps = {
   className?: string
@@ -50,11 +51,7 @@ const LogoutButton = ({ className, labelClassName }: LogoutButtonProps) => {
           Log out
         </span>
       </button>
-      {error !== null && (
-        <p className="px-2 text-xs text-destructive" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorText size="sm" className="px-2">{error}</ErrorText>
     </div>
   )
 }

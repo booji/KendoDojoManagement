@@ -234,7 +234,7 @@ async def test_admin_token_response_contains_plaintext_token(db_client) -> None:
 
     assert response.status_code == 200
     body = response.json()
-    assert "token" in body
+    assert list(body) == ["token"]
     assert isinstance(body["token"], str)
     assert len(body["token"]) > 8
 

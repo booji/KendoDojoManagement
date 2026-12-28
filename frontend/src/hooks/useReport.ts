@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 
-import { isApiError } from "@/api/auth"
+import { errorMessage } from "@/api/client"
 
 /**
  * Fetch one report for a chart on the Charts tab. `load` runs again whenever
@@ -24,7 +24,7 @@ export function useReport<T>(load: () => Promise<T> | null, failure: string) {
       })
       .catch((err: unknown) => {
         if (stale) return
-        setError(isApiError(err) ? err.message : failure)
+        setError(errorMessage(err, failure))
       })
     return () => {
       stale = true

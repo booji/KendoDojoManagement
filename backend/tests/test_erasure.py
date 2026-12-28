@@ -15,7 +15,7 @@ Planned contract (see .claude task brief for issue #229 for full detail):
         build_erasure_plan() -> ErasurePlan
             .scrub: dict[str, Any]   — field -> anonymised value
             .delete: set[str] | frozenset[str]  — related record type names
-        can_erase(actor_user_id: str, member: dict) -> ErasureDecision
+        can_erase(actor_user_id: str, member: MemberRecord) -> ErasureDecision
             .allowed: bool
             .reason: str | None
 
@@ -39,6 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.main import app
+from app.members.repository import MemberRecord
 from tests.account_support import seed_account
 from tests.fake_repositories import InMemoryMemberRepository, RecordingUnitOfWork
 
@@ -98,6 +99,10 @@ def _member(**overrides: Any) -> dict[str, Any]:
     return base
 
 
+def _record(**overrides: Any) -> MemberRecord:
+    return InMemoryMemberRepository().seed(**_member(**overrides))
+
+
 # ===========================================================================
 # Pure unit tests — build_erasure_plan (no DB, no I/O)
 # ===========================================================================
@@ -147,14 +152,14 @@ class TestBuildErasurePlan:
 
 class TestCanErase:
     def test_deny_when_member_not_archived(self) -> None:
-        member = _member(membership_status="active")
+        member = _record(membership_status="active")
         decision = _erasure().can_erase(actor_user_id="admin-1", member=member)
         assert decision.allowed is False
         assert decision.reason is not None
         assert "archived" in decision.reason.lower()
 
     def test_deny_self_erase(self) -> None:
-        member = _member(membership_status="archived", user_id="admin-1")
+        member = _record(membership_status="archived", user_id="admin-1")
         decision = _erasure().can_erase(actor_user_id="admin-1", member=member)
         assert decision.allowed is False
         assert decision.reason is not None
@@ -163,7 +168,7 @@ class TestCanErase:
         )
 
     def test_allow_archived_non_admin_not_self(self) -> None:
-        member = _member(membership_status="archived", user_id="some-other-user")
+        member = _record(membership_status="archived", user_id="some-other-user")
         decision = _erasure().can_erase(actor_user_id="admin-1", member=member)
         assert decision.allowed is True
 
@@ -249,9 +254,7 @@ async def test_erase_missing_member_returns_404() -> None:
 class _VanishingMemberRepository(InMemoryMemberRepository):
     """The member is found, then deleted by someone else before the scrub."""
 
-    async def update(
-        self, member_id: str, data: dict[str, Any]
-    ) -> dict[str, Any] | None:
+    async def update(self, member_id: str, data: dict[str, Any]) -> MemberRecord | None:
         return None
 
 
@@ -622,10 +625,10 @@ async def test_list_search_tolerates_erased_member_with_null_email(
     repo = SqlMemberRepository(db_session)
     # A search that would previously call None.lower() on the null email.
     results = await repo.list(status="archived", search="anything")
-    assert all(r["id"] != erased_id for r in results)  # no match, but no crash
+    assert all(r.id != erased_id for r in results)  # no match, but no crash
     # And a search that DOES match the tombstone name still works.
     matched = await repo.list(status="archived", search="deleted")
-    assert any(r["id"] == erased_id for r in matched)
+    assert any(r.id == erased_id for r in matched)
 
 
 # Silence an unused-import lint warning: REQUIRE_MEMBER is kept as documentation

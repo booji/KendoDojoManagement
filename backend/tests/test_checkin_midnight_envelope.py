@@ -30,6 +30,7 @@ from app.sessions.dependencies import get_session_instance_repo
 from app.settings.dependencies import get_dojo_settings_repo
 from tests.fake_repositories import (
     InMemoryAttendanceRepository,
+    InMemoryDojoSettingsRepository,
     InMemorySessionInstanceRepository,
 )
 
@@ -47,17 +48,6 @@ def _member_override():
 # ---------------------------------------------------------------------------
 # Stub repositories (attendance and dojo settings are out of scope for #337)
 # ---------------------------------------------------------------------------
-
-
-class StubDojoSettingsRepo:
-    async def get(self) -> dict[str, Any]:
-        return {
-            "dojo_name": "My Dojo",
-            "logo_url": None,
-            "primary_colour": "#4F46E5",
-            "checkin_window_before_minutes": 60,
-            "checkin_window_after_minutes": 120,
-        }
 
 
 @pytest.fixture(autouse=True)
@@ -81,8 +71,8 @@ def attendance_repo() -> InMemoryAttendanceRepository:
 
 
 @pytest.fixture()
-def settings_repo() -> StubDojoSettingsRepo:
-    repo = StubDojoSettingsRepo()
+def settings_repo() -> InMemoryDojoSettingsRepository:
+    repo = InMemoryDojoSettingsRepository()
     app.dependency_overrides[get_dojo_settings_repo] = lambda: repo
     return repo
 
@@ -128,7 +118,7 @@ def test_envelope_datetimes_same_day_unchanged() -> None:
 async def test_checkin_past_midnight_envelope_does_not_500(
     session_repo: InMemorySessionInstanceRepository,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """A session whose envelope ends at "24:15" must be handled gracefully
     (200 inside the window, or a 4xx window response) — never a 500."""
@@ -162,7 +152,7 @@ async def test_checkin_past_midnight_envelope_does_not_500(
     )
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    response = await _post_checkin(session["id"])
+    response = await _post_checkin(session.id)
 
     assert response.status_code != 500
     assert response.status_code == 200

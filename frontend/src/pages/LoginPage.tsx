@@ -1,15 +1,10 @@
 import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-} from "@/components/ui/card"
+import { AuthCard } from "@/components/AuthCard"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
+import { ErrorText } from "@/components/ui/error-text"
 import { performPasskeyLogin } from "@/api/auth"
 import { errorMessage } from "@/api/client"
 import { getBranding } from "@/api/settings"
@@ -67,85 +62,78 @@ const LoginPage = () => {
   const hasName = branding?.dojo_name != null
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center px-4 py-8">
-      {hasBackground && (
+    <AuthCard
+      title="Sign in"
+      description="Sign in with your passkey"
+      above={
         <>
-          <div
-            className="fixed inset-0 -z-20 bg-cover bg-center"
-            style={{ backgroundImage: `url(${branding?.background_image_url})` }}
-            aria-hidden="true"
-          />
-          <div className="fixed inset-0 -z-10 bg-black/40" aria-hidden="true" />
+          {hasBackground && (
+            <>
+              <div
+                className="fixed inset-0 -z-20 bg-cover bg-center"
+                style={{ backgroundImage: `url(${branding?.background_image_url})` }}
+                aria-hidden="true"
+              />
+              <div className="fixed inset-0 -z-10 bg-black/40" aria-hidden="true" />
+            </>
+          )}
+          {hasLogo && (
+            <img
+              src={branding?.logo_url ?? undefined}
+              alt="Dojo logo"
+              className="h-16 w-16 self-center rounded-md object-cover"
+            />
+          )}
+          {hasName && (
+            <h1
+              className={
+                hasBackground
+                  ? "text-center text-2xl font-semibold text-white"
+                  : "text-center text-2xl font-semibold"
+              }
+            >
+              {branding?.dojo_name}
+            </h1>
+          )}
         </>
-      )}
-      <div className="flex w-full max-w-sm flex-col items-center gap-4">
-        {hasLogo && (
-          <img
-            src={branding?.logo_url ?? undefined}
-            alt="Dojo logo"
-            className="h-16 w-16 rounded-md object-cover"
+      }
+    >
+      <form onSubmit={handlePasskeyLogin} className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="email">Email</Label>
+          <Input
+            id="email"
+            type="email"
+            placeholder="you@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            autoComplete="email"
           />
-        )}
-        {hasName && (
-          <h1
-            className={
-              hasBackground
-                ? "text-center text-2xl font-semibold text-white"
-                : "text-center text-2xl font-semibold"
-            }
-          >
-            {branding?.dojo_name}
-          </h1>
-        )}
-        <Card className="w-full">
-          <CardHeader>
-            <CardTitle>Sign in</CardTitle>
-            <CardDescription>Sign in with your passkey</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handlePasskeyLogin} className="flex flex-col gap-4">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="email">Email</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  placeholder="you@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  autoComplete="email"
-                />
-              </div>
-              {error !== null && (
-                <p className="text-sm text-destructive" role="alert">
-                  {error}
-                </p>
-              )}
-              <Button type="submit" size="lg" disabled={loading} className="w-full">
-                {loading ? "Signing in…" : "Sign in with passkey"}
-              </Button>
-              {/* Generic wording: each browser and OS labels the hybrid
-                  (QR) option differently (#612). */}
-              <p className="text-center text-sm text-muted-foreground">
-                Your passkey is on your phone? Choose the option to use a phone or
-                tablet, then scan the QR code.
-              </p>
-              <p className="text-center text-sm text-muted-foreground">
-                No account yet?{" "}
-                <Link to="/register" className="text-primary underline-offset-4 hover:underline">
-                  How to join
-                </Link>
-              </p>
-              <p className="text-center text-sm text-muted-foreground">
-                <Link to="/recovery/redeem" className="text-primary underline-offset-4 hover:underline">
-                  Use a recovery code
-                </Link>
-              </p>
-            </form>
-          </CardContent>
-        </Card>
-      </div>
-    </div>
+        </div>
+        <ErrorText>{error}</ErrorText>
+        <Button type="submit" size="lg" disabled={loading} className="w-full">
+          {loading ? "Signing in…" : "Sign in with passkey"}
+        </Button>
+        {/* Generic wording: each browser and OS labels the hybrid
+            (QR) option differently (#612). */}
+        <p className="text-center text-sm text-muted-foreground">
+          Your passkey is on your phone? Choose the option to use a phone or
+          tablet, then scan the QR code.
+        </p>
+        <p className="text-center text-sm text-muted-foreground">
+          No account yet?{" "}
+          <Link to="/register" className="text-primary underline-offset-4 hover:underline">
+            How to join
+          </Link>
+        </p>
+        <p className="text-center text-sm text-muted-foreground">
+          <Link to="/recovery/redeem" className="text-primary underline-offset-4 hover:underline">
+            Use a recovery code
+          </Link>
+        </p>
+      </form>
+    </AuthCard>
   )
 }
 

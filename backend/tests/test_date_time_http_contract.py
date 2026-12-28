@@ -67,14 +67,14 @@ async def _member(session) -> str:
             "join_date": date(2026, 1, 1),
         }
     )
-    return member["id"]
+    return member.id
 
 
 async def _session(session) -> str:
     instance = await SqlSessionInstanceRepository(session).add(
         {"title": "Keiko", "date": "2026-10-01", "segments": [_SEGMENT]}
     )
-    return instance["id"]
+    return instance.id
 
 
 async def test_member_dates(db_client) -> None:
@@ -98,7 +98,7 @@ async def test_session_template_dates_and_segment_times(db_client) -> None:
     )
     db_client.expire_all()
 
-    body = await _get(f"/sessions/templates/{template['id']}")
+    body = await _get(f"/sessions/templates/{template.id}")
 
     assert (body["start_date"], body["end_date"]) == ("2026-09-01", "2027-03-01")
     assert [s["start_time"] for s in body["segments"]] == ["07:30"]
@@ -112,9 +112,7 @@ async def test_session_list_date_and_segment_times(db_client) -> None:
 
     [listed] = [s for s in body if s["id"] == session_id]
     assert listed["date"] == "2026-10-01"
-    # scheduled_at is the repository's, not the API's: SessionInstanceRead
-    # drops it, and test_date_time_contract.py covers it there.
-    assert "scheduled_at" not in listed
+    assert listed["start_time"] == "07:30"
     assert [s["start_time"] for s in listed["segments"]] == ["07:30"]
 
 

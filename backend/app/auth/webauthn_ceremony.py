@@ -241,6 +241,9 @@ class Subject:
 class Ceremony:
     """A begin response plus the challenge to persist against the account.
 
+    `response` stays a dict, here and in the routes that return it: it is
+    py_webauthn's options for the browser, whose schema is not ours to copy.
+
     `challenge` is already in the form `Account.pending_challenge` stores and
     `decode_challenge` reads back, so no caller re-encodes it. Decoy callers
     discard it -- there is no account row to persist it against, and nothing

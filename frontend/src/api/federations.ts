@@ -20,6 +20,7 @@ export type MemberFederationResponse = {
   id: string
   member_id: string
   federation_id: string
+  federation_name: string
   member_number: string
   renewal_date: string | null
   renewal_status: RenewalStatus
@@ -53,22 +54,35 @@ export type FederationUpdateRequest = Partial<FederationCreateRequest>
 
 // ── Federation catalogue ──────────────────────────────────────────────────────
 
-export const listFederations = async (params?: {
+type FederationFilters = {
   search?: string
   type?: string
   continental_grouping?: string
-}): Promise<FederationResponse[]> => {
+}
+
+const fetchFederations = async (
+  path: string,
+  filters: FederationFilters = {}
+): Promise<FederationResponse[]> => {
   const qs = new URLSearchParams()
-  if (params?.search) qs.set("search", params.search)
-  if (params?.type) qs.set("type", params.type)
-  if (params?.continental_grouping) qs.set("continental_grouping", params.continental_grouping)
+  if (filters.search) qs.set("search", filters.search)
+  if (filters.type) qs.set("type", filters.type)
+  if (filters.continental_grouping) qs.set("continental_grouping", filters.continental_grouping)
   const query = qs.toString()
-  const url = query ? `/api/federations?${query}` : `/api/federations`
-  const res = await apiFetch(url)
+  const res = await apiFetch(query ? `${path}?${query}` : path)
   if (res.status === 401 || res.status === 403) await throwApiError(res, "Not authorized")
   if (!res.ok) await throwApiError(res, "Failed to load federations")
   return res.json() as Promise<FederationResponse[]>
 }
+
+/** The active federations: the ones a new membership can be with. */
+export const listFederations = (filters?: FederationFilters): Promise<FederationResponse[]> =>
+  fetchFederations("/api/federations", filters)
+
+/** Every federation, inactive ones included. Admin only. */
+export const listFederationCatalogue = (
+  filters?: FederationFilters
+): Promise<FederationResponse[]> => fetchFederations("/api/federations/catalogue", filters)
 
 export const createFederation = async (
   body: FederationCreateRequest

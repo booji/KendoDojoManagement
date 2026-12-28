@@ -57,6 +57,7 @@ async def test_get_setup_returns_200_when_no_users(db_client) -> None:
     ) as c:
         response = await c.get("/setup")
     assert response.status_code == 200
+    assert response.json() == {"detail": "Setup available"}
 
 
 @pytest.mark.asyncio

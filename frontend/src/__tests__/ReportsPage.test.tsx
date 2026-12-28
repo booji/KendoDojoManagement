@@ -48,6 +48,9 @@ describe("ReportsPage attendance report", () => {
     const rates = screen.getByRole("table", { name: "Member attendance rates" })
     expect(rates).toHaveTextContent("Kenji Tanaka")
     expect(rates).toHaveTextContent("50%")
+    for (const table of [sessions, rates]) {
+      expect(table.closest('[data-slot="table-container"]')).not.toBeNull()
+    }
   })
 })
 

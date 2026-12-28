@@ -18,8 +18,9 @@ Acceptance criterion covered here (AC1):
 from __future__ import annotations
 
 from app.settings.branding import project_branding
+from app.settings.repository import DEFAULT_DOJO_SETTINGS, DojoSettingsRecord
 
-_RAW: dict = {
+_SAVED = {
     "dojo_name": "Tokyo Kendo Club",
     "logo_url": "/static/logos/abc.png",
     "background_image_url": "/static/backgrounds/xyz.jpg",
@@ -30,10 +31,10 @@ _RAW: dict = {
 }
 
 
-def _raw(**overrides) -> dict:
-    data = dict(_RAW)
-    data.update(overrides)
-    return data
+def _raw(**overrides) -> DojoSettingsRecord:
+    return DojoSettingsRecord(
+        **{**DEFAULT_DOJO_SETTINGS.model_dump(), **_SAVED, **overrides}
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -43,7 +44,7 @@ def _raw(**overrides) -> dict:
 
 def test_primary_colour_always_included_when_all_toggles_on() -> None:
     result = project_branding(_raw())
-    assert result.get("primary_colour") == "#1D4ED8"
+    assert result.primary_colour == "#1D4ED8"
 
 
 def test_primary_colour_always_included_when_all_toggles_off() -> None:
@@ -54,7 +55,7 @@ def test_primary_colour_always_included_when_all_toggles_off() -> None:
             login_show_background=False,
         )
     )
-    assert result.get("primary_colour") == "#1D4ED8"
+    assert result.primary_colour == "#1D4ED8"
 
 
 # ---------------------------------------------------------------------------
@@ -64,12 +65,12 @@ def test_primary_colour_always_included_when_all_toggles_off() -> None:
 
 def test_dojo_name_included_when_login_show_name_on() -> None:
     result = project_branding(_raw(login_show_name=True))
-    assert result.get("dojo_name") == "Tokyo Kendo Club"
+    assert result.dojo_name == "Tokyo Kendo Club"
 
 
 def test_dojo_name_gated_out_when_login_show_name_off() -> None:
     result = project_branding(_raw(login_show_name=False))
-    assert result.get("dojo_name") is None
+    assert result.dojo_name is None
 
 
 # ---------------------------------------------------------------------------
@@ -79,12 +80,12 @@ def test_dojo_name_gated_out_when_login_show_name_off() -> None:
 
 def test_logo_url_included_when_login_show_logo_on() -> None:
     result = project_branding(_raw(login_show_logo=True))
-    assert result.get("logo_url") == "/static/logos/abc.png"
+    assert result.logo_url == "/static/logos/abc.png"
 
 
 def test_logo_url_gated_out_when_login_show_logo_off() -> None:
     result = project_branding(_raw(login_show_logo=False))
-    assert result.get("logo_url") is None
+    assert result.logo_url is None
 
 
 # ---------------------------------------------------------------------------
@@ -94,12 +95,12 @@ def test_logo_url_gated_out_when_login_show_logo_off() -> None:
 
 def test_background_image_url_included_when_login_show_background_on() -> None:
     result = project_branding(_raw(login_show_background=True))
-    assert result.get("background_image_url") == "/static/backgrounds/xyz.jpg"
+    assert result.background_image_url == "/static/backgrounds/xyz.jpg"
 
 
 def test_background_image_url_gated_out_when_login_show_background_off() -> None:
     result = project_branding(_raw(login_show_background=False))
-    assert result.get("background_image_url") is None
+    assert result.background_image_url is None
 
 
 # ---------------------------------------------------------------------------
@@ -115,10 +116,10 @@ def test_name_and_logo_on_background_off() -> None:
             login_show_background=False,
         )
     )
-    assert result.get("dojo_name") == "Tokyo Kendo Club"
-    assert result.get("logo_url") == "/static/logos/abc.png"
-    assert result.get("background_image_url") is None
-    assert result.get("primary_colour") == "#1D4ED8"
+    assert result.dojo_name == "Tokyo Kendo Club"
+    assert result.logo_url == "/static/logos/abc.png"
+    assert result.background_image_url is None
+    assert result.primary_colour == "#1D4ED8"
 
 
 def test_name_off_logo_and_background_on() -> None:
@@ -129,9 +130,9 @@ def test_name_off_logo_and_background_on() -> None:
             login_show_background=True,
         )
     )
-    assert result.get("dojo_name") is None
-    assert result.get("logo_url") == "/static/logos/abc.png"
-    assert result.get("background_image_url") == "/static/backgrounds/xyz.jpg"
+    assert result.dojo_name is None
+    assert result.logo_url == "/static/logos/abc.png"
+    assert result.background_image_url == "/static/backgrounds/xyz.jpg"
 
 
 def test_only_background_on() -> None:
@@ -142,10 +143,10 @@ def test_only_background_on() -> None:
             login_show_background=True,
         )
     )
-    assert result.get("dojo_name") is None
-    assert result.get("logo_url") is None
-    assert result.get("background_image_url") == "/static/backgrounds/xyz.jpg"
-    assert result.get("primary_colour") == "#1D4ED8"
+    assert result.dojo_name is None
+    assert result.logo_url is None
+    assert result.background_image_url == "/static/backgrounds/xyz.jpg"
+    assert result.primary_colour == "#1D4ED8"
 
 
 # ---------------------------------------------------------------------------
@@ -161,10 +162,10 @@ def test_all_toggles_off_gates_out_everything_except_primary_colour() -> None:
             login_show_background=False,
         )
     )
-    assert result.get("dojo_name") is None
-    assert result.get("logo_url") is None
-    assert result.get("background_image_url") is None
-    assert result.get("primary_colour") == "#1D4ED8"
+    assert result.dojo_name is None
+    assert result.logo_url is None
+    assert result.background_image_url is None
+    assert result.primary_colour == "#1D4ED8"
 
 
 def test_all_toggles_off_even_when_underlying_values_present() -> None:
@@ -180,10 +181,10 @@ def test_all_toggles_off_even_when_underlying_values_present() -> None:
             login_show_background=False,
         )
     )
-    assert "Should Not Leak" not in str(result.get("dojo_name"))
-    assert result.get("dojo_name") is None
-    assert result.get("logo_url") is None
-    assert result.get("background_image_url") is None
+    assert "Should Not Leak" not in str(result.dojo_name)
+    assert result.dojo_name is None
+    assert result.logo_url is None
+    assert result.background_image_url is None
 
 
 # ---------------------------------------------------------------------------
@@ -193,16 +194,16 @@ def test_all_toggles_off_even_when_underlying_values_present() -> None:
 
 def test_logo_url_falls_back_to_app_logo_when_none_uploaded() -> None:
     result = project_branding(_raw(logo_url=None, login_show_logo=True))
-    assert result.get("logo_url") == "/logo.svg"
+    assert result.logo_url == "/logo.svg"
 
 
 def test_uploaded_logo_wins_over_app_logo() -> None:
     result = project_branding(
         _raw(logo_url="/static/logos/abc.png", login_show_logo=True)
     )
-    assert result.get("logo_url") == "/static/logos/abc.png"
+    assert result.logo_url == "/static/logos/abc.png"
 
 
 def test_app_logo_hidden_when_login_show_logo_off() -> None:
     result = project_branding(_raw(logo_url=None, login_show_logo=False))
-    assert result.get("logo_url") is None
+    assert result.logo_url is None

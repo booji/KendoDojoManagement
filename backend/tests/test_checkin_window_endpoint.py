@@ -42,9 +42,11 @@ from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.main import app
 from app.sessions.dependencies import get_session_instance_repo
+from app.sessions.repository import SessionInstanceRecord
 from app.settings.dependencies import get_dojo_settings_repo
 from tests.fake_repositories import (
     InMemoryAttendanceRepository,
+    InMemoryDojoSettingsRepository,
     InMemorySessionInstanceRepository,
 )
 
@@ -95,7 +97,7 @@ class _WindowSessionRepo(InMemorySessionInstanceRepository):
         cancelled: bool = False,
         start: datetime | None = None,
         end: datetime | None = None,
-    ) -> dict[str, Any]:
+    ) -> SessionInstanceRecord:
         now = datetime.now()
         start = start if start is not None else now
         end = end if end is not None else now + timedelta(minutes=60)
@@ -113,31 +115,6 @@ class _WindowSessionRepo(InMemorySessionInstanceRepository):
                 }
             ],
         )
-
-
-class StubDojoSettingsRepo:
-    """In-memory stand-in for the dojo settings repository, carrying the new
-    check-in window default minutes (issue #192 AC2)."""
-
-    def __init__(
-        self,
-        before_minutes: int = _DEFAULT_BEFORE_MINUTES,
-        after_minutes: int = _DEFAULT_AFTER_MINUTES,
-    ) -> None:
-        self._settings: dict[str, Any] = {
-            "dojo_name": "My Dojo",
-            "logo_url": None,
-            "primary_colour": "#4F46E5",
-            "checkin_window_before_minutes": before_minutes,
-            "checkin_window_after_minutes": after_minutes,
-        }
-
-    async def get(self) -> dict[str, Any]:
-        return dict(self._settings)
-
-    async def update(self, data: dict[str, Any]) -> dict[str, Any]:
-        self._settings.update(data)
-        return dict(self._settings)
 
 
 # ---------------------------------------------------------------------------
@@ -178,8 +155,8 @@ def attendance_repo() -> InMemoryAttendanceRepository:
 
 
 @pytest.fixture()
-def settings_repo() -> StubDojoSettingsRepo:
-    repo = StubDojoSettingsRepo()
+def settings_repo() -> InMemoryDojoSettingsRepository:
+    repo = InMemoryDojoSettingsRepository()
     app.dependency_overrides[get_dojo_settings_repo] = lambda: repo
     return repo
 
@@ -199,7 +176,7 @@ async def _post_checkin(session_id: str) -> Any:
 async def test_checkin_inside_window_returns_200(
     session_repo: _WindowSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """A session happening right now (comfortably inside the default
     60-before/120-after window) allows check-in."""
@@ -209,7 +186,7 @@ async def test_checkin_inside_window_returns_200(
     )
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    response = await _post_checkin(session["id"])
+    response = await _post_checkin(session.id)
 
     assert response.status_code == 200
 
@@ -222,7 +199,7 @@ async def test_checkin_inside_window_returns_200(
 async def test_checkin_before_window_returns_403_too_early(
     session_repo: _WindowSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """A session starting well beyond the before-minutes default (60) is
     too early to check in to."""
@@ -233,7 +210,7 @@ async def test_checkin_before_window_returns_403_too_early(
     )
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    response = await _post_checkin(session["id"])
+    response = await _post_checkin(session.id)
 
     assert response.status_code == 403
     detail = response.json()["detail"]
@@ -245,7 +222,7 @@ async def test_checkin_before_window_returns_403_too_early(
 async def test_checkin_too_early_detail_reports_correct_open_boundary(
     session_repo: _WindowSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """The reported opens_at boundary equals session_start - before_minutes."""
     now = datetime.now()
@@ -255,7 +232,7 @@ async def test_checkin_too_early_detail_reports_correct_open_boundary(
     )
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    response = await _post_checkin(session["id"])
+    response = await _post_checkin(session.id)
 
     assert response.status_code == 403
     # The seeded session only carries minute-granularity start_time/end_time
@@ -275,7 +252,7 @@ async def test_checkin_too_early_detail_reports_correct_open_boundary(
 async def test_checkin_after_window_returns_403_closed(
     session_repo: _WindowSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """A session that ended well beyond the after-minutes default (120) is
     closed for check-in."""
@@ -285,7 +262,7 @@ async def test_checkin_after_window_returns_403_closed(
     session = session_repo.seed(cancelled=False, start=start, end=end)
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    response = await _post_checkin(session["id"])
+    response = await _post_checkin(session.id)
 
     assert response.status_code == 403
     detail = response.json()["detail"]
@@ -297,7 +274,7 @@ async def test_checkin_after_window_returns_403_closed(
 async def test_checkin_closed_detail_reports_correct_close_boundary(
     session_repo: _WindowSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """The reported closes_at boundary equals session_end + after_minutes."""
     now = datetime.now()
@@ -306,7 +283,7 @@ async def test_checkin_closed_detail_reports_correct_close_boundary(
     session = session_repo.seed(cancelled=False, start=start, end=end)
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    response = await _post_checkin(session["id"])
+    response = await _post_checkin(session.id)
 
     assert response.status_code == 403
     # The seeded session only carries minute-granularity start_time/end_time
@@ -326,7 +303,7 @@ async def test_checkin_closed_detail_reports_correct_close_boundary(
 async def test_admin_mark_attended_bypasses_window_when_too_early(
     session_repo: _WindowSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """POST /sessions/{id}/attendance (admin mark-attended) must succeed even
     for a session far outside the check-in window."""
@@ -341,7 +318,7 @@ async def test_admin_mark_attended_bypasses_window_when_too_early(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.post(
-            f"/sessions/{session['id']}/attendance",
+            f"/sessions/{session.id}/attendance",
             json={"member_id": _SOME_MEMBER_UUID},
         )
 
@@ -351,7 +328,7 @@ async def test_admin_mark_attended_bypasses_window_when_too_early(
 async def test_admin_mark_attended_bypasses_window_when_closed(
     session_repo: _WindowSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """POST /sessions/{id}/attendance (admin mark-attended) must succeed even
     for a session long closed for self check-in."""
@@ -365,7 +342,7 @@ async def test_admin_mark_attended_bypasses_window_when_closed(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.post(
-            f"/sessions/{session['id']}/attendance",
+            f"/sessions/{session.id}/attendance",
             json={"member_id": _SOME_MEMBER_UUID},
         )
 
@@ -380,7 +357,7 @@ async def test_admin_mark_attended_bypasses_window_when_closed(
 async def test_checkin_nonexistent_session_still_returns_404(
     session_repo: _WindowSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
     fake_id = str(uuid.uuid4())
@@ -393,7 +370,7 @@ async def test_checkin_nonexistent_session_still_returns_404(
 async def test_checkin_cancelled_session_still_returns_409_even_inside_window(
     session_repo: _WindowSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     now = datetime.now()
     session = session_repo.seed(
@@ -401,7 +378,7 @@ async def test_checkin_cancelled_session_still_returns_409_even_inside_window(
     )
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    response = await _post_checkin(session["id"])
+    response = await _post_checkin(session.id)
 
     assert response.status_code == 409
 
@@ -409,7 +386,7 @@ async def test_checkin_cancelled_session_still_returns_409_even_inside_window(
 async def test_checkin_already_checked_in_still_returns_409_inside_window(
     session_repo: _WindowSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: StubDojoSettingsRepo,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     now = datetime.now()
     session = session_repo.seed(
@@ -417,8 +394,8 @@ async def test_checkin_already_checked_in_still_returns_409_inside_window(
     )
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
-    first = await _post_checkin(session["id"])
+    first = await _post_checkin(session.id)
     assert first.status_code == 200
 
-    second = await _post_checkin(session["id"])
+    second = await _post_checkin(session.id)
     assert second.status_code == 409

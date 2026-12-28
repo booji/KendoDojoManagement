@@ -59,6 +59,7 @@ class MemberFederationResponse(BaseModel):
     id: str
     member_id: str
     federation_id: str
+    federation_name: str
     member_number: str
     renewal_date: str | None
     renewal_status: str | None

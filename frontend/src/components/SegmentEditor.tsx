@@ -173,11 +173,11 @@ const SegmentEditor = ({
             <div className="flex justify-end">
               <Button
                 type="button"
-                variant="outline"
+                variant="destructive"
                 size="sm"
                 aria-label="Remove segment"
                 onClick={() => handleRemove(idx)}
-                className="min-h-[44px] text-destructive border-destructive hover:bg-destructive hover:text-destructive-foreground"
+                className="min-h-[44px]"
               >
                 Remove segment
               </Button>

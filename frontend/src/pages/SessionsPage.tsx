@@ -1,7 +1,4 @@
 import { useEffect, useState } from "react"
-import ReactMarkdown from "react-markdown"
-import remarkGfm from "remark-gfm"
-import rehypeSanitize from "rehype-sanitize"
 import {
   getSessions,
   getSessionTypes,
@@ -10,8 +7,10 @@ import {
 } from "@/api/sessions"
 import type { SessionInstance, SessionType, SegmentInput } from "@/api/sessions"
 import CopyButton from "@/components/CopyButton"
+import MarkdownField from "@/components/MarkdownField"
 import SegmentEditor from "@/components/SegmentEditor"
 import { getMe } from "@/api/auth"
+import { errorMessage } from "@/api/client"
 import {
   Dialog,
   DialogContent,
@@ -30,7 +29,6 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Textarea } from "@/components/ui/textarea"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Popover,
@@ -41,61 +39,10 @@ import { CalendarIcon } from "lucide-react"
 import SessionCardList from "@/components/SessionCardList"
 import CalendarView from "@/components/CalendarView"
 import SessionsTable from "@/components/SessionsTable"
+import { ErrorText } from "@/components/ui/error-text"
 import { PageHeader } from "@/components/ui/page-header"
 import { useDojoSettings } from "@/contexts/DojoSettingsProvider"
 import { calendarFeedUrl } from "@/lib/calendarFeed"
-
-// ── Markdown preview field ─────────────────────────────────────────────────────
-
-type MarkdownFieldProps = {
-  id: string
-  label: string
-  value: string
-  onChange: (v: string) => void
-  preview: boolean
-  onTogglePreview: () => void
-  placeholder?: string
-}
-
-const MarkdownField = ({
-  id,
-  label,
-  value,
-  onChange,
-  preview,
-  onTogglePreview,
-  placeholder,
-}: MarkdownFieldProps) => (
-  <div className="space-y-1.5">
-    <div className="flex items-center justify-between gap-2">
-      <Label htmlFor={id}>{label}</Label>
-      <button
-        type="button"
-        className="text-xs text-muted-foreground hover:text-foreground transition-colors underline-offset-2 hover:underline"
-        onClick={onTogglePreview}
-      >
-        {preview ? "Edit" : "Preview"}
-      </button>
-    </div>
-    {preview ? (
-      <div className="min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm prose prose-sm max-w-none">
-        {value.trim() ? (
-          <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>{value}</ReactMarkdown>
-        ) : (
-          <span className="text-muted-foreground italic">Nothing to preview</span>
-        )}
-      </div>
-    ) : (
-      <Textarea
-        id={id}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        className="min-h-[80px]"
-      />
-    )}
-  </div>
-)
 
 // ── Day-of-week selector ───────────────────────────────────────────────────────
 
@@ -160,8 +107,6 @@ const CreateSessionDialog = ({ sessionTypes, onCreated, onRefresh }: CreateDialo
   const [location, setLocation] = useState("")
   const [info, setInfo] = useState("")
   const [coachNotes, setCoachNotes] = useState("")
-  const [infoPreview, setInfoPreview] = useState(false)
-  const [coachNotesPreview, setCoachNotesPreview] = useState(false)
 
   // One-off
   const [date, setDate] = useState("")
@@ -183,8 +128,6 @@ const CreateSessionDialog = ({ sessionTypes, onCreated, onRefresh }: CreateDialo
     setLocation("")
     setInfo("")
     setCoachNotes("")
-    setInfoPreview(false)
-    setCoachNotesPreview(false)
     setDate("")
     setStartDate("")
     setEndDate("")
@@ -241,11 +184,7 @@ const CreateSessionDialog = ({ sessionTypes, onCreated, onRefresh }: CreateDialo
         setOpen(false)
         reset()
       } catch (err) {
-        const message =
-          typeof err === "object" && err !== null && "message" in err
-            ? String((err as { message: unknown }).message)
-            : "Failed to create session"
-        setFormError(message)
+        setFormError(errorMessage(err, "Failed to create session"))
       } finally {
         setSubmitting(false)
       }
@@ -279,11 +218,7 @@ const CreateSessionDialog = ({ sessionTypes, onCreated, onRefresh }: CreateDialo
         setOpen(false)
         reset()
       } catch (err) {
-        const message =
-          typeof err === "object" && err !== null && "message" in err
-            ? String((err as { message: unknown }).message)
-            : "Failed to create session template"
-        setFormError(message)
+        setFormError(errorMessage(err, "Failed to create session template"))
       } finally {
         setSubmitting(false)
       }
@@ -418,8 +353,6 @@ const CreateSessionDialog = ({ sessionTypes, onCreated, onRefresh }: CreateDialo
             label="Info (optional, markdown)"
             value={info}
             onChange={setInfo}
-            preview={infoPreview}
-            onTogglePreview={() => setInfoPreview((p) => !p)}
             placeholder="Session info visible to members…"
           />
 
@@ -429,14 +362,10 @@ const CreateSessionDialog = ({ sessionTypes, onCreated, onRefresh }: CreateDialo
             label="Coach notes (optional, markdown)"
             value={coachNotes}
             onChange={setCoachNotes}
-            preview={coachNotesPreview}
-            onTogglePreview={() => setCoachNotesPreview((p) => !p)}
             placeholder="Internal notes for coaches…"
           />
 
-          {formError !== null && (
-            <p className="text-sm text-destructive" role="alert">{formError}</p>
-          )}
+          <ErrorText>{formError}</ErrorText>
 
           <Button type="submit" className="w-full min-h-[44px]" disabled={submitting}>
             {submitting ? "Creating…" : "Create Session"}
@@ -535,7 +464,7 @@ const SessionsPage = () => {
   if (error !== null) {
     return (
       <div className="flex min-h-screen items-center justify-center px-4">
-        <p className="text-sm text-destructive">{error}</p>
+        <ErrorText>{error}</ErrorText>
       </div>
     )
   }

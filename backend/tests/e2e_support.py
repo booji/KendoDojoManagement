@@ -9,12 +9,13 @@ visible"). This module centralises the seeding so a test can put its acting user
 past the gate in one call. See issue #221.
 
 It also holds UI-driving helpers shared across e2e files, such as
-``select_segment_type``.
+``select_segment_type``, and the WCAG contrast measurements.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import concurrent.futures
 import os
 import uuid
@@ -23,7 +24,7 @@ from contextlib import contextmanager
 from typing import Any
 
 import requests
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Locator, Page, Route, expect
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -194,6 +195,13 @@ def authenticate(
     return token
 
 
+def deactivate_federation(token: str, federation_id: str) -> None:
+    """Deactivate the federation as the Admin ``token`` signs in."""
+    requests.delete(
+        f"{API_URL}/federations/{federation_id}", cookies={"access_token": token}
+    ).raise_for_status()
+
+
 def select_segment_type(page: Page, segment: Locator, type_name: str) -> None:
     """Tick a session type for ``segment`` via its SessionTypeMultiSelect popover.
 
@@ -210,3 +218,99 @@ def select_segment_type(page: Page, segment: Locator, type_name: str) -> None:
     option.click()
     page.keyboard.press("Escape")
     expect(option).to_be_hidden()
+
+
+def list_with(page: Page, path: str, item_id: str, **fields: Any) -> None:
+    """Make the list at ``path`` answer the page with ``fields`` set on one item.
+
+    ``GET /sessions`` leaves out cancelled Sessions, so the server alone never
+    shows a row in the look the table has for them.
+    """
+
+    def patch(route: Route) -> None:
+        response = route.fetch()
+        items = response.json()
+        next(item for item in items if item["id"] == item_id).update(fields)
+        route.fulfill(response=response, json=items)
+
+    # The whole URL: Vite also serves a module at /src/api/sessions.ts.
+    page.route(f"{BASE_URL}/api{path}*", patch)
+
+
+# WCAG 2 relative luminance of one pixel, from its sRGB bytes.
+_LUMINANCE_JS = """
+const luminance = ([r, g, b]) => {
+  const linear = (byte) => {
+    const c = byte / 255
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+}
+"""
+
+
+def contrast(a: float, b: float) -> float:
+    """WCAG contrast ratio of two relative luminances."""
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+
+
+def pixel_luminances(target: Locator) -> list[list[float]]:
+    """Relative luminance of each pixel ``target`` paints, row by row.
+
+    Native controls have no DOM to query, so only the pixels show their colour.
+    """
+    shot = base64.b64encode(target.screenshot(animations="disabled")).decode()
+    return target.page.evaluate(
+        "async (png) => {"
+        + _LUMINANCE_JS
+        + """
+            const img = new Image()
+            img.src = `data:image/png;base64,${png}`
+            await img.decode()
+            const canvas = document.createElement("canvas")
+            canvas.width = img.width
+            canvas.height = img.height
+            const ctx = canvas.getContext("2d")
+            ctx.drawImage(img, 0, 0)
+            const { data } = ctx.getImageData(0, 0, img.width, img.height)
+            return Array.from({ length: img.height }, (_, y) =>
+                Array.from({ length: img.width }, (_, x) => {
+                    const i = (y * img.width + x) * 4
+                    return luminance(data.subarray(i, i + 3))
+                }))
+        }""",
+        shot,
+    )
+
+
+def text_contrast(element: Locator) -> float:
+    """Contrast of ``element``'s text with what is behind it, as painted now.
+
+    Works outwards from the element on a canvas: each ancestor's background goes
+    underneath, then its ``opacity`` fades all painted so far. The browser parses
+    and composites its own colours, so no conversion is repeated here.
+    """
+    text, behind = element.evaluate(
+        "(el) => {"
+        + _LUMINANCE_JS
+        + """
+            const ctx = document.createElement("canvas").getContext("2d")
+            const fill = (mode, colour) => {
+                ctx.globalCompositeOperation = mode
+                ctx.fillStyle = colour
+                ctx.fillRect(0, 0, 1, 1)
+            }
+            const painted = (start) => {
+                ctx.clearRect(0, 0, 1, 1)
+                fill("source-over", start)
+                for (let node = el; node; node = node.parentElement) {
+                    const { backgroundColor, opacity } = getComputedStyle(node)
+                    fill("destination-over", backgroundColor)
+                    fill("destination-in", `rgb(0 0 0 / ${opacity})`)
+                }
+                return luminance(ctx.getImageData(0, 0, 1, 1).data)
+            }
+            return [painted(getComputedStyle(el).color), painted("transparent")]
+        }"""
+    )
+    return contrast(text, behind)

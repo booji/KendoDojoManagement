@@ -38,6 +38,7 @@ from app.sessions.dependencies import (
     get_session_template_repo,
     get_session_type_repo,
 )
+from app.sessions.repository import SessionInstanceRecord, SessionTemplateRecord
 from tests.auth_support import sign_in
 from tests.fake_repositories import (
     InMemorySessionInstanceRepository,
@@ -143,7 +144,7 @@ def _add_months(d: date, months: int) -> date:
 
 
 async def test_create_template_requires_end_date(type_repo) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     payload = {
         "title": "No End Date",
         "start_date": "2026-01-05",
@@ -156,7 +157,7 @@ async def test_create_template_requires_end_date(type_repo) -> None:
 
 
 async def test_create_template_end_date_must_be_after_start_date(type_repo) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     payload = {
         "title": "Backwards range",
         "start_date": "2026-01-05",
@@ -172,7 +173,7 @@ async def test_create_template_end_date_must_be_after_start_date(type_repo) -> N
 async def test_create_template_end_date_beyond_six_month_cap_rejected(
     type_repo,
 ) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     start = date(2026, 1, 5)
     too_far = _add_months(start, 6) + timedelta(days=1)
     payload = {
@@ -190,7 +191,7 @@ async def test_create_template_end_date_beyond_six_month_cap_rejected(
 async def test_create_template_end_date_exactly_six_months_out_accepted(
     type_repo, template_repo, instance_repo
 ) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     start = date(2026, 1, 5)
     boundary = _add_months(start, 6)
     payload = {
@@ -214,7 +215,7 @@ async def test_create_template_end_date_exactly_six_months_out_accepted(
 async def test_create_template_generates_full_range_instances(
     type_repo, template_repo, instance_repo
 ) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     start = date(2026, 1, 5)  # Monday
     end = start + timedelta(weeks=4)  # 5 Mondays: 0,1,2,3,4 weeks out
     payload = {
@@ -230,10 +231,8 @@ async def test_create_template_generates_full_range_instances(
     assert response.status_code == 201, response.text
     template_id = response.json()["id"]
 
-    generated = [
-        r for r in await instance_repo.list() if r.get("template_id") == template_id
-    ]
-    generated_dates = sorted(r["date"] for r in generated)
+    generated = [r for r in await instance_repo.list() if r.template_id == template_id]
+    generated_dates = sorted(r.date for r in generated)
     expected_dates = [(start + timedelta(weeks=w)).isoformat() for w in range(5)]
     assert generated_dates == expected_dates, (
         f"expected instances on {expected_dates}, got {generated_dates}"
@@ -248,7 +247,7 @@ async def test_create_template_generates_full_range_instances(
 async def test_update_template_delta_add_remove_preserve(
     type_repo, template_repo, instance_repo
 ) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     # Next Monday: only today onwards is reconciled (#578).
     start = date.today() + timedelta(days=7 - date.today().weekday())
     end = start + timedelta(weeks=4)
@@ -266,25 +265,21 @@ async def test_update_template_delta_add_remove_preserve(
         template_id = tmpl["id"]
 
         mondays = sorted(
-            (
-                r
-                for r in await instance_repo.list()
-                if r.get("template_id") == template_id
-            ),
-            key=lambda r: r["date"],
+            (r for r in await instance_repo.list() if r.template_id == template_id),
+            key=lambda r: r.date,
         )
         cancelled_target = next(
-            r for r in mondays if r["date"] == (start + timedelta(weeks=2)).isoformat()
+            r for r in mondays if r.date == (start + timedelta(weeks=2)).isoformat()
         )
         edited_target = next(
-            r for r in mondays if r["date"] == (start + timedelta(weeks=3)).isoformat()
+            r for r in mondays if r.date == (start + timedelta(weeks=3)).isoformat()
         )
 
-        cancel_resp = await c.post(f"/sessions/{cancelled_target['id']}/cancel")
+        cancel_resp = await c.post(f"/sessions/{cancelled_target.id}/cancel")
         assert cancel_resp.status_code == 200, cancel_resp.text
 
         edit_resp = await c.put(
-            f"/sessions/{edited_target['id']}",
+            f"/sessions/{edited_target.id}",
             json={"title": "Individually Edited Keiko"},
         )
         assert edit_resp.status_code == 200, edit_resp.text
@@ -297,24 +292,22 @@ async def test_update_template_delta_add_remove_preserve(
         assert patch_resp.status_code == 200, patch_resp.text
 
     all_after_add = [
-        r for r in await instance_repo.list() if r.get("template_id") == template_id
+        r for r in await instance_repo.list() if r.template_id == template_id
     ]
     thursdays_after_add = [
-        r for r in all_after_add if date.fromisoformat(r["date"]).weekday() == 3
+        r for r in all_after_add if date.fromisoformat(r.date).weekday() == 3
     ]
     assert len(thursdays_after_add) > 0, "newly-covered Thursdays were not added"
 
     mondays_after_add = {
-        r["date"]: r
-        for r in all_after_add
-        if date.fromisoformat(r["date"]).weekday() == 0
+        r.date: r for r in all_after_add if date.fromisoformat(r.date).weekday() == 0
     }
-    assert mondays_after_add[cancelled_target["date"]]["cancelled"] is True, (
+    assert mondays_after_add[cancelled_target.date].cancelled is True, (
         "cancelled Monday instance must not be clobbered by the delta regen"
     )
-    assert (
-        mondays_after_add[edited_target["date"]]["title"] == "Individually Edited Keiko"
-    ), "individually edited Monday instance must not be clobbered by the delta regen"
+    assert mondays_after_add[edited_target.date].title == "Individually Edited Keiko", (
+        "individually edited Monday instance must not be clobbered by the delta regen"
+    )
     assert len(mondays_after_add) == 5, "no duplicate Monday instances after PATCH"
 
     # Remove Thursdays again -> unedited Thursdays disappear, Mondays unaffected.
@@ -326,26 +319,21 @@ async def test_update_template_delta_add_remove_preserve(
         assert patch_resp2.status_code == 200, patch_resp2.text
 
     all_after_remove = [
-        r for r in await instance_repo.list() if r.get("template_id") == template_id
+        r for r in await instance_repo.list() if r.template_id == template_id
     ]
     thursdays_after_remove = [
-        r for r in all_after_remove if date.fromisoformat(r["date"]).weekday() == 3
+        r for r in all_after_remove if date.fromisoformat(r.date).weekday() == 3
     ]
     assert len(thursdays_after_remove) == 0, (
         "Thursdays no longer covered by recurrence must be removed"
     )
 
     mondays_after_remove = {
-        r["date"]: r
-        for r in all_after_remove
-        if date.fromisoformat(r["date"]).weekday() == 0
+        r.date: r for r in all_after_remove if date.fromisoformat(r.date).weekday() == 0
     }
     assert len(mondays_after_remove) == 5
-    assert mondays_after_remove[cancelled_target["date"]]["cancelled"] is True
-    assert (
-        mondays_after_remove[edited_target["date"]]["title"]
-        == "Individually Edited Keiko"
-    )
+    assert mondays_after_remove[cancelled_target.date].cancelled is True
+    assert mondays_after_remove[edited_target.date].title == "Individually Edited Keiko"
 
 
 # ---------------------------------------------------------------------------
@@ -360,7 +348,7 @@ class _CountingTemplateRepo(InMemorySessionTemplateRepository):
         super().__init__(records)
         self.list_calls = 0
 
-    async def list(self) -> list[dict[str, Any]]:
+    async def list(self) -> list[SessionTemplateRecord]:
         self.list_calls += 1
         return await super().list()
 
@@ -374,17 +362,17 @@ class _CountingInstanceRepo(InMemorySessionInstanceRepository):
         self.update_calls = 0
         self.delete_calls = 0
 
-    async def add(self, data: dict[str, Any]) -> dict[str, Any]:
+    async def add(self, data: dict[str, Any]) -> SessionInstanceRecord:
         self.add_calls += 1
         return await super().add(data)
 
     async def update(
         self, instance_id: str, data: dict[str, Any]
-    ) -> dict[str, Any] | None:
+    ) -> SessionInstanceRecord | None:
         self.update_calls += 1
         return await super().update(instance_id, data)
 
-    async def delete_unattended(self, instance_id: str) -> dict[str, Any] | None:
+    async def delete_unattended(self, instance_id: str) -> SessionInstanceRecord | None:
         self.delete_calls += 1
         return await super().delete_unattended(instance_id)
 
@@ -467,7 +455,7 @@ async def _create_template_for_extend(
 async def test_extend_bumps_end_date_and_adds_only_new_dates(
     type_repo, template_repo, instance_repo
 ) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     today = date.today()
     start = today - timedelta(days=14)
     initial_end = today + timedelta(days=14)
@@ -476,11 +464,7 @@ async def test_extend_bumps_end_date_and_adds_only_new_dates(
         tmpl = await _create_template_for_extend(c, type_id, start, initial_end)
         template_id = tmpl["id"]
         before_count = len(
-            [
-                r
-                for r in await instance_repo.list()
-                if r.get("template_id") == template_id
-            ]
+            [r for r in await instance_repo.list() if r.template_id == template_id]
         )
 
         new_end = today + timedelta(days=60)
@@ -491,17 +475,15 @@ async def test_extend_bumps_end_date_and_adds_only_new_dates(
     assert extend_resp.status_code == 200, extend_resp.text
     assert extend_resp.json()["end_date"] == new_end.isoformat()
 
-    after = [
-        r for r in await instance_repo.list() if r.get("template_id") == template_id
-    ]
+    after = [r for r in await instance_repo.list() if r.template_id == template_id]
     assert len(after) > before_count, "extend must generate newly-covered dates"
-    assert any(date.fromisoformat(r["date"]) > initial_end for r in after), (
+    assert any(date.fromisoformat(r.date) > initial_end for r in after), (
         "extend must generate instances beyond the old end_date"
     )
 
 
 async def test_extend_idempotent(type_repo, template_repo, instance_repo) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     today = date.today()
     start = today - timedelta(days=14)
     initial_end = today + timedelta(days=14)
@@ -517,11 +499,7 @@ async def test_extend_idempotent(type_repo, template_repo, instance_repo) -> Non
         )
         assert first.status_code == 200, first.text
         count_after_first = len(
-            [
-                r
-                for r in await instance_repo.list()
-                if r.get("template_id") == template_id
-            ]
+            [r for r in await instance_repo.list() if r.template_id == template_id]
         )
 
         second = await c.post(
@@ -530,11 +508,7 @@ async def test_extend_idempotent(type_repo, template_repo, instance_repo) -> Non
         )
         assert second.status_code == 200, second.text
         count_after_second = len(
-            [
-                r
-                for r in await instance_repo.list()
-                if r.get("template_id") == template_id
-            ]
+            [r for r in await instance_repo.list() if r.template_id == template_id]
         )
 
     assert count_after_second == count_after_first, (
@@ -545,7 +519,7 @@ async def test_extend_idempotent(type_repo, template_repo, instance_repo) -> Non
 async def test_extend_rejects_beyond_six_month_cap_from_today(
     type_repo, template_repo, instance_repo
 ) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     today = date.today()
     start = today - timedelta(days=14)
     initial_end = today + timedelta(days=14)
@@ -563,7 +537,7 @@ async def test_extend_rejects_beyond_six_month_cap_from_today(
 async def test_extend_rejects_end_date_earlier_than_current(
     type_repo, template_repo, instance_repo
 ) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     today = date.today()
     start = today - timedelta(days=14)
     initial_end = today + timedelta(days=30)
@@ -601,7 +575,7 @@ async def test_extend_unknown_template_404(
 async def test_extend_forbidden_for_non_admin(
     type_repo, template_repo, instance_repo
 ) -> None:
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     today = date.today()
     start = today - timedelta(days=14)
     initial_end = today + timedelta(days=14)

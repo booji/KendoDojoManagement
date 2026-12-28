@@ -28,8 +28,8 @@ from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.main import app
 from app.settings.dependencies import get_dojo_settings_repo
-from app.settings.repository import StubDojoSettingsRepository
 from tests.auth_support import sign_in
+from tests.fake_repositories import InMemoryDojoSettingsRepository
 
 # ---------------------------------------------------------------------------
 # Auth helpers
@@ -65,8 +65,8 @@ def clear_overrides():
 
 
 @pytest.fixture()
-def settings_repo() -> StubDojoSettingsRepository:
-    repo = StubDojoSettingsRepository()
+def settings_repo() -> InMemoryDojoSettingsRepository:
+    repo = InMemoryDojoSettingsRepository()
     app.dependency_overrides[get_dojo_settings_repo] = lambda: repo
     return repo
 
@@ -77,7 +77,7 @@ def settings_repo() -> StubDojoSettingsRepository:
 
 
 async def test_get_branding_reachable_without_authentication(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """GET /settings/branding requires no auth cookie/token at all."""
     async with AsyncClient(
@@ -89,7 +89,7 @@ async def test_get_branding_reachable_without_authentication(
 
 
 async def test_get_branding_always_includes_primary_colour(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """primary_colour is always present in the public branding response."""
     async with AsyncClient(
@@ -104,7 +104,7 @@ async def test_get_branding_always_includes_primary_colour(
 
 
 async def test_get_branding_shows_app_logo_on_fresh_install(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """With nothing saved, the login screen gets the app's own logo (#615)."""
     async with AsyncClient(
@@ -117,7 +117,7 @@ async def test_get_branding_shows_app_logo_on_fresh_install(
 
 
 async def test_get_branding_hides_dojo_name_when_login_show_name_off(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """dojo_name never appears for anonymous callers when login_show_name is off."""
     await settings_repo.update({"dojo_name": "Secret Dojo", "login_show_name": False})
@@ -134,7 +134,7 @@ async def test_get_branding_hides_dojo_name_when_login_show_name_off(
 
 
 async def test_get_branding_hides_logo_when_login_show_logo_off(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """logo_url never appears for anonymous callers when login_show_logo is off."""
     await settings_repo.update(
@@ -153,7 +153,7 @@ async def test_get_branding_hides_logo_when_login_show_logo_off(
 
 
 async def test_get_branding_hides_background_when_login_show_background_off(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """background_image_url never appears for anonymous callers when the toggle is off."""
     await settings_repo.update(
@@ -175,7 +175,7 @@ async def test_get_branding_hides_background_when_login_show_background_off(
 
 
 async def test_get_branding_shows_assets_when_toggles_on(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """Enabled toggles surface the corresponding assets/name to anonymous callers."""
     await settings_repo.update(
@@ -221,7 +221,7 @@ _GIF_BYTES = b"GIF89a" + b"\x00" * 32
 
 
 async def test_post_background_member_returns_403(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """A member token must receive 403 from POST /settings/background."""
     async with AsyncClient(
@@ -237,7 +237,7 @@ async def test_post_background_member_returns_403(
 
 
 async def test_post_background_unauthenticated_returns_401(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """No token must receive 401 from POST /settings/background."""
     async with AsyncClient(
@@ -252,7 +252,7 @@ async def test_post_background_unauthenticated_returns_401(
 
 
 async def test_post_background_rejects_non_image_mime_type(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """A non-image MIME type (e.g. text/plain) is rejected with 422."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
@@ -269,7 +269,7 @@ async def test_post_background_rejects_non_image_mime_type(
 
 
 async def test_post_background_accepts_png(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """A valid PNG upload succeeds and persists background_image_url."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
@@ -288,7 +288,7 @@ async def test_post_background_accepts_png(
 
 
 async def test_post_background_accepts_jpeg(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """A valid JPEG upload succeeds."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
@@ -305,7 +305,7 @@ async def test_post_background_accepts_jpeg(
 
 
 async def test_post_background_accepts_webp(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """A valid WEBP upload succeeds."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
@@ -322,7 +322,7 @@ async def test_post_background_accepts_webp(
 
 
 async def test_post_background_accepts_gif(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """A valid GIF upload succeeds."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
@@ -339,7 +339,7 @@ async def test_post_background_accepts_gif(
 
 
 async def test_post_background_rejects_files_over_5mb_cap(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """A file larger than the 5 MB cap is rejected with 422."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
@@ -357,7 +357,7 @@ async def test_post_background_rejects_files_over_5mb_cap(
 
 
 async def test_post_background_accepts_file_at_exactly_5mb(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """A file exactly at the 5 MB cap is accepted (only files OVER the cap reject)."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
@@ -375,7 +375,7 @@ async def test_post_background_accepts_file_at_exactly_5mb(
 
 
 async def test_post_background_success_persists_background_image_url(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """A successful upload is visible on a subsequent GET /settings/dojo (member)."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
@@ -405,7 +405,7 @@ async def test_post_background_success_persists_background_image_url(
 
 
 async def test_put_dojo_settings_persists_login_show_name_toggle(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """PUT /settings/dojo persists login_show_name."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
@@ -424,7 +424,7 @@ async def test_put_dojo_settings_persists_login_show_name_toggle(
 
 @pytest.mark.parametrize("field", ["dojo_name", "primary_colour", "login_show_name"])
 async def test_put_dojo_settings_refuses_null_for_a_required_field(
-    settings_repo: StubDojoSettingsRepository, field: str
+    settings_repo: InMemoryDojoSettingsRepository, field: str
 ) -> None:
     """#585 (C18): a setting the dojo cannot be without answers null with 422,
     not a 500 from the database."""
@@ -439,7 +439,7 @@ async def test_put_dojo_settings_refuses_null_for_a_required_field(
 
 
 async def test_put_dojo_settings_persists_login_show_logo_toggle(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """PUT /settings/dojo persists login_show_logo."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
@@ -457,7 +457,7 @@ async def test_put_dojo_settings_persists_login_show_logo_toggle(
 
 
 async def test_put_dojo_settings_persists_login_show_background_toggle(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """PUT /settings/dojo persists login_show_background."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
@@ -475,7 +475,7 @@ async def test_put_dojo_settings_persists_login_show_background_toggle(
 
 
 async def test_put_dojo_settings_persists_background_image_url(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """PUT /settings/dojo persists a directly-set background_image_url."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
@@ -493,7 +493,7 @@ async def test_put_dojo_settings_persists_background_image_url(
 
 
 async def test_put_dojo_settings_null_background_image_url_clears_it(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """Passing background_image_url: null removes the previously-set background."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
@@ -517,7 +517,7 @@ async def test_put_dojo_settings_null_background_image_url_clears_it(
 
 
 async def test_put_dojo_settings_toggles_member_returns_403(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """A member token must receive 403 attempting to set branding toggles."""
     async with AsyncClient(
@@ -538,7 +538,7 @@ async def test_put_dojo_settings_toggles_member_returns_403(
 
 
 async def test_get_dojo_settings_member_only(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """GET /settings/dojo requires at least member auth (401 with no token)."""
     async with AsyncClient(
@@ -550,7 +550,7 @@ async def test_get_dojo_settings_member_only(
 
 
 async def test_get_dojo_settings_returns_raw_background_and_toggles(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """GET /settings/dojo returns background_image_url and all three toggles."""
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
@@ -577,7 +577,7 @@ async def test_get_dojo_settings_returns_raw_background_and_toggles(
 
 
 async def test_get_dojo_settings_raw_fields_present_regardless_of_toggle_state(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """The raw admin view shows dojo_name/logo_url even when their toggles are off —
     unlike the gated public /settings/branding view."""
@@ -603,7 +603,7 @@ async def test_get_dojo_settings_raw_fields_present_regardless_of_toggle_state(
 
 
 async def test_get_dojo_settings_default_toggles(
-    settings_repo: StubDojoSettingsRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     """Default toggle values are booleans present in the response with no prior update."""
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override

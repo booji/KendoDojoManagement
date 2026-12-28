@@ -16,8 +16,9 @@ shaping, and ``uow.commit()`` at the request boundary.
 Failures cross back as this codebase already expresses them:
 
 - a missing template is ``None``, as the repositories report it;
-- a broken rule is a ``ValueError`` carrying the message, the way
-  ``SqlSessionTypeRepository.add`` reports a duplicate name.
+- a broken rule is a ``TemplateChangeRefused`` carrying the message. Not a
+  ``ValueError``: a record that fails validation is one too, and that is a bug
+  here rather than the Admin's mistake.
 
 so nothing here needs to know an HTTP status code to be tested.
 """
@@ -30,6 +31,8 @@ from typing import Any
 from app.sessions.repository import (
     AbstractSessionInstanceRepository,
     AbstractSessionTemplateRepository,
+    SessionInstanceRecord,
+    SessionTemplateRecord,
 )
 from app.sessions.service import (
     TEMPLATE_MAX_HORIZON_MONTHS,
@@ -39,34 +42,38 @@ from app.sessions.service import (
 )
 
 
+class TemplateChangeRefused(Exception):
+    """A change the rules do not allow. The message is for the Admin."""
+
+
 async def _slots_for(
     template_id: str, instance_repo: AbstractSessionInstanceRepository
-) -> dict[str, dict[str, Any]]:
+) -> dict[str, SessionInstanceRecord]:
     """The template's Sessions, keyed by the slot each covers: the date it was
     generated for, wherever it has since been moved (#578). A Session with no
     slot (ad-hoc, or a pre-#578 duplicate) covers none and is never
     reconciled."""
     return {
-        record["original_date"]: record
+        slot: record
         for record in await instance_repo.list()
-        if record.get("template_id") == template_id and record.get("original_date")
+        if record.template_id == template_id and (slot := record.original_date)
     }
 
 
 async def _active_template(
     template_id: str, template_repo: AbstractSessionTemplateRepository
-) -> dict[str, Any] | None:
-    """The template, None if missing. Raises ValueError if its series is
+) -> SessionTemplateRecord | None:
+    """The template, None if missing. Raises TemplateChangeRefused if its series is
     cancelled: generating for it would bring back live Sessions the Admin
     cancelled (audit C6)."""
     template = await template_repo.get(template_id)
-    if template is not None and not template["is_active"]:
-        raise ValueError("a cancelled series cannot be changed")
+    if template is not None and not template.is_active:
+        raise TemplateChangeRefused("a cancelled series cannot be changed")
     return template
 
 
 async def _apply_recurrence_delta(
-    template: dict[str, Any],
+    template: SessionTemplateRecord,
     template_id: str,
     instance_repo: AbstractSessionInstanceRepository,
 ) -> None:
@@ -91,28 +98,24 @@ async def _apply_recurrence_delta(
     existing = await _slots_for(template_id, instance_repo)
     wanted_slots = covered_dates(template)
 
-    horizon = date.fromisoformat(template["end_date"])
+    horizon = date.fromisoformat(template.end_date)
     for data in generate_instances(template, horizon, set(existing)):
         if data["date"] >= today:
             await instance_repo.add(data)
 
     for slot, record in existing.items():
-        if (
-            slot not in wanted_slots
-            and record["date"] >= today
-            and not record["edited"]
-        ):
-            await instance_repo.delete_unattended(record["id"])
+        if slot not in wanted_slots and record.date >= today and not record.edited:
+            await instance_repo.delete_unattended(record.id)
 
 
 async def create(
     data: dict[str, Any],
     template_repo: AbstractSessionTemplateRepository,
     instance_repo: AbstractSessionInstanceRepository,
-) -> dict[str, Any]:
+) -> SessionTemplateRecord:
     """Persist a template and the instances its recurrence covers."""
     template = await template_repo.add(data)
-    horizon = date.fromisoformat(template["end_date"])
+    horizon = date.fromisoformat(template.end_date)
     for instance_data in generate_instances(template, horizon):
         await instance_repo.add(instance_data)
     return template
@@ -123,14 +126,14 @@ async def generate_to_horizon(
     horizon: date,
     template_repo: AbstractSessionTemplateRepository,
     instance_repo: AbstractSessionInstanceRepository,
-) -> list[dict[str, Any]] | None:
+) -> list[SessionInstanceRecord] | None:
     """Generate instances up to ``horizon``, skipping dates already covered.
 
     Returns the instances created — empty when the horizon adds none — or None
     if the template does not exist. Idempotent by construction: the dates
     already covered for this template are excluded, so repeating the call
     never produces a second instance for a date that already has one.
-    Raises ValueError if the series is cancelled.
+    Raises TemplateChangeRefused if the series is cancelled.
     """
     template = await _active_template(template_id, template_repo)
     if template is None:
@@ -148,10 +151,10 @@ async def reschedule(
     data: dict[str, Any],
     template_repo: AbstractSessionTemplateRepository,
     instance_repo: AbstractSessionInstanceRepository,
-) -> dict[str, Any] | None:
+) -> SessionTemplateRecord | None:
     """Apply changes to a template and reconcile its instances.
 
-    Raises ValueError if the series is cancelled.
+    Raises TemplateChangeRefused if the series is cancelled.
     """
     if await _active_template(template_id, template_repo) is None:
         return None
@@ -167,10 +170,10 @@ async def extend(
     new_end: date,
     template_repo: AbstractSessionTemplateRepository,
     instance_repo: AbstractSessionInstanceRepository,
-) -> dict[str, Any] | None:
+) -> SessionTemplateRecord | None:
     """Move a template's end date later and generate the newly-covered dates.
 
-    Raises ValueError if the series is cancelled, the new end date moves
+    Raises TemplateChangeRefused if the series is cancelled, the new end date moves
     backwards, or it reaches beyond the horizon cap — a recurring template
     must stay bounded, and the cap applies from today rather than from the
     template's start, so repeated extensions cannot walk it indefinitely into
@@ -180,13 +183,13 @@ async def extend(
     if template is None:
         return None
 
-    current_end = date.fromisoformat(template["end_date"])
+    current_end = date.fromisoformat(template.end_date)
     if new_end < current_end:
-        raise ValueError(
+        raise TemplateChangeRefused(
             "end_date must not be earlier than the template's current end_date"
         )
     if new_end > add_months(date.today(), TEMPLATE_MAX_HORIZON_MONTHS):
-        raise ValueError(
+        raise TemplateChangeRefused(
             f"end_date must not be more than {TEMPLATE_MAX_HORIZON_MONTHS} "
             "months from today"
         )
@@ -203,7 +206,7 @@ async def cancel(
     template_id: str,
     template_repo: AbstractSessionTemplateRepository,
     instance_repo: AbstractSessionInstanceRepository,
-) -> dict[str, Any] | None:
+) -> SessionTemplateRecord | None:
     """Deactivate a template and cancel its future instances.
 
     Past instances are left alone: they record training that happened, and

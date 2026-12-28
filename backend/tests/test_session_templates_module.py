@@ -48,7 +48,7 @@ async def test_create_generates_an_instance_for_every_covered_date() -> None:
 
     template = await templates.create(_template_data(), template_repo, instance_repo)
 
-    dates = sorted(r["date"] for r in await instance_repo.list())
+    dates = sorted(r.date for r in await instance_repo.list())
     assert dates == [
         "2026-01-05",
         "2026-01-12",
@@ -56,7 +56,7 @@ async def test_create_generates_an_instance_for_every_covered_date() -> None:
         "2026-01-26",
         "2026-02-02",
     ]
-    assert all(r["template_id"] == template["id"] for r in await instance_repo.list())
+    assert all(r.template_id == template.id for r in await instance_repo.list())
 
 
 async def test_generating_twice_to_the_same_horizon_adds_nothing() -> None:
@@ -67,15 +67,15 @@ async def test_generating_twice_to_the_same_horizon_adds_nothing() -> None:
     horizon = date(2026, 3, 2)
 
     first = await templates.generate_to_horizon(
-        template["id"], horizon, template_repo, instance_repo
+        template.id, horizon, template_repo, instance_repo
     )
     second = await templates.generate_to_horizon(
-        template["id"], horizon, template_repo, instance_repo
+        template.id, horizon, template_repo, instance_repo
     )
 
     assert first, "the later horizon should have covered further Mondays"
     assert second == []
-    dates = [r["date"] for r in await instance_repo.list()]
+    dates = [r.date for r in await instance_repo.list()]
     assert len(dates) == len(set(dates))
 
 
@@ -95,16 +95,16 @@ async def test_rescheduling_leaves_an_edited_instance_on_a_covered_date_alone() 
     edits included. Only dates that fall out of coverage are removed."""
     template_repo, instance_repo = _repos()
     template = await templates.create(_template_data(), template_repo, instance_repo)
-    edited = next(r for r in await instance_repo.list() if r["date"] == "2026-01-12")
-    await instance_repo.update(edited["id"], {"title": "Individually Edited"})
+    edited = next(r for r in await instance_repo.list() if r.date == "2026-01-12")
+    await instance_repo.update(edited.id, {"title": "Individually Edited"})
 
     await templates.reschedule(
-        template["id"], {"location": "Second Hall"}, template_repo, instance_repo
+        template.id, {"location": "Second Hall"}, template_repo, instance_repo
     )
 
-    preserved = await instance_repo.get(edited["id"])
+    preserved = await instance_repo.get(edited.id)
     assert preserved is not None, "an instance on a still-covered date must survive"
-    assert preserved["title"] == "Individually Edited"
+    assert preserved.title == "Individually Edited"
 
 
 async def test_rescheduling_onto_another_weekday_moves_the_instances() -> None:
@@ -121,11 +121,11 @@ async def test_rescheduling_onto_another_weekday_moves_the_instances() -> None:
     )
 
     await templates.reschedule(
-        template["id"], {"recurrence_days": [2]}, template_repo, instance_repo
+        template.id, {"recurrence_days": [2]}, template_repo, instance_repo
     )
 
     weekdays = {
-        date.fromisoformat(r["date"]).weekday() for r in await instance_repo.list()
+        date.fromisoformat(r.date).weekday() for r in await instance_repo.list()
     }
     assert weekdays == {2}, "Mondays no longer covered should have been removed"
 
@@ -134,9 +134,9 @@ async def test_extending_beyond_the_horizon_cap_is_refused() -> None:
     template_repo, instance_repo = _repos()
     template = await templates.create(_template_data(), template_repo, instance_repo)
 
-    with pytest.raises(ValueError, match="months from today"):
+    with pytest.raises(templates.TemplateChangeRefused, match="months from today"):
         await templates.extend(
-            template["id"],
+            template.id,
             date.today() + timedelta(days=365),
             template_repo,
             instance_repo,
@@ -147,9 +147,9 @@ async def test_extending_backwards_is_refused() -> None:
     template_repo, instance_repo = _repos()
     template = await templates.create(_template_data(), template_repo, instance_repo)
 
-    with pytest.raises(ValueError, match="earlier than"):
+    with pytest.raises(templates.TemplateChangeRefused, match="earlier than"):
         await templates.extend(
-            template["id"], date(2026, 1, 12), template_repo, instance_repo
+            template.id, date(2026, 1, 12), template_repo, instance_repo
         )
 
 
@@ -160,11 +160,11 @@ async def test_extending_generates_the_newly_covered_dates() -> None:
 
     new_end = date.today() + timedelta(days=21)
     extended = await templates.extend(
-        template["id"], new_end, template_repo, instance_repo
+        template.id, new_end, template_repo, instance_repo
     )
 
     assert extended is not None
-    assert extended["end_date"] == new_end.isoformat()
+    assert extended.end_date == new_end.isoformat()
     assert len(await instance_repo.list()) > before
 
 
@@ -177,20 +177,18 @@ async def test_cancelling_a_series_leaves_the_past_intact() -> None:
         {
             "title": "Weekly Keiko",
             "date": (date.today() + timedelta(days=7)).isoformat(),
-            "template_id": template["id"],
+            "template_id": template.id,
         }
     )
 
-    cancelled = await templates.cancel(template["id"], template_repo, instance_repo)
+    cancelled = await templates.cancel(template.id, template_repo, instance_repo)
 
     assert cancelled is not None
-    assert cancelled["is_active"] is False
-    assert (await instance_repo.get(future["id"]))["cancelled"] is True
-    past = [
-        r for r in await instance_repo.list() if r["date"] < date.today().isoformat()
-    ]
+    assert cancelled.is_active is False
+    assert (await instance_repo.get(future.id)).cancelled is True
+    past = [r for r in await instance_repo.list() if r.date < date.today().isoformat()]
     assert past, "the seeded template's dates are in the past"
-    assert all(r["cancelled"] is False for r in past)
+    assert all(r.cancelled is False for r in past)
 
 
 async def test_cancelling_an_unknown_template_reports_none() -> None:

@@ -15,7 +15,10 @@ import {
   parseISO,
 } from "date-fns"
 import { Button } from "@/components/ui/button"
+import { ErrorText } from "@/components/ui/error-text"
+import SessionTypeDot from "@/components/SessionTypeDot"
 import { getSessionsForRange, getSessionTypes } from "@/api/sessions"
+import { errorMessage } from "@/api/client"
 import type { SessionInstance, SessionType } from "@/api/sessions"
 import { distinctSessionTypes } from "@/lib/sessionTypes"
 
@@ -78,11 +81,7 @@ const TypePipRow = ({ types }: { types: SessionType[] }) => {
   return (
     <span className="inline-flex items-center gap-0.5 ml-1" aria-hidden="true">
       {types.map((t) => (
-        <span
-          key={t.id}
-          className="inline-block h-1.5 w-1.5 rounded-full shrink-0"
-          style={{ backgroundColor: t.colour ?? "currentColor" }}
-        />
+        <SessionTypeDot key={t.id} colour={t.colour} size="sm" />
       ))}
     </span>
   )
@@ -466,10 +465,7 @@ const CalendarView = ({ isAdmin }: CalendarViewProps) => {
       })
       .catch((err: unknown) => {
         if (cancelled) return
-        const message =
-          typeof err === "object" && err !== null && "message" in err
-            ? String((err as { message: unknown }).message)
-            : "Failed to load sessions"
+        const message = errorMessage(err, "Failed to load sessions")
         setResult({ kind: "error", message, range: rangeKey })
       })
     return () => { cancelled = true }
@@ -533,12 +529,9 @@ const CalendarView = ({ isAdmin }: CalendarViewProps) => {
 
       {/* Error banner */}
       {loadState.kind === "error" && (
-        <div
-          className="px-4 py-2 text-sm text-destructive bg-destructive/10 border-b"
-          role="alert"
-        >
+        <ErrorText className="px-4 py-2 bg-destructive/10 text-destructive-on-tint border-b">
           {loadState.message}
-        </div>
+        </ErrorText>
       )}
 
       {/* Content area */}

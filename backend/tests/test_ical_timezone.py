@@ -12,24 +12,22 @@ Pure-function tests only (no DB, no HTTP).
 from __future__ import annotations
 
 from app.sessions.ical import build_ical
+from tests.ical_support import feed_session
 
 
 def _session(session_id: str, date: str, start_time: str, duration: int = 90):
-    return {
-        "id": session_id,
-        "title": "Keiko",
-        "date": date,
-        "segments": [
+    return feed_session(
+        id=session_id,
+        title="Keiko",
+        date=date,
+        segments=[
             {
                 "start_time": start_time,
                 "duration_minutes": duration,
                 "type_names": ["General"],
             }
         ],
-        "location": None,
-        "info": None,
-        "cancelled": False,
-    }
+    )
 
 
 def _description(result: str) -> str:

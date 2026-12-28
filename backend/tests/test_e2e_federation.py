@@ -1,4 +1,5 @@
-"""Playwright browser tests for federation memberships on the member detail page.
+"""Playwright browser tests for federations: a Member's memberships on the member
+detail page, and the Admin's Federation catalogue.
 
 This file previously held 25 `xfail(strict=True)` placeholders whose entire
 body was `pytest.fail("not implemented")` — they asserted nothing while
@@ -10,8 +11,8 @@ asyncpg for as long as the feature has existed, because the router converted
 the payload's `date` to a string and the column is `Date` (#345). The
 placeholder named exactly that case and never ran it.
 
-These three cover the path the placeholders claimed. `test_admin_can_add_
-federation_membership_with_a_renewal_date` is the regression test for that
+The first three tests cover the path the placeholders claimed.
+`test_admin_can_add_a_federation_membership_with_a_renewal_date` is the regression test for that
 500, driven through the UI rather than the repository.
 """
 
@@ -25,6 +26,7 @@ from tests.e2e_support import (
     API_URL,
     BASE_URL,
     authenticate,
+    deactivate_federation,
 )
 
 
@@ -50,7 +52,7 @@ def _create_member(admin_token: str) -> str:
 def _create_federation(admin_token: str) -> tuple[str, str]:
     """A uniquely-named federation, so the picker's search matches one row.
 
-    Returns (id, name): the id saves a caller from re-reading the catalogue to
+    Returns (id, name): the id saves a caller from re-reading the list to
     find what it just created, where a miss would surface as a bare
     StopIteration rather than "federation not found".
     """
@@ -182,3 +184,51 @@ def test_remove_dialog_opens_with_cancel_focused(page: Page) -> None:
     page.get_by_role("button", name=f"Remove {federation_name} membership").click()
 
     expect(_dialog(page).get_by_role("button", name="Cancel")).to_be_focused()
+
+
+def test_admin_deactivates_reloads_and_reactivates_a_federation(page: Page) -> None:
+    """#702: deactivating a federation used to remove it from the page, and the
+    switch that brings it back with it."""
+    admin_token = authenticate(page, "admin")
+    _, name = _create_federation(admin_token)
+    row = page.get_by_role("row").filter(has_text=name)
+    inactive = row.get_by_text("Inactive", exact=True)
+
+    page.goto(f"{BASE_URL}/admin/settings/federations")
+    row.get_by_role("switch", name="Deactivate federation").click()
+    expect(inactive).to_be_visible()
+
+    page.reload()
+    expect(inactive).to_be_visible()
+
+    row.get_by_role("switch", name="Reactivate federation").click()
+    expect(inactive).to_be_hidden()
+    page.reload()
+    expect(row.get_by_role("switch", name="Deactivate federation")).to_be_checked()
+    expect(inactive).to_be_hidden()
+
+
+def test_a_deactivated_federation_keeps_its_name_but_takes_no_new_members(
+    page: Page,
+) -> None:
+    """#702: an existing membership still says whose it is; the picker has only
+    active federations."""
+    admin_token = authenticate(page, "admin")
+    member_id = _create_member(admin_token)
+    federation_id, name = _create_federation(admin_token)
+    requests.post(
+        f"{API_URL}/members/{member_id}/federations",
+        cookies={"access_token": admin_token},
+        json={"federation_id": federation_id, "member_number": "BKA-10005"},
+    ).raise_for_status()
+    deactivate_federation(admin_token, federation_id)
+
+    _open_add_dialog(page, member_id)
+    _dialog(page).get_by_label("Federation", exact=True).fill(name)
+    expect(
+        _dialog(page).get_by_text("No federations match your search.")
+    ).to_be_visible()
+    page.keyboard.press("Escape")
+
+    expect(page.get_by_text(name, exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name=f"Edit {name} membership")).to_be_visible()

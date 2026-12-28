@@ -23,7 +23,7 @@ from app.member_federations.schemas import (
     compute_renewal_status,
 )
 from app.members.dependencies import get_member_repo
-from app.members.repository import AbstractMemberRepository
+from app.members.repository import AbstractMemberRepository, MemberRecord
 
 router = APIRouter(tags=["member_federations"])
 
@@ -42,6 +42,7 @@ def _to_response(record: MemberFederationRecord) -> MemberFederationResponse:
         id=record.id,
         member_id=record.member_id,
         federation_id=record.federation_id,
+        federation_name=record.federation_name,
         member_number=record.member_number,
         renewal_date=record.renewal_date,
         renewal_status=compute_renewal_status(record.renewal_date),
@@ -57,10 +58,17 @@ async def _add_federation_membership(
     # Checked here rather than left to the foreign key, whose violation would
     # surface as an unmapped 500 (#586). A 422, not a 404: the federation is
     # named in the body, not the path.
-    if await fed_repo.get(str(payload.federation_id)) is None:
+    federation = await fed_repo.get(str(payload.federation_id))
+    if federation is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Federation not found",
+        )
+    # Only a new membership: one that predates the deactivation stays editable.
+    if not federation.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Federation is inactive",
         )
     data = payload.model_dump(mode="json")
     data["member_id"] = member_id
@@ -173,7 +181,7 @@ async def admin_remove_member_federation(
 
 async def _get_member_by_user(
     user_id: str, member_repo: AbstractMemberRepository
-) -> dict:
+) -> MemberRecord:
     member = await member_repo.get_by_user_id(user_id)
     if member is None:
         raise HTTPException(
@@ -189,7 +197,7 @@ async def me_list_federations(
     mf_repo: _MfRepo,
 ) -> list[MemberFederationResponse]:
     member = await _get_member_by_user(claims.sub, member_repo)
-    records = await mf_repo.get_for_member(member["id"])
+    records = await mf_repo.get_for_member(member.id)
     return [_to_response(r) for r in records]
 
 
@@ -203,7 +211,7 @@ async def me_add_federation(
     uow: _UoW,
 ) -> MemberFederationResponse:
     member = await _get_member_by_user(claims.sub, member_repo)
-    record = await _add_federation_membership(member["id"], payload, fed_repo, mf_repo)
+    record = await _add_federation_membership(member.id, payload, fed_repo, mf_repo)
     await uow.commit()
     return _to_response(record)
 
@@ -219,7 +227,7 @@ async def me_update_federation(
 ) -> MemberFederationResponse:
     member = await _get_member_by_user(claims.sub, member_repo)
     existing = await mf_repo.get(str(mf_id))
-    if existing is None or existing.member_id != member["id"]:
+    if existing is None or existing.member_id != member.id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Membership not found"
         )
@@ -246,7 +254,7 @@ async def me_remove_federation(
 ) -> None:
     member = await _get_member_by_user(claims.sub, member_repo)
     existing = await mf_repo.get(str(mf_id))
-    if existing is None or existing.member_id != member["id"]:
+    if existing is None or existing.member_id != member.id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Membership not found"
         )

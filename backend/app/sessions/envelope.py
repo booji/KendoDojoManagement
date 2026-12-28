@@ -13,8 +13,21 @@ them, regardless of input order.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Protocol
+
+
+class TimedSegment(Protocol):
+    """The two values of a segment that the envelope reads. ``SegmentRecord``
+    has them; naming only these keeps this module free of the repository,
+    which imports it."""
+
+    @property
+    def start_time(self) -> str: ...
+
+    @property
+    def duration_minutes(self) -> int: ...
 
 
 def _to_minutes(hhmm: str) -> int:
@@ -27,7 +40,7 @@ def _to_hhmm(total_minutes: int) -> str:
     return f"{hour:02d}:{minute:02d}"
 
 
-def session_time_envelope(segments: list[dict[str, Any]]) -> tuple[str, str]:
+def session_time_envelope(segments: Sequence[TimedSegment]) -> tuple[str, str]:
     """Return (start, end) as "HH:MM" strings spanning all given segments.
 
     Raises ValueError if segments is empty — callers must enforce the
@@ -36,8 +49,8 @@ def session_time_envelope(segments: list[dict[str, Any]]) -> tuple[str, str]:
     if not segments:
         raise ValueError("Cannot derive a time envelope from zero segments")
 
-    starts = [_to_minutes(s["start_time"]) for s in segments]
-    ends = [_to_minutes(s["start_time"]) + s["duration_minutes"] for s in segments]
+    starts = [_to_minutes(s.start_time) for s in segments]
+    ends = [_to_minutes(s.start_time) + s.duration_minutes for s in segments]
 
     return _to_hhmm(min(starts)), _to_hhmm(max(ends))
 

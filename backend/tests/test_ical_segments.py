@@ -11,14 +11,13 @@ must still produce exactly ONE VEVENT per session:
   - coach_notes (session-level AND per-segment) and notes must NEVER appear
     in the output
 
-These tests exercise `app.sessions.ical.build_ical` directly with
-segment-shaped session dicts. build_ical does not yet understand segments,
-so these tests are expected to fail until it is updated.
+These tests call `app.sessions.ical.build_ical` directly.
 """
 
 from __future__ import annotations
 
 from app.sessions.ical import build_ical
+from tests.ical_support import feed_session
 
 
 def _segmented_session(**overrides):
@@ -44,8 +43,7 @@ def _segmented_session(**overrides):
             },
         ],
     }
-    base.update(overrides)
-    return base
+    return feed_session(**{**base, **overrides})
 
 
 # ---------------------------------------------------------------------------

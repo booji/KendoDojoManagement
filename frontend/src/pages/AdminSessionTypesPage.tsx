@@ -1,24 +1,21 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import {
   getSessionTypes,
   updateSessionTypeColour,
   createSessionType,
   deleteSessionType,
 } from "@/api/sessions"
+import { errorMessage } from "@/api/client"
 import type { SessionType } from "@/api/sessions"
+import ConfirmDialog from "@/components/ConfirmDialog"
 import { Button } from "@/components/ui/button"
+import { SuccessText } from "@/components/ui/success-text"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Section } from "@/components/ui/section"
 import { EmptyState } from "@/components/ui/empty-state"
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog"
+import { ErrorText } from "@/components/ui/error-text"
 import { Trash2 } from "lucide-react"
 
 type SaveStatus = "idle" | "saving" | "saved" | "error"
@@ -34,12 +31,8 @@ export const SessionTypesSection = () => {
   const [addStatus, setAddStatus] = useState<"idle" | "saving" | "error">("idle")
   const [addError, setAddError] = useState<string | null>(null)
 
-  // Deletion: which type is pending confirmation, plus in-flight/error state.
+  // The type whose deletion is waiting for confirmation.
   const [pendingDelete, setPendingDelete] = useState<SessionType | null>(null)
-  const [deleteStatus, setDeleteStatus] = useState<"idle" | "deleting">("idle")
-  // The safe choice takes focus, so Enter on open never deletes anything.
-  const deleteCancelRef = useRef<HTMLButtonElement>(null)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
 
   useEffect(() => {
     getSessionTypes()
@@ -47,11 +40,7 @@ export const SessionTypesSection = () => {
         setSessionTypes(types)
       })
       .catch((err: unknown) => {
-        const msg =
-          typeof err === "object" && err !== null && "message" in err
-            ? String((err as { message: unknown }).message)
-            : "Failed to load session types"
-        setLoadError(msg)
+        setLoadError(errorMessage(err, "Failed to load session types"))
       })
   }, [])
 
@@ -67,11 +56,7 @@ export const SessionTypesSection = () => {
       setNewName("")
       setAddStatus("idle")
     } catch (err: unknown) {
-      const msg =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to add session type"
-      setAddError(msg)
+      setAddError(errorMessage(err, "Failed to add session type"))
       setAddStatus("error")
     }
   }
@@ -87,10 +72,7 @@ export const SessionTypesSection = () => {
       setSaveStatuses((prev) => ({ ...prev, [id]: "saved" }))
       setTimeout(() => setSaveStatuses((prev) => ({ ...prev, [id]: "idle" })), 2000)
     } catch (err: unknown) {
-      const msg =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to save"
+      const msg = errorMessage(err, "Failed to save")
       setSaveErrors((prev) => ({ ...prev, [id]: msg }))
       setSaveStatuses((prev) => ({ ...prev, [id]: "error" }))
     }
@@ -98,25 +80,12 @@ export const SessionTypesSection = () => {
 
   const handleConfirmDelete = async () => {
     if (pendingDelete === null) return
-    const target = pendingDelete
-    setDeleteStatus("deleting")
-    setDeleteError(null)
-    try {
-      await deleteSessionType(target.id)
-      setSessionTypes((prev) =>
-        prev !== null ? prev.filter((t) => t.id !== target.id) : prev
-      )
-      setPendingDelete(null)
-    } catch (err: unknown) {
-      // On 409 the type is still referenced — keep it in the list and show why.
-      const msg =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to delete session type"
-      setDeleteError(msg)
-    } finally {
-      setDeleteStatus("idle")
-    }
+    // A 409 means the type is still referenced: the dialog shows why, and the
+    // type stays in the list.
+    await deleteSessionType(pendingDelete.id)
+    setSessionTypes((prev) =>
+      prev !== null ? prev.filter((t) => t.id !== pendingDelete.id) : prev
+    )
   }
 
   if (sessionTypes === null && loadError === null) {
@@ -130,9 +99,7 @@ export const SessionTypesSection = () => {
 
   if (loadError !== null) {
     return (
-      <p className="text-sm text-destructive" role="alert">
-        {loadError}
-      </p>
+      <ErrorText>{loadError}</ErrorText>
     )
   }
 
@@ -149,9 +116,7 @@ export const SessionTypesSection = () => {
       <Button type="submit" disabled={addStatus === "saving" || newName.trim() === ""}>
         {addStatus === "saving" ? "Adding…" : "Add"}
       </Button>
-      {addError !== null && (
-        <p className="text-sm text-destructive" role="alert">{addError}</p>
-      )}
+      <ErrorText>{addError}</ErrorText>
     </form>
   )
 
@@ -192,79 +157,42 @@ export const SessionTypesSection = () => {
                   </span>
                 )}
                 {status === "saved" && (
-                  <span className="text-sm text-green-600 dark:text-green-400" aria-live="polite">
-                    Saved!
-                  </span>
+                  <SuccessText>Saved!</SuccessText>
                 )}
                 <Button
                   variant="ghost"
                   size="sm"
                   className="h-9 w-9 p-0 text-muted-foreground hover:text-destructive"
-                  onClick={() => {
-                    setDeleteError(null)
-                    setPendingDelete(t)
-                  }}
+                  onClick={() => setPendingDelete(t)}
                   aria-label={`Delete ${t.name}`}
                 >
                   <Trash2 className="h-4 w-4" aria-hidden="true" />
                 </Button>
               </div>
             </div>
-            {error !== null && (
-              <p className="text-sm text-destructive" role="alert">
-                {error}
-              </p>
-            )}
+            <ErrorText>{error}</ErrorText>
           </div>
         )
       })}
       {addForm}
     </div>
 
-      <Dialog
+      <ConfirmDialog
         open={pendingDelete !== null}
-        onOpenChange={(o) => {
-          if (!o && deleteStatus !== "deleting") {
-            setPendingDelete(null)
-            setDeleteError(null)
-          }
-        }}
-      >
-        <DialogContent initialFocus={deleteCancelRef}>
-          <DialogHeader>
-            <DialogTitle>Delete session type</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
+        onClose={() => setPendingDelete(null)}
+        title="Delete session type"
+        description={
+          <>
             Delete <span className="font-medium text-foreground">{pendingDelete?.name}</span>?
             This cannot be undone.
-          </p>
-          {deleteError !== null && (
-            <p className="text-sm text-destructive" role="alert">
-              {deleteError}
-            </p>
-          )}
-          <DialogFooter>
-            <Button
-              ref={deleteCancelRef}
-              variant="outline"
-              onClick={() => {
-                setPendingDelete(null)
-                setDeleteError(null)
-              }}
-              disabled={deleteStatus === "deleting"}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => void handleConfirmDelete()}
-              disabled={deleteStatus === "deleting"}
-            >
-              {deleteStatus === "deleting" ? "Deleting…" : "Delete"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </>
+        }
+        actionLabel="Delete"
+        busyLabel="Deleting…"
+        errorFallback="Failed to delete session type"
+        destructive
+        onConfirm={handleConfirmDelete}
+      />
     </>
   )
 }
