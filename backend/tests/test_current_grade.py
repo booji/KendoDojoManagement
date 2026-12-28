@@ -39,7 +39,7 @@ async def _member(db_session) -> str:
             "join_date": date(2026, 1, 1),
         }
     )
-    return member["id"]
+    return member.id
 
 
 async def _confirmed_shodan_then_pending_nidan(db_session, member_id: str) -> None:

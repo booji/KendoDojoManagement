@@ -42,9 +42,9 @@ async def test_promotion_json_from_proposal_to_confirmation(db_client) -> None:
             "join_date": date(2026, 1, 1),
         }
     )
-    db_client.add(Account(id=owner.sub, member_id=member["id"], role="member"))
+    db_client.add(Account(id=owner.sub, member_id=member.id, role="member"))
     await db_client.flush()
-    member_id = member["id"]
+    member_id = member.id
     grades = f"/members/{member_id}/grades"
     app.dependency_overrides[REQUIRE_ADMIN] = lambda: _ADMIN
     app.dependency_overrides[REQUIRE_MEMBER] = lambda: _ADMIN
@@ -141,7 +141,7 @@ async def test_blank_first_name_does_not_break_the_pending_queue(db_client) -> N
         }
     )
     await SqlGradeRepository(db_client).add_promotion(
-        member["id"], "NIDAN", "Nidan (2-dan)", None, _PROPOSED, "pending"
+        member.id, "NIDAN", "Nidan (2-dan)", None, _PROPOSED, "pending"
     )
     app.dependency_overrides[REQUIRE_ADMIN] = lambda: _ADMIN
 
@@ -152,5 +152,5 @@ async def test_blank_first_name_does_not_break_the_pending_queue(db_client) -> N
 
     assert response.status_code == 200, response.text
     assert [
-        e["member_name"] for e in response.json() if e["member_id"] == member["id"]
+        e["member_name"] for e in response.json() if e["member_id"] == member.id
     ] == ["Sato"]

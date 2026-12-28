@@ -39,4 +39,4 @@ async def get_current_member_id(
     write attendance reject the None themselves.
     """
     member = await member_repo.get_by_user_id(claims.sub)
-    return member["id"] if member else None
+    return member.id if member else None
