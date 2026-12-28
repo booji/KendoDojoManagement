@@ -192,7 +192,7 @@ async def test_admin_can_create_session_template(
     type_repo, template_repo, instance_repo
 ) -> None:
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     payload = {
         "title": "Tuesday Evening Keiko",
         "start_date": "2026-05-06",
@@ -253,7 +253,7 @@ async def test_generate_creates_instances_up_to_horizon(
     type_repo, template_repo, instance_repo
 ) -> None:
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
 
     # Create a template first. end_date is set just past start_date so
     # creation only auto-generates the first occurrence, leaving the
@@ -315,7 +315,7 @@ async def test_generate_nonexistent_template_returns_404(
 
 async def test_admin_can_create_adhoc_session(type_repo, instance_repo) -> None:
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     payload = {
         "title": "Summer Session",
         "date": "2026-06-15",
@@ -338,7 +338,7 @@ async def test_create_adhoc_session_rejects_a_date_that_is_not_real(
     type_repo, instance_repo, bad
 ) -> None:
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     payload = {"title": "Keiko", "date": bad, "segments": [_one_segment(type_id)]}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
@@ -393,7 +393,7 @@ async def test_admin_can_cancel_session_instance(
     type_repo, template_repo, instance_repo
 ) -> None:
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
 
     # Create an ad-hoc session to cancel
     create_payload = {
@@ -424,7 +424,7 @@ async def test_cancelling_instance_does_not_affect_template(
 ) -> None:
     """After cancelling an instance, the template still exists and is unmodified."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
 
     # Create template. end_date is just past start_date so creation only
     # auto-generates the first occurrence, leaving the /generate call below
@@ -487,7 +487,7 @@ async def test_member_cannot_cancel_session_instance(type_repo, instance_repo) -
 
     # Create an instance first using admin override
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
@@ -524,7 +524,7 @@ async def test_member_cannot_cancel_session_instance(type_repo, instance_repo) -
 async def test_admin_can_reinstate_cancelled_session(type_repo, instance_repo) -> None:
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
@@ -589,7 +589,7 @@ async def test_get_sessions_returns_upcoming_for_member(
         {
             "title": "Future Session",
             "date": future_date,
-            "segments": [_one_segment((await type_repo.list())[0]["id"])],
+            "segments": [_one_segment((await type_repo.list())[0].id)],
         }
     )
     async with AsyncClient(

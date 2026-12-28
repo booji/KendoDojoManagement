@@ -35,6 +35,7 @@ from app.sessions.dependencies import (
     get_session_template_repo,
     get_session_type_repo,
 )
+from app.sessions.repository import SessionTemplateRecord, SessionTypeRecord
 from tests.auth_support import sign_in
 from tests.fake_repositories import (
     InMemorySessionInstanceRepository,
@@ -94,13 +95,13 @@ def instance_repo() -> InMemorySessionInstanceRepository:
 
 async def _seed_type(
     repo: InMemorySessionTypeRepository, *, name: str = "Keiko"
-) -> dict[str, Any]:
+) -> SessionTypeRecord:
     return await repo.add(name)
 
 
 async def _seed_template_with_type(
     repo: InMemorySessionTemplateRepository, type_id: str
-) -> dict[str, Any]:
+) -> SessionTemplateRecord:
     """Add a template with a segment that references type_id."""
     return await repo.add(
         {
@@ -159,7 +160,7 @@ async def test_delete_unreferenced_session_type_succeeds(
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.delete(f"/session-types/{st['id']}")
+        response = await c.delete(f"/session-types/{st.id}")
 
     assert response.status_code in (
         200,
@@ -167,7 +168,7 @@ async def test_delete_unreferenced_session_type_succeeds(
     ), f"Expected 200 or 204 for unreferenced type, got {response.status_code}"
     # Type must be gone from the store
     remaining = await type_repo.list()
-    assert all(r["id"] != st["id"] for r in remaining), (
+    assert all(r.id != st.id for r in remaining), (
         "Deleted type must not appear in subsequent list"
     )
 
@@ -183,12 +184,12 @@ async def test_delete_session_type_referenced_by_template_segment_returns_409(
     """DELETE /session-types/{id} must return 409 when any template segment references the type."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
     st = await _seed_type(type_repo, name="Kendo")
-    await _seed_template_with_type(template_repo, st["id"])
+    await _seed_template_with_type(template_repo, st.id)
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.delete(f"/session-types/{st['id']}")
+        response = await c.delete(f"/session-types/{st.id}")
 
     assert response.status_code == 409, (
         f"Expected 409 when type is referenced by a template segment, got {response.status_code}"
@@ -198,7 +199,7 @@ async def test_delete_session_type_referenced_by_template_segment_returns_409(
     assert body["detail"], "409 detail message must not be empty"
     # Type must NOT have been deleted
     remaining = await type_repo.list()
-    assert any(r["id"] == st["id"] for r in remaining), (
+    assert any(r.id == st.id for r in remaining), (
         "Type referenced by a template segment must not be deleted"
     )
 
@@ -214,12 +215,12 @@ async def test_delete_session_type_referenced_by_instance_segment_returns_409(
     """DELETE /session-types/{id} must return 409 when any instance segment references the type."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
     st = await _seed_type(type_repo, name="Jodo")
-    await _seed_instance_with_type(instance_repo, st["id"])
+    await _seed_instance_with_type(instance_repo, st.id)
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.delete(f"/session-types/{st['id']}")
+        response = await c.delete(f"/session-types/{st.id}")
 
     assert response.status_code == 409, (
         f"Expected 409 when type is referenced by an instance segment, got {response.status_code}"
@@ -229,7 +230,7 @@ async def test_delete_session_type_referenced_by_instance_segment_returns_409(
     assert body["detail"], "409 detail message must not be empty"
     # Type must NOT have been deleted
     remaining = await type_repo.list()
-    assert any(r["id"] == st["id"] for r in remaining), (
+    assert any(r.id == st.id for r in remaining), (
         "Type referenced by an instance segment must not be deleted"
     )
 
@@ -259,7 +260,7 @@ async def test_delete_nonexistent_session_type_returns_404(
 class _VanishingSessionTypeRepository(InMemorySessionTypeRepository):
     """The type is found, then deleted by someone else before this delete."""
 
-    async def delete(self, type_id: str) -> dict[str, Any] | None:
+    async def delete(self, type_id: str) -> SessionTypeRecord | None:
         return None
 
 
@@ -276,7 +277,7 @@ async def test_delete_session_type_gone_before_the_delete_returns_404(
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.delete(f"/session-types/{st['id']}")
+        response = await c.delete(f"/session-types/{st.id}")
 
     assert response.status_code == 404
     assert uow.commits == 0
@@ -299,7 +300,7 @@ async def test_delete_session_type_forbidden_for_member(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.delete(
-            f"/session-types/{st['id']}",
+            f"/session-types/{st.id}",
             cookies={"access_token": member_token},
         )
 

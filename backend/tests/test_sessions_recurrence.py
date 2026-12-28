@@ -94,20 +94,20 @@ def test_generate_multi_day() -> None:
     """generate_instances with recurrence_days=[1,3] and interval_weeks=2 must
     produce instances only on Tuesdays (1) and Thursdays (3) with bi-weekly
     spacing between same-day occurrences."""
-    template = {
-        "id": str(uuid.uuid4()),
-        "title": "Multi-day Template",
-        "start_date": "2025-01-06",  # Monday 6 Jan 2025
-        "segments": [
+    template = InMemorySessionTemplateRepository().seed(
+        id=str(uuid.uuid4()),
+        title="Multi-day Template",
+        start_date="2025-01-06",  # Monday 6 Jan 2025
+        segments=[
             {
                 "start_time": "19:00",
                 "duration_minutes": 90,
                 "type_ids": [str(uuid.uuid4())],
             }
         ],
-        "recurrence_days": [1, 3],  # Tuesday, Thursday
-        "interval_weeks": 2,
-    }
+        recurrence_days=[1, 3],  # Tuesday, Thursday
+        interval_weeks=2,
+    )
     horizon = date(2025, 2, 28)
     instances = generate_instances(template, horizon)
 
@@ -150,20 +150,20 @@ async def test_generate_idempotent() -> None:
     leaning on an add_if_not_exists() method the repository interface has
     never declared.
     """
-    template = {
-        "id": str(uuid.uuid4()),
-        "title": "Idempotent Template",
-        "start_date": "2025-03-04",  # Tuesday
-        "segments": [
+    template = InMemorySessionTemplateRepository().seed(
+        id=str(uuid.uuid4()),
+        title="Idempotent Template",
+        start_date="2025-03-04",  # Tuesday
+        segments=[
             {
                 "start_time": "19:00",
                 "duration_minutes": 90,
                 "type_ids": [str(uuid.uuid4())],
             }
         ],
-        "recurrence_days": [1],  # Tuesday only
-        "interval_weeks": 1,
-    }
+        recurrence_days=[1],  # Tuesday only
+        interval_weeks=1,
+    )
     horizon = date(2025, 3, 31)
     repo = InMemorySessionInstanceRepository()
 
@@ -195,7 +195,7 @@ async def test_list_sessions_with_date_range(type_repo, instance_repo) -> None:
     """GET /sessions?from=2025-01-01&to=2025-01-31 must return only instances
     whose date falls within [2025-01-01, 2025-01-31]."""
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
 
     # Seed instances: one inside range, one before, one after
     def _segment() -> dict[str, Any]:
@@ -241,7 +241,7 @@ async def test_list_sessions_no_params_returns_upcoming(type_repo) -> None:
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
     instance_repo = InMemorySessionInstanceRepository()
     app.dependency_overrides[get_session_instance_repo] = lambda: instance_repo
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
 
     past_date = "2000-01-01"
     future_date = "2099-12-31"
@@ -311,7 +311,7 @@ async def test_new_instance_fields(type_repo) -> None:
     app.dependency_overrides[get_session_instance_repo] = lambda: (
         InMemorySessionInstanceRepository()
     )
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
 
     payload = {
         "title": "New Instance Fields",
@@ -348,7 +348,7 @@ async def test_new_template_fields(type_repo, template_repo, instance_repo) -> N
     """A created SessionTemplate response must include recurrence_days,
     interval_weeks, info, and coach_notes fields."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
-    type_id = (await type_repo.list())[0]["id"]
+    type_id = (await type_repo.list())[0].id
 
     payload = {
         "title": "Multi-day Template",

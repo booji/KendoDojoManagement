@@ -98,7 +98,7 @@ async def test_session_template_dates_and_segment_times(db_client) -> None:
     )
     db_client.expire_all()
 
-    body = await _get(f"/sessions/templates/{template['id']}")
+    body = await _get(f"/sessions/templates/{template.id}")
 
     assert (body["start_date"], body["end_date"]) == ("2026-09-01", "2027-03-01")
     assert [s["start_time"] for s in body["segments"]] == ["07:30"]

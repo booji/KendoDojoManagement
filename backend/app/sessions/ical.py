@@ -11,6 +11,7 @@ from markdown_it import MarkdownIt
 from markdown_it.token import Token
 
 from app.sessions.envelope import session_time_envelope
+from app.sessions.schemas import SegmentRead
 
 # Explicit allowlist: only these fields reach the public iCal output.
 # coach_notes, notes and other admin-only fields are never included.
@@ -188,7 +189,10 @@ def _event_bounds(session: dict[str, Any]) -> tuple[datetime, datetime]:
     segment envelope. These wall-clock times are interpreted in the dojo's
     timezone when a TZID is applied at output time."""
     date_str = session["date"]  # "YYYY-MM-DD"
-    start_time_str, end_time_str = session_time_envelope(session.get("segments") or [])
+    # A Session is still a dict here, segments included, until #699.
+    start_time_str, end_time_str = session_time_envelope(
+        [SegmentRead.model_validate(s) for s in session.get("segments") or []]
+    )
 
     year, month, day = (int(p) for p in date_str.split("-"))
     start_hour, start_minute = (int(p) for p in start_time_str.split(":"))
