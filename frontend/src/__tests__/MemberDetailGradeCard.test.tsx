@@ -40,7 +40,7 @@ const json = (body: unknown, status = 200) =>
   })
 
 /** Answer the page's requests; anything not listed is an empty list. */
-const serve = (routes: Record<string, () => Response>) =>
+const serve = (routes: Record<string, () => Response | Promise<Response>>) =>
   vi.spyOn(global, "fetch").mockImplementation(async (input) => {
     const url = typeof input === "string" ? input : (input as Request).url
     return routes[url]?.() ?? json([])
@@ -50,6 +50,16 @@ const baseRoutes = {
   [`/api/members/${MEMBER_ID}`]: () => json(member),
   "/api/auth/me": () => json({ sub: "admin", email: "admin@dojo.test", role: "admin" }),
   "/api/accounts/me/member": () => json({ detail: "Not found" }, 404),
+}
+
+const pendingShodan = {
+  id: "e1",
+  member_id: MEMBER_ID,
+  grade: "SHODAN",
+  display_name: "Shodan (1-dan)",
+  promoted_at: "2025-01-01T10:00:00+00:00",
+  assigned_by: null,
+  status: "pending",
 }
 
 const renderPage = () =>
@@ -138,5 +148,57 @@ describe("pending Promotion actions", () => {
 
     const actions = screen.getAllByRole("button", { name: /^(Approve|Reject) Shodan/ })
     expect(actions.map((b) => b.textContent)).toEqual(["Reject", "Approve"])
+  })
+
+  it("shows why an approval failed, keeps the entry, and clears the error on retry", async () => {
+    let answer: () => Response | Promise<Response> = () =>
+      json({ detail: "Approval refused by the server" }, 409)
+    serve({
+      ...baseRoutes,
+      [`/api/members/${MEMBER_ID}/grades`]: () => json([pendingShodan]),
+      [`/api/members/${MEMBER_ID}/grades/current`]: () => json({ detail: "None" }, 404),
+      [`/api/members/${MEMBER_ID}/grades/e1/approve`]: () => answer(),
+    })
+
+    renderPage()
+    await userEvent.click(await screen.findByRole("button", { name: /show grade history/i }))
+    await userEvent.click(screen.getByRole("button", { name: "Approve Shodan (1-dan)" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Approval refused by the server")
+    expect(screen.getByText("awaiting confirmation")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Approve Shodan (1-dan)" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Reject Shodan (1-dan)" })).toBeEnabled()
+
+    // Held open, so the error must go when the retry starts, not when it ends.
+    answer = () => new Promise<Response>(() => {})
+    await userEvent.click(screen.getByRole("button", { name: "Approve Shodan (1-dan)" }))
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
+  it("shows why a rejection failed, keeps the entry, and clears the error on retry", async () => {
+    let answer: () => Response | Promise<Response> = () =>
+      json({ detail: "Rejection refused by the server" }, 409)
+    serve({
+      ...baseRoutes,
+      [`/api/members/${MEMBER_ID}/grades`]: () => json([pendingShodan]),
+      [`/api/members/${MEMBER_ID}/grades/current`]: () => json({ detail: "None" }, 404),
+      [`/api/members/${MEMBER_ID}/grades/e1`]: () => answer(),
+    })
+
+    renderPage()
+    await userEvent.click(await screen.findByRole("button", { name: /show grade history/i }))
+    await userEvent.click(screen.getByRole("button", { name: "Reject Shodan (1-dan)" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Rejection refused by the server")
+    expect(screen.getByText("awaiting confirmation")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Approve Shodan (1-dan)" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Reject Shodan (1-dan)" })).toBeEnabled()
+
+    // Held open, so the error must go when the retry starts, not when it ends.
+    answer = () => new Promise<Response>(() => {})
+    await userEvent.click(screen.getByRole("button", { name: "Reject Shodan (1-dan)" }))
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 })

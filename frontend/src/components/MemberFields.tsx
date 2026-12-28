@@ -91,8 +91,13 @@ const MemberFields = ({ mode, form, onChange }: MemberFieldsProps) => {
             type="date"
             value={form.dob}
             onChange={(e) => onChange("dob", e.target.value)}
-            placeholder={isEdit ? "Leave blank to keep unchanged" : undefined}
+            aria-describedby={isEdit ? "member_dob_help" : undefined}
           />
+          {isEdit && (
+            <p id="member_dob_help" className="text-xs text-muted-foreground">
+              Leave blank to keep the current date of birth.
+            </p>
+          )}
         </div>
 
         <div className="space-y-1">
