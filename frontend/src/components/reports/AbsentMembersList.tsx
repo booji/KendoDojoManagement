@@ -4,6 +4,7 @@ import { Link } from "react-router-dom"
 import type { MembershipStatus } from "@/api/members"
 import { fetchAbsentMembers } from "@/api/reports"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ErrorText } from "@/components/ui/error-text"
 import { Section } from "@/components/ui/section"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
@@ -34,9 +35,7 @@ const AbsentMembersList = ({ statuses }: { statuses: MembershipStatus[] }) => {
         Members with no Attendance in the last 14 days, as of today.
       </p>
       {error !== null ? (
-        <p className="text-sm text-destructive" role="alert">
-          {error}
-        </p>
+        <ErrorText>{error}</ErrorText>
       ) : members === null ? (
         <Skeleton className="h-32 w-full rounded-lg" />
       ) : members.length === 0 ? (

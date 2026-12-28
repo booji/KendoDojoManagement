@@ -12,6 +12,7 @@
 
 import { useState } from "react"
 import { Check } from "lucide-react"
+import SessionTypeDot from "@/components/SessionTypeDot"
 import { Badge } from "@/components/ui/badge"
 import {
   Popover,
@@ -31,16 +32,6 @@ interface SessionTypeMultiSelectProps {
 }
 
 const FILTER_THRESHOLD = 10
-
-// ── Colour dot ────────────────────────────────────────────────────────────────
-
-const ColourDot = ({ colour }: { colour: string | null }) => (
-  <span
-    data-testid="colour-dot"
-    className="inline-block size-2.5 shrink-0 rounded-full bg-muted-foreground/40"
-    style={colour ? { backgroundColor: colour } : undefined}
-  />
-)
 
 // ── SessionTypeMultiSelect ───────────────────────────────────────────────────
 
@@ -88,7 +79,7 @@ const SessionTypeMultiSelect = ({
         ) : (
           selectedOptions.map((t) => (
             <Badge key={t.id} variant="outline" className="gap-1.5">
-              <ColourDot colour={t.colour} />
+              <SessionTypeDot colour={t.colour} />
               {t.name}
             </Badge>
           ))
@@ -133,7 +124,7 @@ const SessionTypeMultiSelect = ({
                   isDisabled && "cursor-not-allowed opacity-50",
                 )}
               >
-                <ColourDot colour={t.colour} />
+                <SessionTypeDot colour={t.colour} />
                 <span className="flex-1">{t.name}</span>
                 {isChecked && <Check className="size-4 shrink-0" />}
               </div>

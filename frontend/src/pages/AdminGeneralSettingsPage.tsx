@@ -5,10 +5,13 @@ import {
   uploadDojoLogo,
   uploadDojoBackground,
 } from "@/api/settings"
+import { errorMessage } from "@/api/client"
 import type { DojoSettings } from "@/api/settings"
 import { useDojoSettings } from "@/contexts/DojoSettingsProvider"
 import { applyPrimaryColour } from "@/lib/primaryColour"
 import { Button } from "@/components/ui/button"
+import { ErrorText } from "@/components/ui/error-text"
+import { SuccessText } from "@/components/ui/success-text"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -66,11 +69,7 @@ const DojoBrandingSection = () => {
         setShowName(data.login_show_name)
       })
       .catch((err: unknown) => {
-        const msg =
-          typeof err === "object" && err !== null && "message" in err
-            ? String((err as { message: unknown }).message)
-            : "Failed to load settings"
-        setLoadError(msg)
+        setLoadError(errorMessage(err, "Failed to load settings"))
       })
       .finally(() => {
         setLoading(false)
@@ -87,11 +86,7 @@ const DojoBrandingSection = () => {
       setNameSaveStatus("saved")
       setTimeout(() => setNameSaveStatus("idle"), 2000)
     } catch (err: unknown) {
-      const msg =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to save"
-      setNameError(msg)
+      setNameError(errorMessage(err, "Failed to save"))
       setNameSaveStatus("error")
     }
   }
@@ -107,11 +102,7 @@ const DojoBrandingSection = () => {
       setColourSaveStatus("saved")
       setTimeout(() => setColourSaveStatus("idle"), 2000)
     } catch (err: unknown) {
-      const msg =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to save"
-      setColourError(msg)
+      setColourError(errorMessage(err, "Failed to save"))
       setColourSaveStatus("error")
     }
   }
@@ -131,11 +122,7 @@ const DojoBrandingSection = () => {
       setLogoSaveStatus("saved")
       setTimeout(() => setLogoSaveStatus("idle"), 2000)
     } catch (err: unknown) {
-      const msg =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to upload logo"
-      setLogoError(msg)
+      setLogoError(errorMessage(err, "Failed to upload logo"))
       setLogoSaveStatus("error")
     } finally {
       URL.revokeObjectURL(objectUrl)
@@ -156,11 +143,7 @@ const DojoBrandingSection = () => {
       setBackgroundSaveStatus("saved")
       setTimeout(() => setBackgroundSaveStatus("idle"), 2000)
     } catch (err: unknown) {
-      const msg =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to upload background"
-      setBackgroundError(msg)
+      setBackgroundError(errorMessage(err, "Failed to upload background"))
       setBackgroundSaveStatus("error")
     } finally {
       URL.revokeObjectURL(objectUrl)
@@ -177,11 +160,7 @@ const DojoBrandingSection = () => {
       setBackgroundSaveStatus("saved")
       setTimeout(() => setBackgroundSaveStatus("idle"), 2000)
     } catch (err: unknown) {
-      const msg =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to remove background"
-      setBackgroundError(msg)
+      setBackgroundError(errorMessage(err, "Failed to remove background"))
       setBackgroundSaveStatus("error")
     }
   }
@@ -194,11 +173,7 @@ const DojoBrandingSection = () => {
       refreshContext()
     } catch (err: unknown) {
       setShowBackground(!checked)
-      const msg =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to save"
-      setToggleError(msg)
+      setToggleError(errorMessage(err, "Failed to save"))
     }
   }
 
@@ -210,11 +185,7 @@ const DojoBrandingSection = () => {
       refreshContext()
     } catch (err: unknown) {
       setShowLogo(!checked)
-      const msg =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to save"
-      setToggleError(msg)
+      setToggleError(errorMessage(err, "Failed to save"))
     }
   }
 
@@ -226,11 +197,7 @@ const DojoBrandingSection = () => {
       refreshContext()
     } catch (err: unknown) {
       setShowName(!checked)
-      const msg =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to save"
-      setToggleError(msg)
+      setToggleError(errorMessage(err, "Failed to save"))
     }
   }
 
@@ -246,9 +213,7 @@ const DojoBrandingSection = () => {
 
   if (loadError !== null || settings === null) {
     return (
-      <p className="text-sm text-destructive" role="alert">
-        {loadError ?? "Failed to load settings"}
-      </p>
+      <ErrorText>{loadError ?? "Failed to load settings"}</ErrorText>
     )
   }
 
@@ -279,11 +244,7 @@ const DojoBrandingSection = () => {
               : "Save"}
           </Button>
         </div>
-        {nameError !== null && (
-          <p className="text-sm text-destructive" role="alert">
-            {nameError}
-          </p>
-        )}
+        <ErrorText>{nameError}</ErrorText>
       </div>
 
       {/* Logo upload */}
@@ -314,16 +275,10 @@ const DojoBrandingSection = () => {
             </span>
           )}
           {logoSaveStatus === "saved" && (
-            <span className="text-sm text-green-600 dark:text-green-400" aria-live="polite">
-              Uploaded!
-            </span>
+            <SuccessText>Uploaded!</SuccessText>
           )}
         </div>
-        {logoError !== null && (
-          <p className="text-sm text-destructive" role="alert">
-            {logoError}
-          </p>
-        )}
+        <ErrorText>{logoError}</ErrorText>
       </div>
 
       {/* Primary colour */}
@@ -356,11 +311,7 @@ const DojoBrandingSection = () => {
           Choose a brand hue; the app derives accessible light- and dark-theme
           shades from it automatically, so any colour is fine.
         </p>
-        {colourError !== null && (
-          <p className="text-sm text-destructive" role="alert">
-            {colourError}
-          </p>
-        )}
+        <ErrorText>{colourError}</ErrorText>
       </div>
 
       {/* Login Screen */}
@@ -407,16 +358,10 @@ const DojoBrandingSection = () => {
               </span>
             )}
             {backgroundSaveStatus === "saved" && (
-              <span className="text-sm text-green-600 dark:text-green-400" aria-live="polite">
-                Saved!
-              </span>
+              <SuccessText>Saved!</SuccessText>
             )}
           </div>
-          {backgroundError !== null && (
-            <p className="text-sm text-destructive" role="alert">
-              {backgroundError}
-            </p>
-          )}
+          <ErrorText>{backgroundError}</ErrorText>
         </div>
 
         {/* Auto-saving visibility toggles */}
@@ -445,11 +390,7 @@ const DojoBrandingSection = () => {
             />
             <Label htmlFor="login-show-name">Show dojo name on login screen</Label>
           </div>
-          {toggleError !== null && (
-            <p className="text-sm text-destructive" role="alert">
-              {toggleError}
-            </p>
-          )}
+          <ErrorText>{toggleError}</ErrorText>
         </div>
       </div>
     </div>
@@ -485,11 +426,7 @@ const CheckinWindowSection = () => {
         setAfterMinutes(String(data.checkin_window_after_minutes))
       })
       .catch((err: unknown) => {
-        const msg =
-          typeof err === "object" && err !== null && "message" in err
-            ? String((err as { message: unknown }).message)
-            : "Failed to load settings"
-        setLoadError(msg)
+        setLoadError(errorMessage(err, "Failed to load settings"))
       })
       .finally(() => {
         setLoading(false)
@@ -511,11 +448,7 @@ const CheckinWindowSection = () => {
       setSaveStatus("saved")
       setTimeout(() => setSaveStatus("idle"), 2000)
     } catch (err: unknown) {
-      const msg =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to save"
-      setSaveError(msg)
+      setSaveError(errorMessage(err, "Failed to save"))
       setSaveStatus("error")
     }
   }
@@ -531,9 +464,7 @@ const CheckinWindowSection = () => {
 
   if (loadError !== null) {
     return (
-      <p className="text-sm text-destructive" role="alert">
-        {loadError}
-      </p>
+      <ErrorText>{loadError}</ErrorText>
     )
   }
 
@@ -554,11 +485,7 @@ const CheckinWindowSection = () => {
             onChange={(e) => setBeforeMinutes(e.target.value)}
             aria-label="Check-in window opens before session, in minutes"
           />
-          {beforeError !== null && (
-            <p className="text-sm text-destructive" role="alert">
-              {beforeError}
-            </p>
-          )}
+          <ErrorText>{beforeError}</ErrorText>
         </div>
         <div className="space-y-2">
           <Label htmlFor="checkin-window-after">Closes after session starts (minutes)</Label>
@@ -571,11 +498,7 @@ const CheckinWindowSection = () => {
             onChange={(e) => setAfterMinutes(e.target.value)}
             aria-label="Check-in window closes after session starts, in minutes"
           />
-          {afterError !== null && (
-            <p className="text-sm text-destructive" role="alert">
-              {afterError}
-            </p>
-          )}
+          <ErrorText>{afterError}</ErrorText>
         </div>
       </div>
       <div className="flex justify-end">
@@ -588,11 +511,7 @@ const CheckinWindowSection = () => {
           {saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "Saved!" : "Save"}
         </Button>
       </div>
-      {saveError !== null && (
-        <p className="text-sm text-destructive" role="alert">
-          {saveError}
-        </p>
-      )}
+      <ErrorText>{saveError}</ErrorText>
     </div>
   )
 }

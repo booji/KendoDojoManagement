@@ -124,3 +124,25 @@ describe("unauthenticated (401)", () => {
     })
   })
 })
+
+describe("outside the check-in window (403)", () => {
+  it.each([
+    ["too_early", "opens_at", "Check-in not open yet"],
+    ["closed", "closes_at", "Check-in closed"],
+  ])("shows its own screen for %s", async (reason, field, heading) => {
+    mockCheckinResponse(403, { detail: { reason, [field]: "2026-04-20T18:00:00+00:00" } })
+    renderCheckinPage()
+
+    expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument()
+    expect(screen.getByText(/2026|Apr/)).toBeInTheDocument()
+  })
+})
+
+describe("error state", () => {
+  it("is announced to screen readers (#675)", async () => {
+    mockCheckinResponse(500, { detail: "Boom" })
+    renderCheckinPage()
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/something went wrong/i)
+  })
+})

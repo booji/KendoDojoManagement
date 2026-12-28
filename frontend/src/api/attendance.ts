@@ -1,4 +1,4 @@
-import { apiFetch, request } from "@/api/client"
+import { apiFetch, isApiError, request } from "@/api/client"
 
 export type AttendanceRecord = {
   id: string
@@ -25,6 +25,12 @@ export type CheckinWindowError = {
   message: string
 }
 
+export const isCheckinWindowError = (e: unknown): e is CheckinWindowError =>
+  isApiError(e) &&
+  e.status === 403 &&
+  "reason" in e &&
+  (e.reason === "too_early" || e.reason === "closed")
+
 export const checkIn = async (sessionId: string): Promise<AttendanceRecord> => {
   const res = await apiFetch(`/api/sessions/${sessionId}/checkin`, { method: "POST" })
   if (!res.ok) {
@@ -32,61 +38,44 @@ export const checkIn = async (sessionId: string): Promise<AttendanceRecord> => {
     if (status === 401) throw { status, message: "Not authenticated" }
     if (status === 404) throw { status, message: "Session not found" }
     if (status === 403) {
-      const detail = await readJsonDetail(res)
+      const detail = await readDetail(res)
       if (
         typeof detail === "object" &&
         detail !== null &&
         "reason" in detail &&
         (detail.reason === "too_early" || detail.reason === "closed")
       ) {
-        const boundary = detail.reason === "too_early" ? detail.opens_at : detail.closes_at
+        const { opens_at, closes_at } = detail as { opens_at?: unknown; closes_at?: unknown }
+        const tooEarly = detail.reason === "too_early"
+        const boundary = tooEarly ? opens_at : closes_at
         throw {
           status,
           reason: detail.reason,
           boundary: typeof boundary === "string" ? boundary : "",
-          message: "Check-in window is not open",
+          message: tooEarly ? "Check-in is not open yet" : "Check-in has closed",
         } satisfies CheckinWindowError
       }
-      throw { status, message: "Check-in is not currently allowed" }
+      throw {
+        status,
+        message: typeof detail === "string" ? detail : "Check-in is not currently allowed",
+      }
     }
     if (status === 409) {
       const detail = await readDetail(res)
-      throw { status, message: detail ?? "Session is cancelled" }
+      throw { status, message: typeof detail === "string" ? detail : "Session is cancelled" }
     }
     throw { status, message: "Failed to check in" }
   }
   return res.json() as Promise<AttendanceRecord>
 }
 
-// Reads the `detail` field from a JSON error body without throwing if the
-// body is missing or not JSON. Used to distinguish same-status errors (e.g.
-// two different 409 causes) by message content.
-const readDetail = async (res: Response): Promise<string | null> => {
+// Reads the `detail` field from a JSON error body, or null if the body is
+// missing or not JSON. It is a string for most errors and an object for the
+// check-in-window 403, and a body can be read only once, so callers narrow it.
+const readDetail = async (res: Response): Promise<unknown> => {
   try {
     const body: unknown = await res.json()
-    if (typeof body === "object" && body !== null && "detail" in body) {
-      const detail = (body as { detail: unknown }).detail
-      return typeof detail === "string" ? detail : null
-    }
-    return null
-  } catch {
-    return null
-  }
-}
-
-// Reads the `detail` field from a JSON error body as an opaque object (used
-// for the structured 403 check-in-window payload), returning null if the
-// body is missing, not JSON, or not an object.
-const readJsonDetail = async (res: Response): Promise<Record<string, unknown> | null> => {
-  try {
-    const body: unknown = await res.json()
-    if (typeof body === "object" && body !== null && "detail" in body) {
-      const detail = (body as { detail: unknown }).detail
-      return typeof detail === "object" && detail !== null
-        ? (detail as Record<string, unknown>)
-        : null
-    }
-    return null
+    return typeof body === "object" && body !== null && "detail" in body ? body.detail : null
   } catch {
     return null
   }

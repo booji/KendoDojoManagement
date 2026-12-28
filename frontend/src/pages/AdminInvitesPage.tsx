@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react"
 import { issueInvite, listInvites, revokeInvite } from "@/api/invites"
 import type { InviteListItem, InviteMintResponse, InviteStatus } from "@/api/invites"
-import { isApiError } from "@/api/auth"
+import { errorMessage } from "@/api/client"
 import CopyButton from "@/components/CopyButton"
 import { Button } from "@/components/ui/button"
+import { Notice } from "@/components/ui/notice"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
@@ -11,6 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Section } from "@/components/ui/section"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ErrorText } from "@/components/ui/error-text"
 import {
   Table,
   TableBody,
@@ -62,7 +64,7 @@ export const InviteManagementSection = () => {
     listInvites()
       .then((data) => setInvites(data))
       .catch((err: unknown) => {
-        setLoadError(isApiError(err) ? err.message : "Failed to load invites")
+        setLoadError(errorMessage(err, "Failed to load invites"))
       })
   }, [])
 
@@ -86,7 +88,7 @@ export const InviteManagementSection = () => {
       setSurname("")
       loadInvites()
     } catch (err) {
-      setIssueError(isApiError(err) ? err.message : "Failed to issue invite")
+      setIssueError(errorMessage(err, "Failed to issue invite"))
     } finally {
       setIssuing(false)
     }
@@ -103,7 +105,7 @@ export const InviteManagementSection = () => {
           : prev
       )
     } catch (err) {
-      setRevokeError(isApiError(err) ? err.message : "Failed to revoke invite")
+      setRevokeError(errorMessage(err, "Failed to revoke invite"))
     } finally {
       setRevokingId(null)
     }
@@ -168,15 +170,11 @@ export const InviteManagementSection = () => {
               {issuing ? "Issuing…" : "Issue invite"}
             </Button>
           </form>
-          {issueError !== null && (
-            <p className="text-sm text-destructive" role="alert">
-              {issueError}
-            </p>
-          )}
+          <ErrorText>{issueError}</ErrorText>
 
           {minted !== null && (
-            <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 dark:border-amber-700 dark:bg-amber-950">
-              <p className="text-sm font-medium text-amber-900 dark:text-amber-200">
+            <Notice className="space-y-2">
+              <p className="font-medium">
                 Invite created for {minted.email}. Copy this link now — it will not be
                 shown again.
               </p>
@@ -189,10 +187,10 @@ export const InviteManagementSection = () => {
                 </code>
                 <CopyButton value={minted.link} label="Copy invite link" />
               </div>
-              <p className="text-xs text-amber-800 dark:text-amber-300">
+              <p className="text-xs">
                 Expires {formatDate(minted.expires_at)}
               </p>
-            </div>
+            </Notice>
           )}
         </CardContent>
       </Card>
@@ -202,73 +200,63 @@ export const InviteManagementSection = () => {
           <CardTitle>Invites</CardTitle>
         </CardHeader>
         <CardContent>
-          {revokeError !== null && (
-            <p className="text-sm text-destructive mb-3" role="alert">
-              {revokeError}
-            </p>
-          )}
+          <ErrorText className="mb-3">{revokeError}</ErrorText>
           {invites === null && loadError === null && (
             <div className="space-y-2">
               <Skeleton className="h-9 w-full" />
               <Skeleton className="h-9 w-full" />
             </div>
           )}
-          {loadError !== null && (
-            <p className="text-sm text-destructive" role="alert">
-              {loadError}
-            </p>
-          )}
+          <ErrorText>{loadError}</ErrorText>
           {invites !== null && invites.length === 0 && (
             <EmptyState message="No invites issued yet." />
           )}
           {invites !== null && invites.length > 0 && (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Email</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Expires</TableHead>
-                    <TableHead className="w-24" />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {invites.map((inv) => (
-                    <TableRow key={inv.id} data-testid="invite-row">
-                      <TableCell className="font-medium">
-                        {inv.first_name} {inv.surname}
-                      </TableCell>
-                      <TableCell>{inv.email}</TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={STATUS_VARIANT[inv.status]}
-                          data-testid={`invite-status-${inv.status}`}
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Email</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Expires</TableHead>
+                  <TableHead className="w-24" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {invites.map((inv) => (
+                  <TableRow key={inv.id} data-testid="invite-row">
+                    <TableCell className="font-medium">
+                      {inv.first_name} {inv.surname}
+                    </TableCell>
+                    <TableCell>{inv.email}</TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={STATUS_VARIANT[inv.status]}
+                        data-testid={`invite-status-${inv.status}`}
+                      >
+                        {STATUS_LABEL[inv.status]}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {formatDate(inv.expires_at)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {inv.status === "pending" && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          data-testid="invite-revoke-button"
+                          disabled={revokingId === inv.id}
+                          onClick={() => void handleRevoke(inv.id)}
                         >
-                          {STATUS_LABEL[inv.status]}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">
-                        {formatDate(inv.expires_at)}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {inv.status === "pending" && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            data-testid="invite-revoke-button"
-                            disabled={revokingId === inv.id}
-                            onClick={() => void handleRevoke(inv.id)}
-                          >
-                            {revokingId === inv.id ? "Revoking…" : "Revoke"}
-                          </Button>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+                          {revokingId === inv.id ? "Revoking…" : "Revoke"}
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           )}
         </CardContent>
       </Card>

@@ -14,6 +14,7 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router-dom"
 
+import { getSessions } from "@/api/sessions"
 import SessionsPage from "@/pages/SessionsPage"
 
 // ── Mock @/api/sessions ───────────────────────────────────────────────────────
@@ -270,5 +271,18 @@ describe("AC8 — SessionsTable present in DOM for desktop list view", () => {
       const table = screen.getByTestId("sessions-table")
       expect(table).toBeInTheDocument()
     })
+  })
+})
+
+describe("load failure", () => {
+  it("is announced to screen readers (#675)", async () => {
+    vi.mocked(getSessions).mockRejectedValueOnce(new Error("offline"))
+    render(
+      <MemoryRouter>
+        <SessionsPage />
+      </MemoryRouter>
+    )
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/failed to load sessions/i)
   })
 })

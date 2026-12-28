@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 
@@ -292,6 +292,17 @@ describe("AC7 — check-in button", () => {
       expect(mockCheckIn).toHaveBeenCalledWith("s-upcoming")
     })
   })
+
+  it("shows the backend's message when check-in fails, and lets the member retry", async () => {
+    const user = userEvent.setup()
+    mockCheckIn.mockRejectedValue({ status: 409, message: "Already checked in" })
+    renderTable({ sessions: [upcomingSession] })
+
+    await user.click(screen.getByRole("button", { name: /check in/i }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Already checked in")
+    expect(screen.getByRole("button", { name: /check in/i })).toBeEnabled()
+  })
 })
 
 // ── Issue #211 — whole-row click opens session detail ────────────────────────
@@ -330,6 +341,28 @@ describe("issue #211 — whole-row click", () => {
       expect(mockCheckIn).toHaveBeenCalledWith("s-upcoming")
     })
     expect(screen.queryByTestId("session-detail-page")).not.toBeInTheDocument()
+  })
+
+  it("does NOT navigate when the disabled button is clicked while check-in is in flight", async () => {
+    const user = userEvent.setup()
+    mockCheckIn.mockReturnValue(new Promise(() => {}))
+    renderTableWithRouting({ sessions: [upcomingSession] })
+
+    const button = screen.getByRole("button", { name: /check in/i })
+    await user.click(button)
+    expect(button).toBeDisabled()
+
+    // A disabled Button has pointer-events: none, so in a browser the click
+    // lands on the element behind it.
+    fireEvent.click(button.parentElement!)
+    expect(screen.queryByTestId("session-detail-page")).not.toBeInTheDocument()
+  })
+
+  it("sits in the frame every visible table shares", () => {
+    renderTable()
+
+    const table = screen.getByRole("table", { name: "Sessions" })
+    expect(table.closest('[data-slot="table-container"]')).not.toBeNull()
   })
 
   it("exposes a focusable row link with an accessible name containing the date and title", () => {

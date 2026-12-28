@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { useParams } from "react-router-dom"
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
@@ -17,25 +17,21 @@ import type { SessionInstance, SessionInstanceUpdate, SessionType, SegmentInput,
 import { getDojoSettings } from "@/api/settings"
 import type { DojoSettings } from "@/api/settings"
 import { errorMessage } from "@/api/client"
+import CheckInButton from "@/components/CheckInButton"
+import ConfirmDialog from "@/components/ConfirmDialog"
 import CopyButton from "@/components/CopyButton"
+import SessionTypeDot from "@/components/SessionTypeDot"
+import MarkdownField from "@/components/MarkdownField"
 import SegmentEditor from "@/components/SegmentEditor"
 import { getMe } from "@/api/auth"
-import { checkIn, getSessionAttendance } from "@/api/attendance"
+import { getSessionAttendance } from "@/api/attendance"
 import type { AttendanceRecord } from "@/api/attendance"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent } from "@/components/ui/card"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible"
+import { ErrorText } from "@/components/ui/error-text"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { ChevronDown, ChevronRight } from "lucide-react"
 import { PageHeader } from "@/components/ui/page-header"
@@ -62,11 +58,7 @@ const ExtendSeriesControl = ({ templateId, currentEndDate, onExtended }: ExtendS
       onExtended(updated)
       setOpen(false)
     } catch (err) {
-      setError(
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to extend series",
-      )
+      setError(errorMessage(err, "Failed to extend series"))
     } finally {
       setSubmitting(false)
     }
@@ -89,9 +81,7 @@ const ExtendSeriesControl = ({ templateId, currentEndDate, onExtended }: ExtendS
               className="min-h-[44px]"
             />
           </div>
-          {error !== null && (
-            <p className="text-sm text-destructive" role="alert">{error}</p>
-          )}
+          <ErrorText>{error}</ErrorText>
           <Button
             className="w-full min-h-[44px]"
             onClick={() => void handleExtend()}
@@ -104,58 +94,6 @@ const ExtendSeriesControl = ({ templateId, currentEndDate, onExtended }: ExtendS
     </Popover>
   )
 }
-
-// ── MarkdownField ─────────────────────────────────────────────────────────────
-
-type MarkdownFieldProps = {
-  id: string
-  label: string
-  value: string
-  onChange: (v: string) => void
-  preview: boolean
-  onTogglePreview: () => void
-  placeholder?: string
-}
-
-const MarkdownField = ({
-  id,
-  label,
-  value,
-  onChange,
-  preview,
-  onTogglePreview,
-  placeholder,
-}: MarkdownFieldProps) => (
-  <div className="space-y-1.5">
-    <div className="flex items-center justify-between gap-2">
-      <Label htmlFor={id}>{label}</Label>
-      <button
-        type="button"
-        className="text-xs text-muted-foreground hover:text-foreground transition-colors underline-offset-2 hover:underline"
-        onClick={onTogglePreview}
-      >
-        {preview ? "Edit" : "Preview"}
-      </button>
-    </div>
-    {preview ? (
-      <div className="min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm prose prose-sm max-w-none">
-        {value.trim() ? (
-          <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>{value}</ReactMarkdown>
-        ) : (
-          <span className="text-muted-foreground italic">Nothing to preview</span>
-        )}
-      </div>
-    ) : (
-      <Textarea
-        id={id}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        className="min-h-[80px]"
-      />
-    )}
-  </div>
-)
 
 const CHECKIN_WINDOW_MAX_MINUTES = 1440
 
@@ -198,9 +136,7 @@ const EditForm = ({ session, sessionTypes, onSave, onCancel }: EditFormProps) =>
   )
   const [location, setLocation] = useState(session.location ?? "")
   const [info, setInfo] = useState(session.info ?? "")
-  const [infoPreview, setInfoPreview] = useState(false)
   const [coachNotes, setCoachNotes] = useState(session.coach_notes ?? "")
-  const [coachNotesPreview, setCoachNotesPreview] = useState(false)
   const [checkinBefore, setCheckinBefore] = useState(
     session.checkin_window_before_minutes != null
       ? String(session.checkin_window_before_minutes)
@@ -262,7 +198,7 @@ const EditForm = ({ session, sessionTypes, onSave, onCancel }: EditFormProps) =>
         "Check-in closes after",
       )
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Invalid check-in window value.")
+      setError(errorMessage(err, "Invalid check-in window value."))
       return
     }
 
@@ -281,11 +217,7 @@ const EditForm = ({ session, sessionTypes, onSave, onCancel }: EditFormProps) =>
       const updated = await updateSession(session.id, payload)
       onSave(updated)
     } catch (err) {
-      const message =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to save"
-      setError(message)
+      setError(errorMessage(err, "Failed to save"))
     } finally {
       setSubmitting(false)
     }
@@ -336,8 +268,6 @@ const EditForm = ({ session, sessionTypes, onSave, onCancel }: EditFormProps) =>
         label="Info (optional, markdown)"
         value={info}
         onChange={setInfo}
-        preview={infoPreview}
-        onTogglePreview={() => setInfoPreview(p => !p)}
         placeholder="Session info visible to members…"
       />
       <MarkdownField
@@ -345,8 +275,6 @@ const EditForm = ({ session, sessionTypes, onSave, onCancel }: EditFormProps) =>
         label="Coach notes (optional, markdown)"
         value={coachNotes}
         onChange={setCoachNotes}
-        preview={coachNotesPreview}
-        onTogglePreview={() => setCoachNotesPreview(p => !p)}
         placeholder="Internal notes for coaches…"
       />
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -381,52 +309,16 @@ const EditForm = ({ session, sessionTypes, onSave, onCancel }: EditFormProps) =>
           />
         </div>
       </div>
-      {error !== null && (
-        <p className="text-sm text-destructive" role="alert">{error}</p>
-      )}
-      <div className="flex gap-2">
-        <Button type="submit" disabled={submitting} className="min-h-[44px]">
-          {submitting ? "Saving…" : "Save"}
-        </Button>
+      <ErrorText>{error}</ErrorText>
+      <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={onCancel} className="min-h-[44px]">
           Cancel
         </Button>
+        <Button type="submit" disabled={submitting} className="min-h-[44px]">
+          {submitting ? "Saving…" : "Save"}
+        </Button>
       </div>
     </form>
-  )
-}
-
-// ── Cancel confirm dialog ─────────────────────────────────────────────────────
-
-type ConfirmCancelDialogProps = {
-  open: boolean
-  title: string
-  description: string
-  actionLabel: string
-  onConfirm: () => void
-  onClose: () => void
-}
-
-/** `Cancel` | `<action>`, Cancel focused so Enter on open never confirms. */
-const ConfirmCancelDialog = ({ open, title, description, actionLabel, onConfirm, onClose }: ConfirmCancelDialogProps) => {
-  const cancelRef = useRef<HTMLButtonElement>(null)
-  return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent initialFocus={cancelRef}>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button ref={cancelRef} variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="destructive" onClick={onConfirm}>
-            {actionLabel}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   )
 }
 
@@ -449,9 +341,7 @@ const SessionDetailPage = () => {
   const [editing, setEditing] = useState(false)
   const [showSeriesCancel, setShowSeriesCancel] = useState(false)
   const [template, setTemplate] = useState<SessionTemplate | null>(null)
-  const [checkinState, setCheckinState] = useState<"idle" | "loading" | "success" | "error">("idle")
-  const [checkinError, setCheckinError] = useState<string | null>(null)
-  const [cancelError, setCancelError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<"session" | "series" | null>(null)
   const [attendanceOpen, setAttendanceOpen] = useState(false)
 
@@ -485,65 +375,36 @@ const SessionDetailPage = () => {
       })
   }, [id])
 
-  const handleCheckIn = async () => {
-    if (!id) return
-    setCheckinState("loading")
-    setCheckinError(null)
-    try {
-      await checkIn(id)
-      setCheckinState("success")
-    } catch (err) {
-      const message =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to check in"
-      setCheckinState("error")
-      setCheckinError(message)
-    }
-  }
-
-  /** Run a cancel/reinstate call and show the Session as the server now has it. */
-  const changeCancellation = async (action: () => Promise<SessionInstance>, fallback: string) => {
-    if (state.kind !== "loaded") return
-    setCancelError(null)
-    try {
-      const updated = await action()
-      setState({ ...state, session: updated })
-    } catch (err) {
-      setCancelError(errorMessage(err, fallback))
-    } finally {
-      setConfirming(null)
-    }
-  }
-
-  const handleCancelInstance = () => {
-    if (!id) return
-    void changeCancellation(() => cancelSession(id), "Failed to cancel session")
+  const handleCancelInstance = async () => {
+    if (!id || state.kind !== "loaded") return
+    setActionError(null)
+    setState({ ...state, session: await cancelSession(id) })
   }
 
   const handleCancelSeries = async () => {
     if (!id || state.kind !== "loaded" || state.session.template_id === null) return
-    setCancelError(null)
-    try {
-      setTemplate(await deleteTemplate(state.session.template_id))
-    } catch (err) {
-      setCancelError(errorMessage(err, "Failed to cancel series"))
-      return
-    } finally {
-      setConfirming(null)
-    }
+    setActionError(null)
+    setTemplate(await deleteTemplate(state.session.template_id))
     // The series cancel answers with the template; refetch to show what it did
-    // to this Session (a past one is left alone). The cancel itself succeeded.
+    // to this Session (a past one is left alone). The cancel itself succeeded,
+    // so a failed refetch must not reach the dialog as a failed cancel.
     try {
       setState({ ...state, session: await getSession(id) })
     } catch {
-      setCancelError("Series cancelled. Reload the page to see this session.")
+      setActionError(
+        "The series was cancelled, but this session could not be refreshed. Reload the page to see its current status.",
+      )
     }
   }
 
-  const handleReinstate = () => {
-    if (!id) return
-    void changeCancellation(() => reinstateSession(id), "Failed to reinstate session")
+  const handleReinstate = async () => {
+    if (!id || state.kind !== "loaded") return
+    setActionError(null)
+    try {
+      setState({ ...state, session: await reinstateSession(id) })
+    } catch (err) {
+      setActionError(errorMessage(err, "Failed to reinstate session"))
+    }
   }
 
   if (state.kind === "loading") {
@@ -557,7 +418,7 @@ const SessionDetailPage = () => {
   if (state.kind === "error") {
     return (
       <div className="px-4 py-6">
-        <p className="text-sm text-destructive">{state.message}</p>
+        <ErrorText>{state.message}</ErrorText>
       </div>
     )
   }
@@ -645,11 +506,7 @@ const SessionDetailPage = () => {
                         <span className="flex items-center gap-1.5 flex-wrap">
                           {types.map((t) => (
                             <span key={t.id} className="inline-flex items-center gap-1">
-                              <span
-                                className="h-2 w-2 rounded-full shrink-0"
-                                style={{ backgroundColor: t.colour ?? "var(--muted-foreground)" }}
-                                aria-hidden="true"
-                              />
+                              <SessionTypeDot colour={t.colour} />
                               {t.name}
                             </span>
                           ))}
@@ -685,33 +542,7 @@ const SessionDetailPage = () => {
             </div>
           )}
 
-          {/* Check-in button */}
-          {!session.cancelled && (
-            <div className="space-y-2">
-              {checkinState === "success" ? (
-                <div
-                  className="flex items-center justify-center w-full min-h-[48px] rounded-md bg-green-100 text-green-800 font-medium text-sm"
-                  role="status"
-                  aria-live="polite"
-                >
-                  Checked in!
-                </div>
-              ) : (
-                <Button
-                  size="lg"
-                  className="w-full min-h-[48px]"
-                  onClick={() => void handleCheckIn()}
-                  disabled={checkinState === "loading"}
-                  aria-label="Check in to this session"
-                >
-                  {checkinState === "loading" ? "Checking in…" : "Check In"}
-                </Button>
-              )}
-              {checkinState === "error" && checkinError !== null && (
-                <p className="text-xs text-destructive" role="alert">{checkinError}</p>
-              )}
-            </div>
-          )}
+          {!session.cancelled && <CheckInButton sessionId={session.id} />}
         </CardContent>
       </Card>
 
@@ -757,7 +588,7 @@ const SessionDetailPage = () => {
             {session.cancelled ? (
               <Button
                 variant="outline"
-                onClick={handleReinstate}
+                onClick={() => void handleReinstate()}
                 className="min-h-[44px]"
               >
                 Reinstate Session
@@ -782,24 +613,28 @@ const SessionDetailPage = () => {
               Edit
             </Button>
           </div>
-          {cancelError !== null && (
-            <p className="text-sm text-destructive" role="alert">{cancelError}</p>
-          )}
+          <ErrorText>{actionError}</ErrorText>
 
-          <ConfirmCancelDialog
+          <ConfirmDialog
             open={confirming === "session"}
             title="Cancel this session?"
             description="Members will no longer see it or be able to check in. You can reinstate it afterwards."
             actionLabel="Cancel session"
+            busyLabel="Cancelling…"
+            errorFallback="Failed to cancel session"
+            destructive
             onConfirm={handleCancelInstance}
             onClose={() => setConfirming(null)}
           />
-          <ConfirmCancelDialog
+          <ConfirmDialog
             open={confirming === "series"}
             title="Cancel this series?"
             description="Every future session in the series is cancelled and no more are scheduled. Each session can be reinstated on its own afterwards."
             actionLabel="Cancel series"
-            onConfirm={() => void handleCancelSeries()}
+            busyLabel="Cancelling…"
+            errorFallback="Failed to cancel series"
+            destructive
+            onConfirm={handleCancelSeries}
             onClose={() => setConfirming(null)}
           />
 

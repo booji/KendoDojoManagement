@@ -2,9 +2,10 @@ import { useEffect, useState } from "react"
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react"
 import { getMemberAttendanceHistory } from "@/api/attendance"
 import type { MemberAttendanceRecord } from "@/api/attendance"
-import { isApiError } from "@/api/auth"
+import { errorMessage } from "@/api/client"
 import { formatSessionDate } from "@/lib/date"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { ErrorText } from "@/components/ui/error-text"
 import { Skeleton } from "@/components/ui/skeleton"
 
 type AttendanceHistoryCardProps = {
@@ -27,7 +28,7 @@ const AttendanceHistoryCard = ({ memberId, collapsible = false }: AttendanceHist
     getMemberAttendanceHistory(memberId)
       .then(setRecords)
       .catch((err: unknown) => {
-        setError(isApiError(err) ? err.message : "Failed to load attendance history")
+        setError(errorMessage(err, "Failed to load attendance history"))
       })
   }, [memberId])
 
@@ -42,7 +43,7 @@ const AttendanceHistoryCard = ({ memberId, collapsible = false }: AttendanceHist
       </CardHeader>
       <CardContent>
         {error !== null ? (
-          <p className="text-sm text-destructive" role="alert">{error}</p>
+          <ErrorText>{error}</ErrorText>
         ) : records === null ? (
           <div className="space-y-2">
             <Skeleton className="h-5 w-full" />

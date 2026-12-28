@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
 import { getMyMember } from "@/api/accounts"
-import { isApiError } from "@/api/auth"
+import { errorMessage } from "@/api/client"
 import AttendanceHistoryCard from "@/components/AttendanceHistoryCard"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ErrorText } from "@/components/ui/error-text"
 import { PageHeader } from "@/components/ui/page-header"
 import { Skeleton } from "@/components/ui/skeleton"
 
@@ -17,7 +18,7 @@ const AttendancePage = () => {
     getMyMember()
       .then((member) => setMemberId(member?.id ?? null))
       .catch((err: unknown) => {
-        setError(isApiError(err) ? err.message : "Failed to load your attendance")
+        setError(errorMessage(err, "Failed to load your attendance"))
       })
   }, [])
 
@@ -32,7 +33,7 @@ const AttendancePage = () => {
         .
       </p>
       {error !== null ? (
-        <p className="text-sm text-destructive" role="alert">{error}</p>
+        <ErrorText>{error}</ErrorText>
       ) : memberId === undefined ? (
         <Skeleton className="h-24 w-full" />
       ) : memberId === null ? (

@@ -1,13 +1,9 @@
 import { useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-} from "@/components/ui/card"
+import { AuthCard } from "@/components/AuthCard"
 import { Button } from "@/components/ui/button"
+import { ErrorText } from "@/components/ui/error-text"
+import { SuccessText } from "@/components/ui/success-text"
 import { performInviteRedemption } from "@/api/invites"
 
 // Deliberately coarse-grained: the server makes unknown / expired / revoked /
@@ -53,65 +49,49 @@ const InviteLandingPage = () => {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-8">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle>Complete your registration</CardTitle>
-          <CardDescription>
-            You&apos;ve been invited to register a passkey for secure, passwordless
-            access.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          {pageState.status === "success" && (
-            <>
-              <p className="text-sm text-green-700 dark:text-green-400" role="status">
-                Passkey registered successfully.
-              </p>
-              <Button size="lg" className="w-full" onClick={handleContinue}>
-                Go to login
-              </Button>
-            </>
-          )}
+    <AuthCard
+      title="Complete your registration"
+      description="You've been invited to register a passkey for secure, passwordless access."
+    >
+      {pageState.status === "success" && (
+        <>
+          <SuccessText>Passkey registered successfully.</SuccessText>
+          <Button size="lg" className="w-full" onClick={handleContinue}>
+            Go to login
+          </Button>
+        </>
+      )}
 
-          {pageState.status === "invalid" && (
+      {pageState.status === "invalid" && (
+        <ErrorText data-testid="invite-invalid">{GENERIC_FAILURE_MESSAGE}</ErrorText>
+      )}
+
+      {(pageState.status === "idle" || pageState.status === "registering") && (
+        <>
+          {pageState.status === "registering" && (
             <p
-              data-testid="invite-invalid"
-              className="text-sm text-destructive"
-              role="alert"
+              data-testid="invite-register-in-progress"
+              className="text-sm text-muted-foreground"
+              role="status"
+              aria-live="polite"
             >
-              {GENERIC_FAILURE_MESSAGE}
+              Registering…
             </p>
           )}
-
-          {(pageState.status === "idle" || pageState.status === "registering") && (
-            <>
-              {pageState.status === "registering" && (
-                <p
-                  data-testid="invite-register-in-progress"
-                  className="text-sm text-muted-foreground"
-                  role="status"
-                  aria-live="polite"
-                >
-                  Registering…
-                </p>
-              )}
-              <Button
-                size="lg"
-                className="w-full"
-                data-testid="invite-register-button"
-                disabled={pageState.status === "registering"}
-                onClick={() => void handleRegister()}
-              >
-                {pageState.status === "registering"
-                  ? "Registering…"
-                  : "Register passkey"}
-              </Button>
-            </>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+          <Button
+            size="lg"
+            className="w-full"
+            data-testid="invite-register-button"
+            disabled={pageState.status === "registering"}
+            onClick={() => void handleRegister()}
+          >
+            {pageState.status === "registering"
+              ? "Registering…"
+              : "Register passkey"}
+          </Button>
+        </>
+      )}
+    </AuthCard>
   )
 }
 

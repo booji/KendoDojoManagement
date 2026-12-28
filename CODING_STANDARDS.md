@@ -14,11 +14,21 @@ Before writing markup in a page, look in `frontend/src/components/ui/` and
 | For | Use |
 |---|---|
 | Buttons, inputs, checkboxes, visible tables | `Button`, `Input`, `Checkbox`, `Table`, not the raw element |
+| The whole of a signed-out page | `AuthCard` |
 | Page title and its actions | `PageHeader` |
 | A headed block within a page | `Section` |
 | Nothing to show | `EmptyState` |
 | Status and tags | `Badge` |
 | Copy to clipboard | `CopyButton` |
+| Check in to a Session | `CheckInButton` (`compact` in a table row) |
+| A Member's Membership Status, Coach and First Aider | `StatusBadge`, `RoleBadges` (`MemberBadges.tsx`) |
+| The colour of a Session Type | `SessionTypeDot` |
+| A Markdown text field with a preview | `MarkdownField` |
+| Asking before an action | `ConfirmDialog` |
+| The Add Member and Edit Member fields | `MemberFields` |
+| A boxed warning | `Notice` |
+| Inline "Saved!" or similar | `SuccessText` |
+| An error message | `ErrorText` (`size="sm"` for inline use) |
 
 A raw element is fine where the shared one does not fit, such as a calendar
 cell or the visually hidden table behind a chart.
@@ -28,15 +38,14 @@ When a second page needs the same piece of UI, move it to
 Copies drift: one of three check-in buttons lost its error message (#670).
 Forms that only look alike but follow different rules stay separate.
 
-Older pages still hold copies, tracked in #670, #671 and #674 to #678. Do not
-add to them. The change that adds a shared component also adds it to the table
-above.
+The change that adds a shared component also adds it to the table above.
 
 ### Error Messages
 Get the text of a caught error from `errorMessage(err, fallback)` in
 `frontend/src/api/client.ts`; do not hand-roll a `"message" in err` check.
-Code that branches on the HTTP status narrows with `isApiError` instead. An
-error shown on the page carries `role="alert"`, so screen readers announce it.
+Code that branches on the HTTP status narrows with `isApiError` instead. Show
+an error on the page with `ErrorText`, which carries `role="alert"` so screen
+readers announce it; do not write the paragraph by hand.
 
 ### Status Colours
 Success, warning, info and error use the `success`, `warning`, `info` and
@@ -53,7 +62,7 @@ Esc, the ✕ button and Cancel still close a dialog.
 ### Button Ordering (macOS HIG)
 Action buttons are right-aligned (`justify-end`). Order left-to-right: most destructive → least destructive → primary/safe action. Example: `Cancel Series` | `Cancel Session` | `Edit`. The default/safe action always sits rightmost.
 
-**Confirm dialogs are the exception.** A dialog that confirms an action the user just chose puts `Cancel` leftmost and the confirming action rightmost, even when that action is destructive: `Cancel` | `Delete permanently`. This is the HIG alert rule (Cancel on the leading side, the action on the trailing side); on small screens `DialogFooter` stacks them with Cancel at the bottom. For a destructive confirm, give Cancel the initial focus (`DialogContent initialFocus={cancelRef}`) so Enter on open never confirms. This follows the WAI-ARIA APG (focus the least destructive action) rather than the HIG's "no default button", which has no web equivalent short of focusing nothing. The exception: a dialog with an input, such as type-to-confirm, lets the input take focus instead. A destructive option that is *not* the dialog's main action still goes leftmost: `Discard` | `Cancel` | `Save`.
+**Confirm dialogs are the exception.** A dialog that confirms an action the user just chose puts `Cancel` leftmost and the confirming action rightmost, even when that action is destructive: `Cancel` | `Delete permanently`. This is the HIG alert rule (Cancel on the leading side, the action on the trailing side); on small screens `DialogFooter` stacks them with Cancel at the bottom. Build it with `ConfirmDialog` (`frontend/src/components/ConfirmDialog.tsx`), which owns this order, the busy state and the inline error; do not write one out by hand. It gives Cancel the initial focus so Enter on open never confirms. This follows the WAI-ARIA APG (focus the least destructive action) rather than the HIG's "no default button", which has no web equivalent short of focusing nothing. The exception: a dialog with an input, such as type-to-confirm, is written out with `Dialog` and lets the input take focus instead. A destructive option that is *not* the dialog's main action still goes leftmost: `Discard` | `Cancel` | `Save`.
 
 ## Backend Conventions
 

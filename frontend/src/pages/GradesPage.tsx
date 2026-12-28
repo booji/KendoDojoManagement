@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { ErrorText } from "@/components/ui/error-text"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   Table,
@@ -16,6 +17,7 @@ import {
   approveGrade,
   rejectGrade,
 } from "@/api/grades"
+import { errorMessage } from "@/api/client"
 import { formatMemberDate } from "@/lib/date"
 import { Section } from "@/components/ui/section"
 
@@ -50,14 +52,7 @@ const GradesPage = () => {
         setError(null)
       })
       .catch((err: unknown) => {
-        const msg =
-          err !== null &&
-          typeof err === "object" &&
-          "message" in err &&
-          typeof (err as { message: unknown }).message === "string"
-            ? (err as { message: string }).message
-            : "Failed to load pending submissions"
-        setError(msg)
+        setError(errorMessage(err, "Failed to load pending submissions"))
       })
       .finally(() => setLoading(false))
   }, [])
@@ -78,13 +73,7 @@ const GradesPage = () => {
     approveGrade(entry.member_id, entry.id)
       .then(() => removeEntry(entry.id))
       .catch((err: unknown) => {
-        const msg =
-          err !== null &&
-          typeof err === "object" &&
-          "message" in err &&
-          typeof (err as { message: unknown }).message === "string"
-            ? (err as { message: string }).message
-            : "Failed to approve"
+        const msg = errorMessage(err, "Failed to approve")
         setActionErrors((prev) => ({ ...prev, [entry.id]: msg }))
       })
       .finally(() => setBusy((prev) => ({ ...prev, [entry.id]: false })))
@@ -96,13 +85,7 @@ const GradesPage = () => {
     rejectGrade(entry.member_id, entry.id)
       .then(() => removeEntry(entry.id))
       .catch((err: unknown) => {
-        const msg =
-          err !== null &&
-          typeof err === "object" &&
-          "message" in err &&
-          typeof (err as { message: unknown }).message === "string"
-            ? (err as { message: string }).message
-            : "Failed to reject"
+        const msg = errorMessage(err, "Failed to reject")
         setActionErrors((prev) => ({ ...prev, [entry.id]: msg }))
       })
       .finally(() => setBusy((prev) => ({ ...prev, [entry.id]: false })))
@@ -119,9 +102,7 @@ const GradesPage = () => {
           {loading && <TableSkeleton />}
 
           {!loading && error !== null && (
-            <p className="text-sm text-destructive" role="alert">
-              {error}
-            </p>
+            <ErrorText>{error}</ErrorText>
           )}
 
           {!loading && error === null && entries.length === 0 && (
@@ -129,55 +110,49 @@ const GradesPage = () => {
           )}
 
           {!loading && error === null && entries.length > 0 && (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Member</TableHead>
-                    <TableHead>Proposed grade</TableHead>
-                    <TableHead>Proposed date</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {entries.map((entry) => (
-                    <TableRow key={entry.id}>
-                      <TableCell className="font-medium">{entry.member_name}</TableCell>
-                      <TableCell>{entry.display_name}</TableCell>
-                      <TableCell>{formatDate(entry.promoted_at)}</TableCell>
-                      <TableCell>
-                        <div className="flex flex-col items-end gap-1">
-                          <div className="flex items-center justify-end gap-2">
-                            <Button
-                              variant="destructive"
-                              size="sm"
-                              disabled={busy[entry.id] === true}
-                              onClick={() => handleReject(entry)}
-                              aria-label={`Reject grade submission for ${entry.member_name}`}
-                            >
-                              Reject
-                            </Button>
-                            <Button
-                              size="sm"
-                              disabled={busy[entry.id] === true}
-                              onClick={() => handleApprove(entry)}
-                              aria-label={`Approve grade submission for ${entry.member_name}`}
-                            >
-                              Approve
-                            </Button>
-                          </div>
-                          {actionErrors[entry.id] !== undefined && (
-                            <p className="text-xs text-destructive" role="alert">
-                              {actionErrors[entry.id]}
-                            </p>
-                          )}
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Member</TableHead>
+                  <TableHead>Proposed grade</TableHead>
+                  <TableHead>Proposed date</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {entries.map((entry) => (
+                  <TableRow key={entry.id}>
+                    <TableCell className="font-medium">{entry.member_name}</TableCell>
+                    <TableCell>{entry.display_name}</TableCell>
+                    <TableCell>{formatDate(entry.promoted_at)}</TableCell>
+                    <TableCell>
+                      <div className="flex flex-col items-end gap-1">
+                        <div className="flex items-center justify-end gap-2">
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            disabled={busy[entry.id] === true}
+                            onClick={() => handleReject(entry)}
+                            aria-label={`Reject grade submission for ${entry.member_name}`}
+                          >
+                            Reject
+                          </Button>
+                          <Button
+                            size="sm"
+                            disabled={busy[entry.id] === true}
+                            onClick={() => handleApprove(entry)}
+                            aria-label={`Approve grade submission for ${entry.member_name}`}
+                          >
+                            Approve
+                          </Button>
                         </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+                        <ErrorText size="sm">{actionErrors[entry.id]}</ErrorText>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           )}
         </CardContent>
       </Card>

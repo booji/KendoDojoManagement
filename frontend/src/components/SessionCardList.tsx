@@ -1,18 +1,21 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
-  checkIn,
   getSessionAttendance,
   markAttended,
   removeAttendance,
   addVisitor,
 } from "@/api/attendance"
 import type { AttendanceRecord } from "@/api/attendance"
+import { errorMessage } from "@/api/client"
 import type { SessionInstance, SessionType } from "@/api/sessions"
+import CheckInButton from "@/components/CheckInButton"
 import CopyButton from "@/components/CopyButton"
+import SessionTypeDot from "@/components/SessionTypeDot"
 import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Button } from "@/components/ui/button"
+import { ErrorText } from "@/components/ui/error-text"
 import { Input } from "@/components/ui/input"
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react"
 import { format } from "date-fns"
@@ -56,13 +59,7 @@ const formatTime = (startTime: string): string => startTime
 
 const formatDate = (date: string): string => formatShortDate(date)
 
-// ── Per-session check-in / share UI state ────────────────────────────────────
-
-type CheckinState =
-  | { kind: "idle" }
-  | { kind: "loading" }
-  | { kind: "success" }
-  | { kind: "error"; message: string }
+// ── Per-session check-in / share actions ─────────────────────────────────────
 
 type SessionCardActionsProps = {
   session: SessionInstance
@@ -70,50 +67,11 @@ type SessionCardActionsProps = {
 }
 
 const SessionCardActions = ({ session, isAdmin }: SessionCardActionsProps) => {
-  const [checkinState, setCheckinState] = useState<CheckinState>({ kind: "idle" })
   const [shareVisible, setShareVisible] = useState(false)
-
-  const handleCheckIn = async () => {
-    setCheckinState({ kind: "loading" })
-    try {
-      await checkIn(session.id)
-      setCheckinState({ kind: "success" })
-    } catch (err) {
-      const message =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to check in"
-      setCheckinState({ kind: "error", message })
-    }
-  }
 
   return (
     <div className="mt-3 space-y-2">
-      {/* Check-in button — full width, thumb-friendly */}
-      {checkinState.kind === "success" ? (
-        <div
-          className="flex items-center justify-center w-full min-h-[48px] rounded-md bg-green-100 text-green-800 font-medium text-sm dark:bg-green-900/30 dark:text-green-300"
-          role="status"
-          aria-live="polite"
-        >
-          Checked in!
-        </div>
-      ) : (
-        <Button
-          size="lg"
-          className="w-full min-h-[48px]"
-          onClick={handleCheckIn}
-          disabled={checkinState.kind === "loading"}
-          aria-label="Check in to this session"
-        >
-          {checkinState.kind === "loading" ? "Checking in…" : "Check In"}
-        </Button>
-      )}
-      {checkinState.kind === "error" && (
-        <p className="text-xs text-destructive" role="alert">
-          {checkinState.message}
-        </p>
-      )}
+      <CheckInButton sessionId={session.id} />
 
       {/* Admin-only: share check-in link */}
       {isAdmin && (
@@ -184,10 +142,7 @@ const SessionAttendancePanel = ({ sessionId }: SessionAttendancePanelProps) => {
       const records = await getSessionAttendance(sessionId)
       setPanel({ kind: "loaded", records })
     } catch (err) {
-      const message =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to load attendance"
+      const message = errorMessage(err, "Failed to load attendance")
       setPanel({ kind: "error", message })
     }
   }
@@ -209,11 +164,7 @@ const SessionAttendancePanel = ({ sessionId }: SessionAttendancePanelProps) => {
           : prev
       )
     } catch (err) {
-      const message =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to remove"
-      setMarkingError(message)
+      setMarkingError(errorMessage(err, "Failed to remove"))
     }
   }
 
@@ -232,11 +183,7 @@ const SessionAttendancePanel = ({ sessionId }: SessionAttendancePanelProps) => {
       )
       setMemberIdInput("")
     } catch (err) {
-      const message =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to mark attended"
-      setMarkingError(message)
+      setMarkingError(errorMessage(err, "Failed to mark attended"))
     } finally {
       setMarking(false)
     }
@@ -257,11 +204,7 @@ const SessionAttendancePanel = ({ sessionId }: SessionAttendancePanelProps) => {
       )
       setVisitorInput("")
     } catch (err) {
-      const message =
-        typeof err === "object" && err !== null && "message" in err
-          ? String((err as { message: unknown }).message)
-          : "Failed to add visitor"
-      setVisitorError(message)
+      setVisitorError(errorMessage(err, "Failed to add visitor"))
     } finally {
       setAddingVisitor(false)
     }
@@ -294,7 +237,7 @@ const SessionAttendancePanel = ({ sessionId }: SessionAttendancePanelProps) => {
           )}
 
           {panel.kind === "error" && (
-            <p className="text-xs text-destructive" role="alert">{panel.message}</p>
+            <ErrorText size="sm">{panel.message}</ErrorText>
           )}
 
           {panel.kind === "loaded" && (
@@ -357,9 +300,7 @@ const SessionAttendancePanel = ({ sessionId }: SessionAttendancePanelProps) => {
                     {marking ? "…" : "Mark Attended"}
                   </Button>
                 </div>
-                {markingError !== null && (
-                  <p className="text-xs text-destructive" role="alert">{markingError}</p>
-                )}
+                <ErrorText size="sm">{markingError}</ErrorText>
               </form>
 
               {/* Add visitor */}
@@ -385,9 +326,7 @@ const SessionAttendancePanel = ({ sessionId }: SessionAttendancePanelProps) => {
                     {addingVisitor ? "…" : "Add Visitor"}
                   </Button>
                 </div>
-                {visitorError !== null && (
-                  <p className="text-xs text-destructive" role="alert">{visitorError}</p>
-                )}
+                <ErrorText size="sm">{visitorError}</ErrorText>
               </form>
             </>
           )}
@@ -411,12 +350,7 @@ const TypePips = ({ segments, typeMap }: TypePipsProps) => {
   return (
     <div className="flex items-center gap-1 mt-1" aria-label="Session types">
       {types.map((t) => (
-        <span
-          key={t.id}
-          className="h-2 w-2 rounded-full shrink-0"
-          style={{ backgroundColor: t.colour ?? "var(--muted-foreground)" }}
-          title={t.name}
-        />
+        <SessionTypeDot key={t.id} colour={t.colour} title={t.name} />
       ))}
     </div>
   )

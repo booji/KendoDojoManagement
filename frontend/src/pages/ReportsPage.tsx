@@ -1,16 +1,25 @@
 import { lazy, Suspense, useState } from "react"
 import { fetchAttendanceReport, downloadAttendanceCsv } from "@/api/reports"
 import type { AttendanceReport } from "@/api/reports"
-import { isApiError } from "@/api/auth"
+import { errorMessage } from "@/api/client"
 import { formatSessionDate } from "@/lib/date"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DownloadIcon } from "lucide-react"
 import { PageHeader } from "@/components/ui/page-header"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ErrorText } from "@/components/ui/error-text"
 
 // Recharts is big and only Admins open this tab: keep it out of the main bundle.
 const ChartsTab = lazy(() => import("@/components/reports/ChartsTab"))
@@ -36,7 +45,7 @@ const AttendanceSection = () => {
       const data = await fetchAttendanceReport(dateFrom, dateTo)
       setReport(data)
     } catch (err) {
-      setError(isApiError(err) ? err.message : "Failed to generate report")
+      setError(errorMessage(err, "Failed to generate report"))
     } finally {
       setLoading(false)
     }
@@ -47,7 +56,7 @@ const AttendanceSection = () => {
     try {
       await downloadAttendanceCsv(dateFrom, dateTo)
     } catch (err) {
-      setError(isApiError(err) ? err.message : "Failed to download CSV")
+      setError(errorMessage(err, "Failed to download CSV"))
     } finally {
       setDownloading(false)
     }
@@ -56,7 +65,7 @@ const AttendanceSection = () => {
   return (
     <div className="space-y-6">
       {/* Date range controls */}
-      <div className="flex flex-col sm:flex-row gap-3 items-end">
+      <div className="flex flex-col sm:flex-row gap-3 sm:items-end">
         <div className="space-y-1 flex-1">
           <Label htmlFor="date-from">From</Label>
           <Input
@@ -99,11 +108,7 @@ const AttendanceSection = () => {
         </Button>
       </div>
 
-      {error !== null && (
-        <p className="text-sm text-destructive" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorText>{error}</ErrorText>
 
       {loading && (
         <div className="space-y-3">
@@ -123,45 +128,22 @@ const AttendanceSection = () => {
             {report.sessions.length === 0 ? (
               <EmptyState message="No sessions in this date range." />
             ) : (
-              <div className="rounded-xl ring-1 ring-foreground/10 overflow-x-auto">
-                <table
-                  className="w-full text-sm"
-                  role="table"
-                  aria-label="Sessions summary"
-                >
-                  <thead className="bg-muted/50">
-                    <tr>
-                      <th
-                        className="py-2.5 pl-4 pr-2 text-left font-medium text-muted-foreground"
-                        scope="col"
-                      >
-                        Date
-                      </th>
-                      <th
-                        className="py-2.5 pl-2 pr-4 text-right font-medium text-muted-foreground"
-                        scope="col"
-                      >
-                        Headcount
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.sessions.map((s) => (
-                      <tr
-                        key={s.session_id}
-                        className="border-t border-foreground/5 hover:bg-muted/30"
-                      >
-                        <td className="py-2.5 pl-4 pr-2">
-                          {formatSessionDate(s.date)}
-                        </td>
-                        <td className="py-2.5 pl-2 pr-4 text-right tabular-nums">
-                          {s.headcount}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <Table aria-label="Sessions summary">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Date</TableHead>
+                    <TableHead className="text-right">Headcount</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {report.sessions.map((s) => (
+                    <TableRow key={s.session_id}>
+                      <TableCell>{formatSessionDate(s.date)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{s.headcount}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             )}
           </div>
 
@@ -173,54 +155,24 @@ const AttendanceSection = () => {
             {report.member_rates.length === 0 ? (
               <EmptyState message="No member data." />
             ) : (
-              <div className="rounded-xl ring-1 ring-foreground/10 overflow-x-auto">
-                <table
-                  className="w-full text-sm"
-                  role="table"
-                  aria-label="Member attendance rates"
-                >
-                  <thead className="bg-muted/50">
-                    <tr>
-                      <th
-                        className="py-2.5 pl-4 pr-2 text-left font-medium text-muted-foreground"
-                        scope="col"
-                      >
-                        Member
-                      </th>
-                      <th
-                        className="py-2.5 px-2 text-right font-medium text-muted-foreground hidden sm:table-cell"
-                        scope="col"
-                      >
-                        Sessions Attended
-                      </th>
-                      <th
-                        className="py-2.5 pl-2 pr-4 text-right font-medium text-muted-foreground"
-                        scope="col"
-                      >
-                        Rate
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.member_rates.map((m) => (
-                      <tr
-                        key={m.member_id}
-                        className="border-t border-foreground/5 hover:bg-muted/30"
-                      >
-                        <td className="py-2.5 pl-4 pr-2 font-medium">
-                          {m.display_name}
-                        </td>
-                        <td className="py-2.5 px-2 text-right tabular-nums hidden sm:table-cell">
-                          {m.sessions_attended}
-                        </td>
-                        <td className="py-2.5 pl-2 pr-4 text-right tabular-nums">
-                          {(m.attendance_rate * 100).toFixed(0)}%
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <Table aria-label="Member attendance rates">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Member</TableHead>
+                    <TableHead className="text-right hidden sm:table-cell">Sessions Attended</TableHead>
+                    <TableHead className="text-right">Rate</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {report.member_rates.map((m) => (
+                    <TableRow key={m.member_id}>
+                      <TableCell className="font-medium whitespace-normal">{m.display_name}</TableCell>
+                      <TableCell className="text-right tabular-nums hidden sm:table-cell">{m.sessions_attended}</TableCell>
+                      <TableCell className="text-right tabular-nums">{(m.attendance_rate * 100).toFixed(0)}%</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             )}
           </div>
         </div>

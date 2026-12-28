@@ -1,16 +1,18 @@
 import { useEffect, useState, useCallback } from "react"
 import { useNavigate } from "react-router-dom"
 import { listMembers, createMember, formatMemberName, MEMBERSHIP_STATUSES } from "@/api/members"
-import type { MemberListItem, MemberResponse, MembershipStatus, CreateMemberRequest } from "@/api/members"
+import type { MemberListItem, MemberResponse, MembershipStatus } from "@/api/members"
 import { downloadMembersCsv } from "@/api/reports"
-import { isApiError } from "@/api/auth"
+import { errorMessage } from "@/api/client"
 import { formatMemberDate, formatShortDate } from "@/lib/date"
+import { RoleBadges, StatusBadge } from "@/components/MemberBadges"
+import { memberFormToRequest } from "@/lib/memberForm"
+import type { MemberFormState } from "@/lib/memberForm"
+import MemberFields from "@/components/MemberFields"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Label } from "@/components/ui/label"
 import {
   Select,
   SelectContent,
@@ -18,6 +20,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import {
   Dialog,
   DialogContent,
@@ -28,56 +38,11 @@ import {
 import { DownloadIcon, PlusIcon, SearchIcon } from "lucide-react"
 import { PageHeader } from "@/components/ui/page-header"
 import { EmptyState } from "@/components/ui/empty-state"
-
-// ── Status badge ──────────────────────────────────────────────────────────────
-
-const STATUS_VARIANTS: Record<MembershipStatus, "success" | "secondary" | "destructive" | "outline"> = {
-  active: "success",
-  inactive: "secondary",
-  suspended: "destructive",
-  archived: "outline",
-}
-
-const StatusBadge = ({ status }: { status: MembershipStatus }) => (
-  <Badge variant={STATUS_VARIANTS[status]} aria-label={`Status: ${status}`}>
-    {status.charAt(0).toUpperCase() + status.slice(1)}
-  </Badge>
-)
-
-// ── Role badges ───────────────────────────────────────────────────────────────
-
-const RoleBadges = ({ member }: { member: MemberResponse }) => (
-  <div className="flex flex-wrap gap-1">
-    {member.is_coach && (
-      <Badge variant="secondary" aria-label="Coach">
-        Coach
-      </Badge>
-    )}
-    {member.is_first_aider && (
-      <Badge variant="outline" aria-label="First Aider">
-        First Aider
-      </Badge>
-    )}
-  </div>
-)
+import { ErrorText } from "@/components/ui/error-text"
 
 // ── Add Member modal ──────────────────────────────────────────────────────────
 
-type AddMemberFormState = {
-  email: string
-  first_name: string
-  surname: string
-  display_name: string
-  dob: string
-  join_date: string
-  membership_status: MembershipStatus
-  is_coach: boolean
-  is_first_aider: boolean
-  emergency_contact_name: string
-  emergency_contact_phone: string
-}
-
-const defaultFormState = (): AddMemberFormState => ({
+const defaultFormState = (): MemberFormState => ({
   email: "",
   first_name: "",
   surname: "",
@@ -98,7 +63,7 @@ type AddMemberDialogProps = {
 }
 
 const AddMemberDialog = ({ open, onClose, onCreated }: AddMemberDialogProps) => {
-  const [form, setForm] = useState<AddMemberFormState>(defaultFormState)
+  const [form, setForm] = useState<MemberFormState>(defaultFormState)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -115,30 +80,17 @@ const AddMemberDialog = ({ open, onClose, onCreated }: AddMemberDialogProps) => 
     setError(null)
     setSaving(true)
     try {
-      const payload: CreateMemberRequest = {
-        email: form.email,
-        first_name: form.first_name,
-        surname: form.surname,
-        display_name: form.display_name || null,
-        dob: form.dob || undefined,
-        join_date: form.join_date,
-        membership_status: form.membership_status,
-        is_coach: form.is_coach,
-        is_first_aider: form.is_first_aider,
-        emergency_contact_name: form.emergency_contact_name || null,
-        emergency_contact_phone: form.emergency_contact_phone || null,
-      }
-      const created = await createMember(payload)
+      const created = await createMember(memberFormToRequest(form))
       onCreated(created)
       setForm(defaultFormState())
     } catch (err) {
-      setError(isApiError(err) ? err.message : "Failed to create member")
+      setError(errorMessage(err, "Failed to create member"))
     } finally {
       setSaving(false)
     }
   }
 
-  const set = <K extends keyof AddMemberFormState>(key: K, value: AddMemberFormState[K]) =>
+  const set = <K extends keyof MemberFormState>(key: K, value: MemberFormState[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }))
 
   return (
@@ -149,157 +101,9 @@ const AddMemberDialog = ({ open, onClose, onCreated }: AddMemberDialogProps) => 
         </DialogHeader>
 
         <form onSubmit={handleSubmit} id="add-member-form" className="space-y-4 py-2">
-          {/* Name */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <Label htmlFor="first_name">First name *</Label>
-              <Input
-                id="first_name"
-                value={form.first_name}
-                onChange={(e) => set("first_name", e.target.value)}
-                required
-                aria-required="true"
-                placeholder="Jane"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="surname">Surname *</Label>
-              <Input
-                id="surname"
-                value={form.surname}
-                onChange={(e) => set("surname", e.target.value)}
-                required
-                aria-required="true"
-                placeholder="Smith"
-              />
-            </div>
-          </div>
+          <MemberFields mode="add" form={form} onChange={set} />
 
-          {/* Display name */}
-          <div className="space-y-1">
-            <Label htmlFor="display_name">Display name</Label>
-            <Input
-              id="display_name"
-              value={form.display_name}
-              onChange={(e) => set("display_name", e.target.value)}
-              placeholder="Optional — overrides first name + surname in lists"
-            />
-          </div>
-
-          {/* Email */}
-          <div className="space-y-1">
-            <Label htmlFor="email">Email *</Label>
-            <Input
-              id="email"
-              type="email"
-              value={form.email}
-              onChange={(e) => set("email", e.target.value)}
-              required
-              aria-required="true"
-              placeholder="jane@example.com"
-            />
-          </div>
-
-          {/* DOB */}
-          <div className="space-y-1">
-            <Label htmlFor="dob">Date of birth</Label>
-            <Input
-              id="dob"
-              type="date"
-              value={form.dob}
-              onChange={(e) => set("dob", e.target.value)}
-            />
-          </div>
-
-          {/* Join date */}
-          <div className="space-y-1">
-            <Label htmlFor="join_date">Join date *</Label>
-            <Input
-              id="join_date"
-              type="date"
-              value={form.join_date}
-              onChange={(e) => set("join_date", e.target.value)}
-              required
-              aria-required="true"
-            />
-          </div>
-
-          {/* Status */}
-          <div className="space-y-1">
-            <Label htmlFor="membership_status_trigger">Status</Label>
-            <Select
-              value={form.membership_status}
-              onValueChange={(v) => set("membership_status", v as MembershipStatus)}
-            >
-              <SelectTrigger
-                id="membership_status_trigger"
-                className="w-full"
-                aria-label="Membership status"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {/* A new Member is never created archived. */}
-                {MEMBERSHIP_STATUSES.filter((s) => s.value !== "archived").map(({ value, label }) => (
-                  <SelectItem key={value} value={value}>
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Emergency contact */}
-          <div className="space-y-1">
-            <Label htmlFor="emergency_contact_name">Emergency contact name</Label>
-            <Input
-              id="emergency_contact_name"
-              value={form.emergency_contact_name}
-              onChange={(e) => set("emergency_contact_name", e.target.value)}
-              placeholder="Optional"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <Label htmlFor="emergency_contact_phone">Emergency contact phone</Label>
-            <Input
-              id="emergency_contact_phone"
-              type="tel"
-              value={form.emergency_contact_phone}
-              onChange={(e) => set("emergency_contact_phone", e.target.value)}
-              placeholder="Optional"
-            />
-          </div>
-
-          {/* Checkboxes */}
-          <div className="flex flex-col gap-2">
-            <label className="flex items-center gap-2 text-sm cursor-pointer">
-              <input
-                type="checkbox"
-                className="rounded"
-                checked={form.is_coach}
-                onChange={(e) => set("is_coach", e.target.checked)}
-                aria-label="Is coach"
-              />
-              Coach
-            </label>
-            <label className="flex items-center gap-2 text-sm cursor-pointer">
-              <input
-                type="checkbox"
-                className="rounded"
-                checked={form.is_first_aider}
-                onChange={(e) => set("is_first_aider", e.target.checked)}
-                aria-label="Is first aider"
-              />
-              First Aider
-            </label>
-          </div>
-
-          {error !== null && (
-            <p className="text-sm text-destructive" role="alert">
-              {error}
-            </p>
-          )}
+          <ErrorText>{error}</ErrorText>
         </form>
 
         <DialogFooter>
@@ -325,33 +129,28 @@ type MemberRowProps = {
 }
 
 const MemberRow = ({ member, onClick }: MemberRowProps) => (
-  <tr
-    className="border-b last:border-0 hover:bg-muted/50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+  <TableRow
+    className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     onClick={onClick}
     onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") onClick() }}
     tabIndex={0}
-    role="row"
     aria-label={`View ${formatMemberName(member)}`}
   >
-    <td className="py-3 pl-4 pr-2 font-medium">
+    <TableCell className="font-medium whitespace-normal">
       <div className="flex flex-col gap-0.5">
         <span>{formatMemberName(member)}</span>
         <span className="text-xs text-muted-foreground">{member.email}</span>
       </div>
-    </td>
-    <td className="py-3 px-2">
+    </TableCell>
+    <TableCell>
       <StatusBadge status={member.membership_status} />
-    </td>
-    <td className="py-3 px-2 text-muted-foreground">
-      {member.current_grade_name ?? "—"}
-    </td>
-    <td className="py-3 px-2 hidden sm:table-cell">
+    </TableCell>
+    <TableCell className="text-muted-foreground">{member.current_grade_name ?? "—"}</TableCell>
+    <TableCell className="hidden sm:table-cell">
       <RoleBadges member={member} />
-    </td>
-    <td className="py-3 pl-2 pr-4 text-sm text-muted-foreground hidden md:table-cell">
-      {formatMemberDate(member.join_date)}
-    </td>
-  </tr>
+    </TableCell>
+    <TableCell className="text-muted-foreground hidden md:table-cell">{formatMemberDate(member.join_date)}</TableCell>
+  </TableRow>
 )
 
 // ── Member card (mobile) ──────────────────────────────────────────────────────
@@ -384,6 +183,9 @@ const MemberCard = ({ member, onClick }: MemberRowProps) => (
   </Card>
 )
 
+// `items` lets the closed Select show a label rather than the raw value.
+const STATUS_FILTERS = [{ value: "all", label: "All statuses" }, ...MEMBERSHIP_STATUSES]
+
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 const MembersPage = () => {
@@ -404,7 +206,7 @@ const MembersPage = () => {
     listMembers(params)
       .then(setMembers)
       .catch((err: unknown) => {
-        setError(isApiError(err) ? err.message : "Failed to load members")
+        setError(errorMessage(err, "Failed to load members"))
       })
   }, [statusFilter, search])
 
@@ -419,7 +221,7 @@ const MembersPage = () => {
     try {
       await downloadMembersCsv()
     } catch (err) {
-      setError(isApiError(err) ? err.message : "Failed to download CSV")
+      setError(errorMessage(err, "Failed to download CSV"))
     } finally {
       setDownloading(false)
     }
@@ -482,6 +284,7 @@ const MembersPage = () => {
         </div>
 
         <Select
+          items={STATUS_FILTERS}
           value={statusFilter}
           onValueChange={(v) => setStatusFilter(v as MembershipStatus | "all")}
         >
@@ -489,8 +292,7 @@ const MembersPage = () => {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All statuses</SelectItem>
-            {MEMBERSHIP_STATUSES.map(({ value, label }) => (
+            {STATUS_FILTERS.map(({ value, label }) => (
               <SelectItem key={value} value={value}>
                 {label}
               </SelectItem>
@@ -500,11 +302,7 @@ const MembersPage = () => {
       </div>
 
       {/* Error */}
-      {error !== null && (
-        <p className="text-sm text-destructive mb-4" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorText className="mb-4">{error}</ErrorText>
 
       {/* Loading */}
       {members === null && error === null && (
@@ -532,22 +330,18 @@ const MembersPage = () => {
       {members !== null && members.length > 0 && (
         <>
           {/* Hidden on mobile */}
-          <div className="hidden sm:block rounded-xl ring-1 ring-foreground/10 overflow-hidden">
-            <table
-              className="w-full text-sm"
-              role="table"
-              aria-label="Members list"
-            >
-              <thead className="bg-muted/50">
-                <tr role="row">
-                  <th className="py-2.5 pl-4 pr-2 text-left font-medium text-muted-foreground" scope="col">Name</th>
-                  <th className="py-2.5 px-2 text-left font-medium text-muted-foreground" scope="col">Status</th>
-                  <th className="py-2.5 px-2 text-left font-medium text-muted-foreground" scope="col">Current Grade</th>
-                  <th className="py-2.5 px-2 text-left font-medium text-muted-foreground hidden sm:table-cell" scope="col">Roles</th>
-                  <th className="py-2.5 pl-2 pr-4 text-left font-medium text-muted-foreground hidden md:table-cell" scope="col">Joined</th>
-                </tr>
-              </thead>
-              <tbody>
+          <div className="hidden sm:block">
+            <Table aria-label="Members list">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Current Grade</TableHead>
+                  <TableHead className="hidden sm:table-cell">Roles</TableHead>
+                  <TableHead className="hidden md:table-cell">Joined</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {members.map((m) => (
                   <MemberRow
                     key={m.id}
@@ -555,8 +349,8 @@ const MembersPage = () => {
                     onClick={() => navigate(`/members/${m.id}`)}
                   />
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
 
           {/* Mobile cards */}
