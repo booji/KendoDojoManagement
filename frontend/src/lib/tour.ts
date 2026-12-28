@@ -46,10 +46,11 @@ const MEMBER_STEPS: Step[] = [
     description: "Your own Attendance history: every Session you checked in to.",
   },
   {
-    path: "/attendance",
+    path: "/settings",
+    target: "grade",
     title: "Grades",
     description:
-      "Your Grade and Grade History are kept by your dojo's Admins, who record each Promotion.",
+      "Your Grade and Grade History. Submit a Grade you already hold, and an Admin confirms it.",
   },
   {
     path: "/settings",
@@ -61,7 +62,7 @@ const MEMBER_STEPS: Step[] = [
 ]
 
 // Every Member step first, then the Admin steps in sidebar order, so the tour
-// does not jump between pages (#629). An Admin skips the Member's Grades note
+// does not jump between pages (#629). An Admin skips the Member's Grades step
 // and meets Grade approval last, inside Admin Settings.
 const ADMIN_STEPS: Step[] = [
   ...MEMBER_STEPS.filter((s) => s.title !== "Grades"),

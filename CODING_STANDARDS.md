@@ -26,6 +26,7 @@ Before writing markup in a page, look in `frontend/src/components/ui/` and
 | A Markdown text field with a preview | `MarkdownField` |
 | Asking before an action | `ConfirmDialog` |
 | The Add Member and Edit Member fields | `MemberFields` |
+| A Member's Grade and Grade History | `GradeCard` (`mode` says what the viewer may do) |
 | A boxed warning | `Notice` |
 | Inline "Saved!" or similar | `SuccessText` |
 | An error message | `ErrorText` (`size="sm"` for inline use) |

@@ -176,7 +176,7 @@ _Avoid_: Lapsed, inactive, missing
 ### Settings
 
 **User Settings**:
-The configuration every signed-in **Member** has for themselves: **Personal Details** and **Appearance**.
+The configuration every signed-in **Member** has for themselves: **Personal Details** and **Appearance**. The page also shows the Member's own **Grade** and **Grade History**, and is where they submit a **Grade** for an **Admin** to confirm.
 _Avoid_: Settings, when **Dojo Settings** are also in scope
 
 **Personal Details**:

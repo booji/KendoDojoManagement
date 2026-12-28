@@ -1,5 +1,6 @@
 /**
- * The Grade card on the Member detail page (#565).
+ * The Grade card (#565): an Admin's on the Member detail page, and saving and
+ * refreshing for both it and the Member's own card in Settings (#707).
  *
  * A Member's current Grade is their latest *confirmed* Promotion, and that
  * rule lives on the server: the card shows what GET
@@ -13,6 +14,11 @@ import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 
 import MemberDetailPage from "@/pages/MemberDetailPage"
+import SettingsPage from "@/pages/SettingsPage"
+
+vi.mock("@/contexts/ThemeProvider", () => ({
+  useThemeContext: () => ({ theme: "light", setTheme: () => {} }),
+}))
 
 const MEMBER_ID = "aaaaaaaa-0000-0000-0000-000000000001"
 
@@ -49,7 +55,6 @@ const serve = (routes: Record<string, () => Response | Promise<Response>>) =>
 const baseRoutes = {
   [`/api/members/${MEMBER_ID}`]: () => json(member),
   "/api/auth/me": () => json({ sub: "admin", email: "admin@dojo.test", role: "admin" }),
-  "/api/accounts/me/member": () => json({ detail: "Not found" }, 404),
 }
 
 const pendingShodan = {
@@ -99,6 +104,8 @@ const renderPage = () =>
       </Routes>
     </MemoryRouter>,
   )
+
+const renderSettings = () => render(<SettingsPage />, { wrapper: MemoryRouter })
 
 beforeEach(() => {
   vi.restoreAllMocks()
@@ -336,6 +343,7 @@ describe.each([
   {
     name: "setting a grade as an Admin",
     routes: {},
+    renderCard: renderPage,
     open: "Edit member grade",
     select: "Select grade",
     submit: "Save grade",
@@ -347,14 +355,17 @@ describe.each([
     routes: {
       "/api/auth/me": () => json({ sub: "ai", email: "ai@dojo.test", role: "member" }),
       "/api/accounts/me/member": () => json(member),
+      "/api/auth/security-status": () => json({ passkey_count: 2 }),
+      "/api/auth/recovery/codes/status": () => json({ unused_count: 8, has_set: true }),
     },
+    renderCard: renderSettings,
     open: "Submit my grade",
     select: "Select grade to propose",
     submit: "Submit grade proposal",
     path: "grades/propose",
     ...REFRESH_MESSAGES.submitted,
   },
-])("$name", ({ routes, open, select, submit, path, historyStale, currentStale, bothStale }) => {
+])("$name", ({ routes, renderCard, open, select, submit, path, historyStale, currentStale, bothStale }) => {
   const historyUrl = `/api/members/${MEMBER_ID}/grades`
   const saveUrl = `/api/members/${MEMBER_ID}/${path}`
 
@@ -379,7 +390,7 @@ describe.each([
       const all: Record<string, () => Response> = { ...baseRoutes, ...routes }
       return all[url]?.() ?? json([])
     })
-    renderPage()
+    renderCard()
     return { answers, saves }
   }
 
@@ -416,7 +427,7 @@ describe.each([
     },
   )
 
-  it("allows no second write until the refresh has landed, even with the dialog closed", async () => {
+  it("keeps the dialog open, and allows no second write, until the refresh has landed", async () => {
     const { answers } = setup()
     await screen.findByText("Mukyū")
     const refresh = deferred()
@@ -424,12 +435,29 @@ describe.each([
 
     await fillAndSubmit()
     await userEvent.keyboard("{Escape}")
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
-    expect(screen.getByRole("button", { name: open })).toBeDisabled()
+    const dialog = screen.getByRole("dialog")
+    expect(within(dialog).queryByRole("button", { name: "Close" })).not.toBeInTheDocument()
+    for (const button of within(dialog).getAllByRole("button")) expect(button).toBeDisabled()
 
     refresh.resolve(json([pendingShodan]))
-    await waitFor(() => expect(screen.getByRole("button", { name: open })).toBeEnabled())
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    expect(screen.getByRole("button", { name: open })).toBeEnabled()
     expect(screen.getByRole("button", { name: "Show grade history (1)" })).toBeInTheDocument()
+  })
+
+  it("shows why a save failed after Esc was pressed while it ran", async () => {
+    const { answers } = setup()
+    const save = deferred()
+    answers.save = () => save.promise
+
+    await fillAndSubmit()
+    await userEvent.keyboard("{Escape}")
+    save.resolve(json({ detail: "Refused by the server" }, 422))
+
+    const dialog = await screen.findByRole("dialog")
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Refused by the server")
+    await userEvent.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
   })
 
   it.each([

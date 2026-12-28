@@ -22,17 +22,17 @@ BASE_URL = "http://localhost:5173"
 
 pytestmark = pytest.mark.tour
 
-# (title, has a target). A Member has no Grades page, so that step is a
-# centred note; the Admin's points at the Grades sub-page of Admin Settings.
+# (title, has a target). The Member's Grades step is their Grade card in
+# Settings (#707); the Admin's points at the Grades sub-page of Admin Settings.
 MEMBER_STEPS = [
     ("Dashboard", True),
     ("Sessions", True),
     ("Calendar feed", True),
     ("My Attendance", True),
-    ("Grades", False),
+    ("Grades", True),
     ("Settings", True),
 ]
-# Every Member step comes first, without the Member's Grades note, then the
+# Every Member step comes first, without the Member's Grades step, then the
 # Admin steps in sidebar order, ending in Admin Settings (#629).
 ADMIN_STEPS = [
     ("Dashboard", True),
