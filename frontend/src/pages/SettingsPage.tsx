@@ -809,6 +809,13 @@ const SettingsPage = () => {
         </Card>
       )}
 
+      {loadState.member !== null && (
+        <GradeCard
+          memberId={loadState.member.id}
+          mode={loadState.user.role === "admin" ? "view" : "submit"}
+        />
+      )}
+
       <Card>
         <CardHeader>
           <h2 className="font-heading text-base leading-snug font-medium">Appearance</h2>
@@ -836,13 +843,6 @@ const SettingsPage = () => {
       </Card>
 
       <SecurityCard />
-
-      {loadState.member !== null && (
-        <GradeCard
-          memberId={loadState.member.id}
-          mode={loadState.user.role === "admin" ? "view" : "submit"}
-        />
-      )}
 
       <FederationMembershipsCard store={myFederationMemberships} />
     </div>

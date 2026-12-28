@@ -12,7 +12,7 @@ type Step = {
   description: string
   // A [data-tour] value. Nav items are in the sidebar, which is always
   // rendered; anything else may still be loading when the page opens.
-  target?: string
+  target: string
   nav?: boolean
 }
 
@@ -134,7 +134,7 @@ export const startTour = (role: AccountClaims["role"], navigate: (path: string) 
     }
     const step = steps[index]
     if (window.location.pathname !== step.path) navigate(step.path)
-    if (step.target !== undefined && !step.nav) await waitForTarget(step.target)
+    if (!step.nav) await waitForTarget(step.target)
     if (d.isActive()) d.moveTo(index)
     else d.drive(index)
   }
@@ -146,7 +146,7 @@ export const startTour = (role: AccountClaims["role"], navigate: (path: string) 
     doneBtnText: "Done",
     steps: steps.map((s) => ({
       // The cast: driver.js centres the popover when this returns nothing.
-      element: s.target === undefined ? undefined : () => visibleTarget(s.target!) as Element,
+      element: () => visibleTarget(s.target) as Element,
       popover: { title: s.title, description: s.description },
     })),
     onNextClick: () => void go(d, (d.getActiveIndex() ?? 0) + 1),

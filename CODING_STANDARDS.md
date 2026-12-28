@@ -73,7 +73,9 @@ Dialogs do not close on an outside click; menus and sheets do. A stray click
 must not throw away a half-filled form or a one-time secret, so the `Dialog`
 wrapper (`frontend/src/components/ui/dialog.tsx`) sets
 `disablePointerDismissal` for every dialog — do not override it per dialog.
-Esc, the ✕ button and Cancel still close a dialog.
+Esc, the ✕ button and Cancel still close a dialog, except while its write
+runs: closed then, a refusal would never be seen. `ConfirmDialog` and
+`GradeCard` do it.
 
 ### Button Ordering (macOS HIG)
 Action buttons are right-aligned (`justify-end`). Order left-to-right: most destructive → least destructive → primary/safe action. Example: `Cancel Series` | `Cancel Session` | `Edit`. The default/safe action always sits rightmost.

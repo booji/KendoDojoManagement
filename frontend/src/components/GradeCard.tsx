@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import { format, parseISO } from "date-fns"
 import { ChevronDownIcon, ChevronUpIcon, PencilIcon } from "lucide-react"
 
 import {
@@ -79,6 +80,9 @@ const REFRESH_FAILED: Record<GradeWrite, { history: string; current: string; bot
 const FORMS = {
   manage: {
     write: setMemberGrade,
+    open: "Edit grade",
+    openLabel: "Edit member grade",
+    icon: PencilIcon,
     done: "saved",
     title: "Set grade",
     description: "Assign a confirmed grade to this member.",
@@ -90,6 +94,9 @@ const FORMS = {
   },
   submit: {
     write: proposeGrade,
+    open: "Submit my grade",
+    openLabel: "Submit my grade",
+    icon: null,
     done: "submitted",
     title: "Submit my grade",
     description: "Propose your own grade for admin confirmation.",
@@ -181,10 +188,14 @@ const GradeCard = ({ memberId, mode }: GradeCardProps) => {
     setFormError(null)
     try {
       const body: SetGradeRequest = { grade }
-      if (awardedAt) body.awarded_at = new Date(awardedAt).toISOString()
+      // Midnight in the viewer's zone, which the history shows dates in. As UTC
+      // midnight, the day before would show anywhere west of it.
+      if (awardedAt) body.awarded_at = parseISO(awardedAt).toISOString()
       await form.write(memberId, body)
-      await loadGrades(form.done)
       setFormOpen(false)
+      // Where "awaiting confirmation" tells a Member that it arrived.
+      if (mode === "submit") setHistoryOpen(true)
+      await loadGrades(form.done)
     } catch (err) {
       setFormError(errorMessage(err, form.failed))
     } finally {
@@ -228,31 +239,18 @@ const GradeCard = ({ memberId, mode }: GradeCardProps) => {
       <Card data-tour="grade">
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle>Grade</CardTitle>
-          <div className="flex gap-2">
-            {mode === "submit" && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={openForm}
-                disabled={busy}
-                aria-label="Submit my grade"
-              >
-                Submit my grade
-              </Button>
-            )}
-            {mode === "manage" && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={openForm}
-                disabled={busy}
-                aria-label="Edit member grade"
-              >
-                <PencilIcon className="h-4 w-4 mr-1" aria-hidden="true" />
-                Edit grade
-              </Button>
-            )}
-          </div>
+          {form !== null && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={openForm}
+              disabled={busy}
+              aria-label={form.openLabel}
+            >
+              {form.icon !== null && <form.icon className="h-4 w-4 mr-1" aria-hidden="true" />}
+              {form.open}
+            </Button>
+          )}
         </CardHeader>
         <CardContent className="space-y-3">
           {history === null && currentGrade === null && gradesError === null ? (
@@ -363,6 +361,7 @@ const GradeCard = ({ memberId, mode }: GradeCardProps) => {
                   id="awarded_at_input"
                   type="date"
                   value={awardedAt}
+                  max={format(new Date(), "yyyy-MM-dd")}
                   onChange={(e) => setAwardedAt(e.target.value)}
                   aria-describedby="awarded_at_help"
                 />

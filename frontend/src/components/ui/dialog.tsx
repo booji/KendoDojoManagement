@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
 
 // An outside click must not close a dialog and lose what was typed (#555).
-// Esc, the ✕ button and Cancel still close it.
+// Esc, the ✕ button and Cancel still close it, unless its write is running.
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" disablePointerDismissal {...props} />
 }

@@ -1,4 +1,4 @@
-"""A Member submits their own Grade in Settings, and an Admin answers (#145, #707)."""
+"""A Member submits their own Grade in User Settings, and an Admin answers (#145, #707)."""
 
 import re
 import uuid
@@ -6,16 +6,14 @@ import uuid
 import pytest
 from playwright.sync_api import Browser, Locator, Page, expect
 
-from tests.e2e_support import BASE_URL, complete_onboarding, make_token, set_cookie
+from tests.e2e_support import BASE_URL, authenticate
 
 
 @pytest.fixture
 def admin_page(browser: Browser):
     context = browser.new_context(viewport={"width": 1280, "height": 900})
     page = context.new_page()
-    token = make_token("admin")
-    complete_onboarding(token)
-    set_cookie(page, token)
+    authenticate(page, "admin")
     yield page
     context.close()
 
@@ -24,9 +22,7 @@ def _submit_shodan(page: Page) -> tuple[str, Locator]:
     """Submit Shodan as a new Member. Returns their surname and Grade card."""
     page.set_viewport_size({"width": 1280, "height": 900})
     surname = f"Proposer{uuid.uuid4().hex[:8]}"
-    token = make_token("member")
-    complete_onboarding(token, first_name="Grade", surname=surname)
-    set_cookie(page, token)
+    authenticate(page, "member", first_name="Grade", surname=surname)
     page.goto(f"{BASE_URL}/settings")
     card = page.locator('[data-tour="grade"]')
     expect(card.get_by_text("Mukyū")).to_be_visible(timeout=8000)
@@ -39,7 +35,7 @@ def _submit_shodan(page: Page) -> tuple[str, Locator]:
     dialog.get_by_role("button", name="Submit grade proposal").click()
     expect(dialog).to_be_hidden(timeout=8000)
 
-    card.get_by_role("button", name="Show grade history (1)").click()
+    # The history opens by itself, so the Member sees that it arrived.
     entry = card.get_by_role("listitem")
     expect(entry).to_contain_text("17 May 2020")
     expect(entry.get_by_text("awaiting confirmation")).to_be_visible()
