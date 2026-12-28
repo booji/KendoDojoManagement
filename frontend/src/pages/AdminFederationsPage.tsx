@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 import {
-  listFederations,
+  listFederationCatalogue,
   createFederation,
   updateFederation,
   deactivateFederation,
@@ -122,7 +122,7 @@ export const AdminFederationCatalogue = () => {
     catResult && catResult.filters === filterKey ? catResult : { status: "loading" }
 
   const loadFederations = useCallback(() => {
-    listFederations({
+    listFederationCatalogue({
       search: debouncedSearch || undefined,
       type: typeFilter || undefined,
       continental_grouping: groupingFilter || undefined,

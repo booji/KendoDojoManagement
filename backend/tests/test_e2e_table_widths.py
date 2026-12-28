@@ -153,10 +153,13 @@ def test_federation_edit_needs_no_sideways_scroll(page: Page, width: int) -> Non
     token = authenticate(page, "admin")
     active = _create_long_federation(token)
     inactive = _create_long_federation(token)
-    list_with(page, "/federations", inactive["id"], is_active=False)
+    requests.delete(
+        f"{API_URL}/federations/{inactive['id']}", cookies={"access_token": token}
+    ).raise_for_status()
 
     _open(page, width, "/admin/settings/federations")
-    expect(page.get_by_text("Inactive", exact=True)).to_be_visible()
+    row = page.get_by_role("row").filter(has_text=inactive["name"])
+    expect(row.get_by_text("Inactive", exact=True)).to_be_visible()
     for federation in (active, inactive):
         edit = page.get_by_role("button", name=f"Edit {federation['name']}")
         _expect_inside_table_frame(edit)
