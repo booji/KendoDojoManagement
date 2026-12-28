@@ -73,6 +73,10 @@
 }
 
 :root {
+    /* Native controls (date icons, checkboxes, scrollbars) follow the app's
+       theme, not the operating system's (#683). */
+    color-scheme: light;
+
     /* Cool neutrals: lightness unchanged from pure-grey baseline, small
        chroma added at hue ~264 (blue) so the palette reads as "cool grey"
        rather than flat grey, per design-system PRD. */
@@ -132,6 +136,8 @@
 }
 
 .dark {
+    color-scheme: dark;
+
     --background: oklch(0.145 0.012 264);
     --foreground: oklch(0.985 0.012 264);
     --card: oklch(0.205 0.012 264);
