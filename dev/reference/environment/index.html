@@ -1588,6 +1588,11 @@ not in this file: see below for the quick self-host, and
 <span class="c1"># are podman secrets the Quadlet unit mounts as files (&lt;NAME&gt;_FILE, #462).</span>
 <span class="c1">#</span>
 <span class="c1"># Per-host file: UAT and PROD differ ONLY in the domain-derived values below.</span>
+<span class="c1">#</span>
+<span class="c1"># On/off settings take true/false, yes/no, on/off or 1/0, in any case; the</span>
+<span class="c1"># *_MINUTES and *_SECONDS settings take a whole number above 0. Anything else</span>
+<span class="c1"># stops the app from starting, with an error naming the setting (#689). Blank</span>
+<span class="c1"># means the default. Write the value bare: no quotes, no comment after it.</span>
 
 <span class="c1"># Selects the production config path in app/config.py: with this unset the app</span>
 <span class="c1"># falls back to "development" and skips every WebAuthn RP ID / origin shape</span>
@@ -1608,7 +1613,8 @@ not in this file: see below for the quick self-host, and
 <span class="c1"># canonical origin (never "*"). Fails closed if a cross-origin path ever appears.</span>
 <span class="nv">CORS_ORIGINS</span><span class="o">=</span>https://dojo.example.com
 
-<span class="c1"># TLS terminates at Traefik; cookies must still be Secure.</span>
+<span class="c1"># TLS terminates at Traefik; cookies must still be Secure. The app refuses to</span>
+<span class="c1"># start in production with this off.</span>
 <span class="nv">COOKIE_SECURE</span><span class="o">=</span><span class="nb">true</span>
 
 <span class="c1"># Trust X-Forwarded-For for client IP (rate limiting). MUST be true</span>
