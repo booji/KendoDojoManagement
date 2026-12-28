@@ -25,8 +25,6 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 UNCONVERTED: frozenset[str] = frozenset(
     {
         # app/attendance
-        "app.attendance.repository:AbstractAttendanceRepository",
-        "app.attendance.repository:SqlAttendanceRepository",
         # app/auth: Auth Sessions
         "app.auth.auth_session_repository:AbstractAuthSessionRepository",
         "app.auth.auth_session_repository:SqlAuthSessionRepository",

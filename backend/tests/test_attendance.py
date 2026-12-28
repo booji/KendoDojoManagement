@@ -23,6 +23,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.attendance.dependencies import get_attendance_repo
+from app.attendance.repository import AttendanceFiguresRecord
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.main import app
@@ -807,9 +808,15 @@ async def test_summary_for_sessions_counts_and_flags_in_one_call() -> None:
 
     summary = await repo.summary_for_sessions(["s1", "s2", "unknown"], "member-1")
 
-    assert summary["s1"] == {"attendance_count": 2, "is_checked_in": True}
-    assert summary["s2"] == {"attendance_count": 1, "is_checked_in": False}
-    assert summary["unknown"] == {"attendance_count": 0, "is_checked_in": False}
+    assert summary["s1"] == AttendanceFiguresRecord(
+        attendance_count=2, is_checked_in=True
+    )
+    assert summary["s2"] == AttendanceFiguresRecord(
+        attendance_count=1, is_checked_in=False
+    )
+    assert summary["unknown"] == AttendanceFiguresRecord(
+        attendance_count=0, is_checked_in=False
+    )
     assert "s3" not in summary, "only the requested sessions are summarised"
 
 
