@@ -143,9 +143,7 @@ async def test_ical_endpoint_returns_valid_ical_structure(
 async def test_ical_feed_includes_vevent_with_summary(instance_repo, type_repo) -> None:
     """Each session instance must appear as a VEVENT with SUMMARY set to its title."""
     t = type_repo.seed(name="Men Waza Practice")
-    await _seed_instance(
-        instance_repo, title="Men Waza Practice", session_type_id=t["id"]
-    )
+    await _seed_instance(instance_repo, title="Men Waza Practice", session_type_id=t.id)
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
@@ -307,20 +305,20 @@ async def test_ical_feed_includes_all_upcoming_sessions(
     await _seed_instance(
         instance_repo,
         title="Session A",
-        session_type_id=ta["id"],
+        session_type_id=ta.id,
         instance_date="2099-06-02",
     )
     await _seed_instance(
         instance_repo,
         title="Session B",
-        session_type_id=tb["id"],
+        session_type_id=tb.id,
         instance_date="2099-06-09",
     )
     # Cancelled — must NOT appear
     await _seed_instance(
         instance_repo,
         title="Cancelled Session",
-        session_type_id=tc["id"],
+        session_type_id=tc.id,
         instance_date="2099-06-16",
         cancelled=True,
     )
@@ -360,13 +358,13 @@ async def test_ical_feed_multi_segment_single_vevent_envelope_no_leak(
                     "start_time": "18:30",
                     "duration_minutes": 70,  # ends 19:40
                     "coach_notes": "SECRET: footwork focus",
-                    "type_ids": [kihon["id"]],
+                    "type_ids": [kihon.id],
                 },
                 {
                     "start_time": "19:45",
                     "duration_minutes": 90,  # ends 21:15
                     "coach_notes": "SECRET: sparring pairs",
-                    "type_ids": [kihon["id"], jigeiko["id"]],
+                    "type_ids": [kihon.id, jigeiko.id],
                 },
             ],
             "location": "Main Dojo",

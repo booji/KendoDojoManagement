@@ -1,20 +1,13 @@
 from __future__ import annotations
 
-import copy
 from datetime import date, timedelta
 from typing import Any
 
-
-def _copy_segments(template: dict[str, Any]) -> list[dict[str, Any]]:
-    """Deep-copy a template's segments (and their type links) so that each
-    generated instance gets independently editable segment data — no shared
-    rows between the template and its generated instances, or between
-    sibling instances."""
-    return copy.deepcopy(template.get("segments") or [])
+from app.sessions.repository import SessionTemplateRecord
 
 
 def generate_instances(
-    template: dict[str, Any],
+    template: SessionTemplateRecord,
     horizon: date,
     existing_dates: set[str] | None = None,
 ) -> list[dict[str, Any]]:
@@ -30,17 +23,16 @@ def generate_instances(
     Each generated instance is given its own deep copy of the template's
     segments so subsequent edits to one instance never affect another.
     """
-    start = date.fromisoformat(template["start_date"])
+    start = date.fromisoformat(template.start_date)
     existing = existing_dates or set()
 
-    recurrence_days: list[int] = template.get("recurrence_days") or []
-    interval_weeks: int = max(1, template.get("interval_weeks") or 1)
+    recurrence_days = template.recurrence_days
+    interval_weeks = max(1, template.interval_weeks)
 
     # Fall back to old-style day_of_week if recurrence_days is empty
     if not recurrence_days:
-        dow = template.get("day_of_week")
-        if dow is not None:
-            recurrence_days = [dow]
+        if template.day_of_week is not None:
+            recurrence_days = [template.day_of_week]
         else:
             return []
 
@@ -54,14 +46,16 @@ def generate_instances(
             if iso not in existing:
                 instances.append(
                     {
-                        "title": template["title"],
+                        "title": template.title,
                         "date": iso,
                         "original_date": iso,
-                        "template_id": template["id"],
-                        "location": template.get("location"),
-                        "info": template.get("info"),
-                        "coach_notes": template.get("coach_notes"),
-                        "segments": _copy_segments(template),
+                        "template_id": template.id,
+                        "location": template.location,
+                        "info": template.info,
+                        "coach_notes": template.coach_notes,
+                        # Dumped per instance: a deep copy, shared with neither
+                        # the template nor a sibling.
+                        "segments": [s.model_dump() for s in template.segments],
                     }
                 )
             current += timedelta(weeks=interval_weeks)
@@ -87,9 +81,9 @@ def add_months(d: date, months: int) -> date:
     return date(year, month, min(d.day, max_day))
 
 
-def covered_dates(template: dict[str, Any]) -> set[str]:
+def covered_dates(template: SessionTemplateRecord) -> set[str]:
     """The full set of ISO date strings a template's recurrence covers across
     its start_date..end_date range — the source of truth for delta
     regeneration (add newly-covered dates, remove no-longer-covered ones)."""
-    horizon = date.fromisoformat(template["end_date"])
+    horizon = date.fromisoformat(template.end_date)
     return {inst["date"] for inst in generate_instances(template, horizon)}
