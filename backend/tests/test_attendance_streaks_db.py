@@ -26,6 +26,7 @@ from app.main import app
 from app.members.repository import SqlMemberRepository
 from app.reports import figures
 from app.reports.repository import SqlReportRepository
+from app.reports.schemas import AttendanceStreakRead
 from app.reports.streaks import year_start
 from app.sessions.repository import SqlSessionInstanceRepository
 
@@ -78,7 +79,9 @@ async def _attend(
     )
 
 
-async def _streaks(db, statuses=("active",), today: date = _TODAY) -> list[dict]:
+async def _streaks(
+    db, statuses=("active",), today: date = _TODAY
+) -> list[AttendanceStreakRead]:
     db.expire_all()
     repo = SqlReportRepository(db)
     return figures.attendance_streaks(
@@ -96,7 +99,9 @@ async def test_a_member_s_streak_carries_their_name_and_weeks(db_client) -> None
         await _attend(db_client, await _session(db_client, day), kenji)
 
     assert await _streaks(db_client) == [
-        {"member_id": kenji, "display_name": "Kenji", "weeks": 4, "running": True}
+        AttendanceStreakRead(
+            member_id=kenji, display_name="Kenji", weeks=4, running=True
+        )
     ]
 
 
@@ -111,7 +116,7 @@ async def test_a_cancelled_session_neither_breaks_nor_extends_a_streak(
     await _attend(db_client, await _session(db_client, _WEEKS[3], True), member)
 
     [streak] = await _streaks(db_client)
-    assert (streak["display_name"], streak["weeks"]) == ("Ai Sato", 2)
+    assert (streak.display_name, streak.weeks) == ("Ai Sato", 2)
 
 
 async def test_only_members_of_the_chosen_statuses_are_ranked(db_client) -> None:
@@ -125,7 +130,7 @@ async def test_only_members_of_the_chosen_statuses_are_ranked(db_client) -> None
 
     ranked = await _streaks(db_client, ("inactive", "archived"))
 
-    assert {s["member_id"] for s in ranked} == {
+    assert {s.member_id for s in ranked} == {
         by_status["inactive"],
         by_status["archived"],
     }
@@ -151,7 +156,7 @@ async def test_the_ten_longest_streaks_come_longest_first(db_client) -> None:
 
     ranked = await _streaks(db_client)
 
-    assert [(s["display_name"], s["weeks"]) for s in ranked] == [
+    assert [(s.display_name, s.weeks) for s in ranked] == [
         ("Al Sato", 4),
         ("Bo Sato", 4),
         *[(f"M{i:02} Sato", 1) for i in range(8)],

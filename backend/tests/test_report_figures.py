@@ -14,6 +14,15 @@ import pytest
 from app.grades.schemas import Grade
 from app.reports import figures
 from app.reports.facts import HeldSession, ReportMember
+from app.reports.schemas import (
+    AbsentMemberRead,
+    AttendanceRateRead,
+    AttendanceStreakRead,
+    GradeCountRead,
+    MembersReportRow,
+    SessionAttendanceRead,
+    SessionHeadcountRead,
+)
 
 # The Thursdays of March 2026.
 THURSDAYS = [date(2026, 3, d) for d in (5, 12, 19, 26)]
@@ -85,13 +94,13 @@ def test_member_rates(join_date, status, attended, expected) -> None:
         []
         if expected is None
         else [
-            {
-                "member_id": "m",
-                "display_name": "M Sato",
-                "sessions_attended": expected[0],
-                "total_sessions": expected[1],
-                "attendance_rate": expected[2],
-            }
+            AttendanceRateRead(
+                member_id="m",
+                display_name="M Sato",
+                sessions_attended=expected[0],
+                total_sessions=expected[1],
+                attendance_rate=expected[2],
+            )
         ]
     )
 
@@ -101,7 +110,7 @@ def test_two_sessions_on_one_day_count_separately_in_a_rate() -> None:
 
     [row] = figures.member_rates(_held(day, day, day), {"m": [day, day]}, [_member()])
 
-    assert (row["sessions_attended"], row["total_sessions"]) == (2, 3)
+    assert (row.sessions_attended, row.total_sessions) == (2, 3)
 
 
 # --- Top 10 Attendance Rates ------------------------------------------------
@@ -109,7 +118,7 @@ def test_two_sessions_on_one_day_count_separately_in_a_rate() -> None:
 
 def _top(held, attended, members, statuses=("active",)) -> list[str]:
     rows = figures.top_attendance_rates(held, attended, members, statuses)
-    return [r["member_id"] for r in rows]
+    return [r.member_id for r in rows]
 
 
 @pytest.mark.parametrize(("held", "ranked"), [(3, []), (4, ["m"])])
@@ -193,9 +202,15 @@ def test_streaks_rank_longest_first_then_by_name() -> None:
     )
 
     assert rows == [
-        {"member_id": "cy", "display_name": "Cy Sato", "weeks": 3, "running": True},
-        {"member_id": "al", "display_name": "Al Sato", "weeks": 2, "running": True},
-        {"member_id": "bo", "display_name": "Bo Sato", "weeks": 2, "running": False},
+        AttendanceStreakRead(
+            member_id="cy", display_name="Cy Sato", weeks=3, running=True
+        ),
+        AttendanceStreakRead(
+            member_id="al", display_name="Al Sato", weeks=2, running=True
+        ),
+        AttendanceStreakRead(
+            member_id="bo", display_name="Bo Sato", weeks=2, running=False
+        ),
     ]
 
 
@@ -203,7 +218,7 @@ def _streaks(members, attended, statuses=("active",)) -> list[tuple[str, int]]:
     rows = figures.attendance_streaks(
         _held(*THURSDAYS), attended, members, statuses, TODAY
     )
-    return [(r["member_id"], r["weeks"]) for r in rows]
+    return [(r.member_id, r.weeks) for r in rows]
 
 
 def test_attendance_before_joining_counts_toward_a_streak() -> None:
@@ -265,13 +280,13 @@ def test_absent_members(join_date, attended, expected) -> None:
         []
         if expected is None
         else [
-            {
-                "member_id": "m",
-                "display_name": "M Sato",
-                "email": "m@dojo.test",
-                "last_attended": expected[0],
-                "days_absent": expected[1],
-            }
+            AbsentMemberRead(
+                member_id="m",
+                display_name="M Sato",
+                email="m@dojo.test",
+                last_attended=expected[0],
+                days_absent=expected[1],
+            )
         ]
     )
 
@@ -290,7 +305,7 @@ def test_the_longest_absent_come_first_then_by_surname_and_first_name() -> None:
         {"b": [day], "c": [day], "d": [day]}, members, ["active"], TODAY
     )
 
-    assert [r["member_id"] for r in rows] == ["a", "b", "c", "d"]
+    assert [r.member_id for r in rows] == ["a", "b", "c", "d"]
 
 
 def test_only_the_chosen_statuses_are_absent_members() -> None:
@@ -298,7 +313,7 @@ def test_only_the_chosen_statuses_are_absent_members() -> None:
 
     rows = figures.absent_members({}, members, ["inactive", "suspended"], TODAY)
 
-    assert [r["member_id"] for r in rows] == ["inactive", "suspended"]
+    assert [r.member_id for r in rows] == ["inactive", "suspended"]
 
 
 # --- Grade distribution -----------------------------------------------------
@@ -329,7 +344,7 @@ def test_grade_distribution(grades, expected) -> None:
     rows = figures.grade_distribution(members, ["active"])
 
     assert rows == [
-        {"grade": g, "display_name": name, "count": n} for g, name, n in expected
+        GradeCountRead(grade=g, display_name=name, count=n) for g, name, n in expected
     ]
 
 
@@ -342,7 +357,7 @@ def test_only_the_chosen_statuses_are_in_the_grade_distribution() -> None:
 
     rows = figures.grade_distribution(members, ["inactive", "archived"])
 
-    assert [(r["grade"], r["count"]) for r in rows] == [("MUKYUU", 2)]
+    assert [(r.grade, r.count) for r in rows] == [("MUKYUU", 2)]
 
 
 # --- Session and Member rows ------------------------------------------------
@@ -352,10 +367,10 @@ def test_headcount_splits_members_and_visitors_and_the_report_adds_them() -> Non
     held = [HeldSession("s", THURSDAYS[0], members=2, visitors=1)]
 
     assert figures.headcount(held) == [
-        {"session_id": "s", "date": "2026-03-05", "members": 2, "visitors": 1}
+        SessionHeadcountRead(session_id="s", date="2026-03-05", members=2, visitors=1)
     ]
     assert figures.attendance_report(held) == [
-        {"session_id": "s", "date": "2026-03-05", "headcount": 3}
+        SessionAttendanceRead(session_id="s", date="2026-03-05", headcount=3)
     ]
 
 
@@ -371,11 +386,11 @@ def test_the_members_report_names_and_numbers_the_grade(
     grade, short_name, number
 ) -> None:
     assert figures.members_report([_member(status="archived", grade=grade)]) == [
-        {
-            "member_id": "m",
-            "display_name": "M Sato",
-            "join_date": "2025-01-01",
-            "current_grade": short_name,
-            "grade_number": number,
-        }
+        MembersReportRow(
+            member_id="m",
+            display_name="M Sato",
+            join_date="2025-01-01",
+            current_grade=short_name,
+            grade_number=number,
+        )
     ]
