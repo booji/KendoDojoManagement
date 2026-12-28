@@ -11,18 +11,19 @@ behaviour (localStorage, dark-class toggling, cycle order, keyboard navigation,
 sidebar visibility); the server reconcile is covered by the preferences tests.
 """
 
-import base64
 import uuid
 
 import pytest
 import requests
-from playwright.sync_api import BrowserContext, Locator, Page, expect
+from playwright.sync_api import BrowserContext, Page, expect
 
 from app.auth.schemas import AccountClaims
 from tests.e2e_support import (
     API_URL,
     complete_onboarding,
+    contrast,
     login_as,
+    pixel_luminances,
 )
 
 BASE_URL = "http://localhost:5173"
@@ -403,43 +404,6 @@ def test_toggling_the_theme_updates_the_cookie_for_the_next_load(browser) -> Non
 _VISIBLE = 3.0
 
 
-def _luminances(target: Locator) -> list[list[float]]:
-    """WCAG relative luminance of each pixel ``target`` paints, row by row.
-
-    Native controls have no DOM to query, so only the pixels show their colour.
-    """
-    shot = base64.b64encode(target.screenshot(animations="disabled")).decode()
-    return target.page.evaluate(
-        """async (png) => {
-            const img = new Image()
-            img.src = `data:image/png;base64,${png}`
-            await img.decode()
-            const canvas = document.createElement("canvas")
-            canvas.width = img.width
-            canvas.height = img.height
-            const ctx = canvas.getContext("2d")
-            ctx.drawImage(img, 0, 0)
-            const { data } = ctx.getImageData(0, 0, img.width, img.height)
-            const linear = (byte) => {
-                const c = byte / 255
-                return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
-            }
-            return Array.from({ length: img.height }, (_, y) =>
-                Array.from({ length: img.width }, (_, x) => {
-                    const i = (y * img.width + x) * 4
-                    return 0.2126 * linear(data[i])
-                        + 0.7152 * linear(data[i + 1])
-                        + 0.0722 * linear(data[i + 2])
-                }))
-        }""",
-        shot,
-    )
-
-
-def _contrast(a: float, b: float) -> float:
-    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
-
-
 @pytest.mark.parametrize(
     ("theme", "os_theme"),
     [("dark", "light"), ("dark", "dark"), ("light", "dark"), ("light", "light")],
@@ -454,20 +418,20 @@ def test_native_controls_follow_the_app_theme(
         page.get_by_role("button", name="Add Member").click()
         dialog = page.get_by_role("dialog")
 
-        field = _luminances(dialog.get_by_label("Date of birth"))
+        field = pixel_luminances(dialog.get_by_label("Date of birth"))
         middle = field[len(field) // 2]
         # The icon sits in the last 30px; stop short of the field's own border.
         # The empty stretch left of it is the field's background.
         background = middle[-60]
         icon = max(
-            _contrast(pixel, background) for row in field[8:-8] for pixel in row[-30:-4]
+            contrast(pixel, background) for row in field[8:-8] for pixel in row[-30:-4]
         )
         assert icon >= _VISIBLE, f"date icon contrast is only {icon:.2f}:1"
 
-        box = _luminances(dialog.get_by_role("checkbox", name="Is coach"))
+        box = pixel_luminances(dialog.get_by_role("checkbox", name="Is coach"))
         surface = box[0][0]
-        fill = _contrast(box[len(box) // 2][len(box[0]) // 2], surface)
-        outline = max(_contrast(pixel, surface) for row in box for pixel in row)
+        fill = contrast(box[len(box) // 2][len(box[0]) // 2], surface)
+        outline = max(contrast(pixel, surface) for row in box for pixel in row)
         assert outline >= _VISIBLE, f"checkbox contrast is only {outline:.2f}:1"
         assert fill < _VISIBLE, f"unticked checkbox glares at {fill:.2f}:1"
     finally:

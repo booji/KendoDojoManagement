@@ -11,7 +11,13 @@ import pytest
 import requests
 from playwright.sync_api import Locator, Page, expect
 
-from tests.e2e_support import API_URL, BASE_URL, authenticate
+from tests.e2e_support import (
+    API_URL,
+    BASE_URL,
+    authenticate,
+    list_with,
+    make_token,
+)
 
 _WIDTHS = [768, 800, 1024, 1280]
 
@@ -73,12 +79,23 @@ def _create_long_session(token: str) -> tuple[dict, dict]:
     return session, session_type
 
 
+@pytest.mark.parametrize("role", ["admin", "member"])
 @pytest.mark.parametrize("width", _WIDTHS)
-def test_check_in_needs_no_sideways_scroll(page: Page, width: int) -> None:
-    token = authenticate(page, "admin")
-    session, _ = _create_long_session(token)
+def test_check_in_needs_no_sideways_scroll(page: Page, width: int, role: str) -> None:
+    admin_token = make_token("admin")
+    session, _ = _create_long_session(admin_token)
+    cancelled, _ = _create_long_session(admin_token)
+    list_with(page, "/sessions", cancelled["id"], cancelled=True)
+    authenticate(page, role)
 
     _open(page, width, "/sessions")
+    badge = (
+        page.get_by_role("row")
+        .filter(has_text=cancelled["title"])
+        .get_by_text("Cancelled", exact=True)
+    )
+    _expect_inside_table_frame(badge)
+
     row = page.get_by_role("row").filter(has_text=session["title"])
     check_in = row.get_by_role("button", name="Check in to this session")
     _expect_inside_table_frame(check_in)
@@ -90,14 +107,14 @@ def test_check_in_needs_no_sideways_scroll(page: Page, width: int) -> None:
 
 
 def test_session_page_shows_what_the_table_hides(page: Page) -> None:
-    """At 768px the table leaves out Location and Type, so neither may be cut
-    off on the Session's own page."""
+    """At 768px the table leaves out Location, Type, Duration and Attendees, so
+    the Session's own page has each of them, uncut."""
     token = authenticate(page, "admin")
     session, session_type = _create_long_session(token)
 
     _open(page, 768, f"/sessions/{session['id']}")
     card = page.locator('[data-slot="card"]').first
-    for text in (session["location"], session_type["name"]):
+    for text in (session["location"], session_type["name"], "120 min"):
         value = card.get_by_text(text, exact=True)
         expect(value).to_be_visible()
         clipped = value.evaluate(
@@ -111,11 +128,12 @@ def test_session_page_shows_what_the_table_hides(page: Page) -> None:
         )
         assert clipped <= 0, f"{text!r} runs {clipped}px past the card"
 
+    page.get_by_role("button", name="Attendance (0)").click()
+    expect(page.get_by_text("No attendees yet.")).to_be_in_viewport()
 
-@pytest.mark.parametrize("width", _WIDTHS)
-def test_federation_edit_needs_no_sideways_scroll(page: Page, width: int) -> None:
-    token = authenticate(page, "admin")
-    federation = _post(
+
+def _create_long_federation(token: str) -> dict:
+    return _post(
         token,
         "/federations",
         {
@@ -127,6 +145,31 @@ def test_federation_edit_needs_no_sideways_scroll(page: Page, width: int) -> Non
         },
     )
 
+
+@pytest.mark.parametrize("width", _WIDTHS)
+def test_federation_edit_needs_no_sideways_scroll(page: Page, width: int) -> None:
+    token = authenticate(page, "admin")
+    active = _create_long_federation(token)
+    inactive = _create_long_federation(token)
+    list_with(page, "/federations", inactive["id"], is_active=False)
+
     _open(page, width, "/admin/settings/federations")
-    edit = page.get_by_role("button", name=f"Edit {federation['name']}")
-    _expect_inside_table_frame(edit)
+    expect(page.get_by_text("Inactive", exact=True)).to_be_visible()
+    for federation in (active, inactive):
+        edit = page.get_by_role("button", name=f"Edit {federation['name']}")
+        _expect_inside_table_frame(edit)
+
+
+def test_federation_edit_dialog_has_the_pin_the_table_hides(page: Page) -> None:
+    token = authenticate(page, "admin")
+    federation = _create_long_federation(token)
+
+    _open(page, 768, "/admin/settings/federations")
+    row = page.get_by_role("row").filter(has_text=federation["name"])
+    expect(row.get_by_role("button", name="Pin federation")).to_be_hidden()
+
+    row.get_by_role("button", name=f"Edit {federation['name']}").click()
+    pinned = page.get_by_role("dialog").get_by_role("switch", name="Pinned")
+    expect(pinned).to_be_in_viewport()
+    pinned.click()
+    expect(pinned).to_be_checked()
