@@ -47,8 +47,6 @@ UNCONVERTED: frozenset[str] = frozenset(
         "app.grades.repository:AbstractGradeRepository",
         "app.grades.repository:SqlGradeRepository",
         # app/members
-        "app.members.repository:AbstractMemberRepository",
-        "app.members.repository:SqlMemberRepository",
         # app/sessions: Session Types
         "app.sessions.repository:AbstractSessionTypeRepository",
         "app.sessions.repository:SqlSessionTypeRepository",

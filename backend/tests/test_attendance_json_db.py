@@ -35,7 +35,7 @@ async def member_id(db_client) -> str:
             "membership_status": "active",
         }
     )
-    return member["id"]
+    return member.id
 
 
 @pytest.fixture

@@ -55,6 +55,7 @@ from app.attendance.repository import (
 from app.auth.account_repository import AccountRecord
 from app.grades.repository import AbstractGradeRepository
 from app.grades.schemas import Grade
+from app.members.repository import MemberRecord
 from app.reports.facts import HeldSession, ReportMember
 from app.sessions.repository import _minutes_between, _segments_envelope
 from app.settings.repository import DEFAULT_DOJO_SETTINGS, DojoSettingsRecord
@@ -617,79 +618,72 @@ class InMemoryMemberRepository:
     }
 
     def __init__(self, records: list[dict[str, Any]] | None = None) -> None:
-        self._store: dict[str, dict[str, Any]] = {}
+        self._store: dict[str, MemberRecord] = {}
         for record in records or []:
             self._insert(record)
 
     # -- seeding ------------------------------------------------------------
 
-    def seed(self, **overrides: Any) -> dict[str, Any]:
+    def seed(self, **overrides: Any) -> MemberRecord:
         return self._insert(overrides)
 
-    def _insert(self, data: dict[str, Any]) -> dict[str, Any]:
+    def _insert(self, data: dict[str, Any]) -> MemberRecord:
         row = _stored_member(_row(self._DEFAULTS, data))
         row["id"] = row["id"] or str(uuid.uuid4())
         row["join_date"] = row["join_date"] or date.today().isoformat()
-        self._store[row["id"]] = row
-        return dict(row)
+        record = MemberRecord(**row)
+        self._store[record.id] = record
+        return record
 
     # -- interface ----------------------------------------------------------
 
-    async def get(self, member_id: str) -> dict[str, Any] | None:
-        row = self._store.get(member_id)
-        return dict(row) if row else None
+    async def get(self, member_id: str) -> MemberRecord | None:
+        return self._store.get(member_id)
 
-    async def get_by_email(self, email: str) -> dict[str, Any] | None:
+    async def get_by_email(self, email: str) -> MemberRecord | None:
         # An erased member has a NULL email; Postgres never matches those with
         # ``=``, so neither does this.
         if email is None:
             return None
-        return next(
-            (dict(r) for r in self._store.values() if r["email"] == email), None
-        )
+        return next((r for r in self._store.values() if r.email == email), None)
 
-    async def get_by_user_id(self, user_id: str) -> dict[str, Any] | None:
-        return next(
-            (dict(r) for r in self._store.values() if r["user_id"] == user_id), None
-        )
+    async def get_by_user_id(self, user_id: str) -> MemberRecord | None:
+        return next((r for r in self._store.values() if r.user_id == user_id), None)
 
-    async def add(self, data: dict[str, Any]) -> dict[str, Any]:
+    async def add(self, data: dict[str, Any]) -> MemberRecord:
         if await self.get_by_email(data.get("email")):
             raise ValueError(f"Member with email '{data['email']}' already exists")
         return self._insert(data)
 
-    async def update(
-        self, member_id: str, data: dict[str, Any]
-    ) -> dict[str, Any] | None:
-        row = self._store.get(member_id)
-        if row is None:
+    async def update(self, member_id: str, data: dict[str, Any]) -> MemberRecord | None:
+        record = self._store.get(member_id)
+        if record is None:
             return None
-        updates = _stored_member(_row(self._DEFAULTS, data)) if data else {}
-        for key in data:
-            row[key] = updates[key]
-        return dict(row)
+        updated = MemberRecord(**_stored_member(_row(record.model_dump(), data)))
+        self._store[member_id] = updated
+        return updated
 
     async def list(
         self,
         status: str | None = None,
         search: str | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[MemberRecord]:
         rows = list(self._store.values())
         if status is not None:
-            rows = [r for r in rows if r["membership_status"] == status]
+            rows = [r for r in rows if r.membership_status == status]
         else:
             # Archived members are shelved out of the default roster.
-            rows = [r for r in rows if r["membership_status"] != "archived"]
+            rows = [r for r in rows if r.membership_status != "archived"]
         if search is not None:
             term = search.lower()
             rows = [
                 r
                 for r in rows
-                if term in (r["first_name"] or "").lower()
-                or term in (r["surname"] or "").lower()
-                or term in (r["email"] or "").lower()
+                if term in r.first_name.lower()
+                or term in r.surname.lower()
+                or term in (r.email or "").lower()
             ]
-        return [dict(r) for r in rows]
+        return rows
 
 
 class InMemoryAuthSessionRepository:

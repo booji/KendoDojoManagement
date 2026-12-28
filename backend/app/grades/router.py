@@ -133,7 +133,7 @@ async def propose_member_grade(
             status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
         )
 
-    if member.get("user_id") != claims.sub:
+    if member.user_id != claims.sub:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You may only propose a grade for your own record",
@@ -184,7 +184,7 @@ async def get_current_grade(
             status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
         )
 
-    if claims.role != "admin" and member.get("user_id") != claims.sub:
+    if claims.role != "admin" and member.user_id != claims.sub:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Access denied"
         )
@@ -221,7 +221,7 @@ async def get_grade_history(
         )
 
     if claims.role != "admin":
-        if member.get("user_id") != claims.sub:
+        if member.user_id != claims.sub:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN, detail="Access denied"
             )

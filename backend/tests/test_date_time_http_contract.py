@@ -67,7 +67,7 @@ async def _member(session) -> str:
             "join_date": date(2026, 1, 1),
         }
     )
-    return member["id"]
+    return member.id
 
 
 async def _session(session) -> str:
