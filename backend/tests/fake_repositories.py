@@ -35,6 +35,7 @@ there is exactly one definition of a session's displayed time.
 
 from __future__ import annotations
 
+import builtins
 import json
 import uuid
 from dataclasses import replace
@@ -47,6 +48,7 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 
 from app.auth.account_repository import AccountRecord
+from app.federations.repository import FederationRecord
 from app.grades.repository import AbstractGradeRepository
 from app.grades.schemas import Grade
 from app.reports.facts import HeldSession, ReportMember
@@ -1025,6 +1027,83 @@ class InMemoryGradeRepository(AbstractGradeRepository):
             for r in self._by_date()
             if r["status"] == "pending"
         ]
+
+
+# ---------------------------------------------------------------------------
+# Federations
+# ---------------------------------------------------------------------------
+
+
+class InMemoryFederationRepository:
+    """Seeded with the fields each Federation starts from."""
+
+    def __init__(self, seed: list[dict[str, Any]] | None = None) -> None:
+        self._store: dict[str, FederationRecord] = {}
+        for data in seed or []:
+            self._insert(data)
+
+    def _insert(self, data: dict[str, Any]) -> FederationRecord:
+        unknown = set(data) - set(FederationRecord.model_fields)
+        if unknown:
+            raise TypeError(f"{sorted(unknown)} is not a column of federations")
+        # The table's own defaults.
+        fields = {
+            "id": str(uuid.uuid4()),
+            "abbreviation": None,
+            "iso_code": None,
+            "website": None,
+            "continental_grouping": None,
+            "type": None,
+            "is_pinned": False,
+            "is_active": True,
+            **data,
+        }
+        record = FederationRecord(**fields)
+        self._store[record.id] = record
+        return record
+
+    async def get(self, federation_id: str) -> FederationRecord | None:
+        return self._store.get(federation_id)
+
+    async def add(self, data: dict[str, Any]) -> FederationRecord:
+        return self._insert(data)
+
+    async def update(
+        self, federation_id: str, data: dict[str, Any]
+    ) -> FederationRecord | None:
+        record = self._store.get(federation_id)
+        if record is None:
+            return None
+        return self._insert({**record.model_dump(), **data})
+
+    async def deactivate(self, federation_id: str) -> FederationRecord | None:
+        return await self.update(federation_id, {"is_active": False})
+
+    async def list(
+        self,
+        type: str | None = None,
+        continental_grouping: str | None = None,
+        search: str | None = None,
+        include_inactive: bool = False,
+    ) -> builtins.list[FederationRecord]:
+        term = (search or "").lower()
+        return sorted(
+            (
+                r
+                for r in self._store.values()
+                if (include_inactive or r.is_active)
+                and (type is None or r.type == type)
+                and (
+                    continental_grouping is None
+                    or r.continental_grouping == continental_grouping
+                )
+                and (
+                    r.name.lower().startswith(term)
+                    or (r.abbreviation or "").lower().startswith(term)
+                )
+            ),
+            key=lambda r: (not r.is_pinned, r.name),
+        )
 
 
 # ---------------------------------------------------------------------------

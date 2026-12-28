@@ -18,9 +18,8 @@ import re
 import sys
 import urllib.request
 from html.parser import HTMLParser
-from typing import Any
 
-from app.federations.fik_catalogue import CATALOGUE_PATH, validate
+from app.federations.fik_catalogue import CATALOGUE_PATH, FikAffiliate, validate
 
 URL = "https://www.kendo-fik.org/organization/affiliate"
 
@@ -184,15 +183,15 @@ def _website(value: str | None) -> str | None:
     return "https://" + re.sub(r"^https?://", "", first, flags=re.I)
 
 
-def parse_affiliates(html: str) -> list[dict[str, Any]]:
-    """The affiliate records on the FIK page. Raises LayoutError on anything
+def parse_affiliates(html: str) -> list[FikAffiliate]:
+    """The affiliates on the FIK page. Raises LayoutError on anything
     this parser does not recognise; the result passes the schema check."""
     collector = _Collector()
     collector.feed(html)
     collector.close()
     if not collector.entries:
         raise LayoutError("No affiliate entries found: the page layout changed")
-    records = []
+    affiliates = []
     for continent, heading, fields in collector.entries:
         grouping = _GROUPINGS.get(continent)
         if grouping is None:
@@ -219,32 +218,38 @@ def parse_affiliates(html: str) -> list[dict[str, Any]]:
             if not name:
                 raise LayoutError(f"Entry {heading!r} has no organisation name")
             key, type_ = iso, "Special Status" if special else "National"
-        records.append(
-            {
-                "source_key": key,
-                "name": name,
-                "iso_code": iso,
-                "continental_grouping": grouping,
-                "website": _website(values.get("homepage")),
-                "type": type_,
-            }
-        )
+        try:
+            affiliate = FikAffiliate.model_validate(
+                {
+                    "source_key": key,
+                    "name": name,
+                    "iso_code": iso,
+                    "continental_grouping": grouping,
+                    "website": _website(values.get("homepage")),
+                    "type": type_,
+                }
+            )
+        except ValueError as exc:
+            raise LayoutError(f"Entry {heading!r}: {exc}") from exc
+        affiliates.append(affiliate)
     try:
-        validate(records)
+        validate(affiliates)
     except ValueError as exc:
         raise LayoutError(str(exc)) from exc
-    return records
+    return affiliates
 
 
 def main() -> None:
     request = urllib.request.Request(URL, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(request, timeout=30) as response:
         html = response.read().decode("utf-8")
-    records = parse_affiliates(html)
+    affiliates = parse_affiliates(html)
     CATALOGUE_PATH.write_text(
-        json.dumps(records, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        json.dumps([a.model_dump() for a in affiliates], indent=2, ensure_ascii=False)
+        + "\n",
+        encoding="utf-8",
     )
-    print(f"Wrote {len(records)} affiliates to {CATALOGUE_PATH}", file=sys.stderr)
+    print(f"Wrote {len(affiliates)} affiliates to {CATALOGUE_PATH}", file=sys.stderr)
 
 
 if __name__ == "__main__":
