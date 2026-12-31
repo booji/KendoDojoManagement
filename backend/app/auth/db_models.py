@@ -120,10 +120,18 @@ class Invite(UUIDBase):
     issued_by: Mapped[str | None] = mapped_column(
         # SET NULL rather than RESTRICT: erasure deletes the Account row, and an
         # admin who once issued an invite must not become un-erasable. The
-        # invite itself is still worth keeping as an audit record.
+        # invite itself is still worth keeping: it is another Member's.
         UUIDType(),
         ForeignKey("accounts.id", ondelete="SET NULL"),
         nullable=True,
+    )
+    # The Member who redeemed it, NULL until then. Erasure finds the Invite by
+    # this once an Admin has changed the Member's email (#711).
+    member_id: Mapped[str | None] = mapped_column(
+        UUIDType(),
+        ForeignKey("members.id", name="fk_invites_member_id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
     )
     redeemed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

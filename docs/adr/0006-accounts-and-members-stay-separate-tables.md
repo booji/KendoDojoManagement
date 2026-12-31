@@ -15,7 +15,8 @@ for three reasons.
   column nulled: two tables sharing one row. (Grade history is deleted on
   erasure, not kept: a grade and the date it was awarded can single out a
   kendoka even under "Deleted member", so keeping it would not be erasure —
-  #447.)
+  #447. The Member's Invites are deleted too: each holds their name and
+  email — #711.)
 - **They are read under different trust conditions.** Accounts are looked up
   by the unauthenticated registration and login endpoints, where enumeration
   and timing parity have had real work (#239, #267, #300). Members hold the

@@ -29,19 +29,26 @@ Planned contract (see .claude task brief for issue #229 for full detail):
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import text
+from sqlalchemy import insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.account_repository import SqlAccountRepository
+from app.auth.db_models import Account, Invite
+from app.auth.dependencies import get_passkey_ceremony
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
+from app.auth.passkey_ceremony import PasskeyCeremony
+from app.auth.passkey_repository import SqlPasskeyRepository
 from app.auth.schemas import AccountClaims
 from app.main import app
 from app.members.repository import MemberRecord
-from tests.account_support import seed_account
+from tests.account_support import seed_account, seed_member
 from tests.fake_repositories import InMemoryMemberRepository, RecordingUnitOfWork
+from tests.test_passkey_ceremony import StubVerifier
 
 # ---------------------------------------------------------------------------
 # Lazy import of the not-yet-existing erasure module.
@@ -600,6 +607,140 @@ async def test_erase_succeeds_when_the_members_account_issued_an_admin_recovery_
     )
     assert str(token["user_id"]) == actor_id
     assert token["created_by_id"] is None
+
+
+async def _seed_invite(
+    session: AsyncSession, email: str, *, redeemed: bool = False, **values: Any
+) -> str:
+    invite_id = str(uuid.uuid4())
+    await session.execute(
+        insert(Invite).values(
+            id=invite_id,
+            email=email,
+            first_name="Taro",
+            surname="Yamada",
+            token_hash=uuid.uuid4().hex,
+            expires_at=datetime.now(UTC) + timedelta(days=1),
+            redeemed_at=datetime.now(UTC) if redeemed else None,
+            **values,
+        )
+    )
+    return invite_id
+
+
+async def _member_of(session: AsyncSession, account_id: str) -> str:
+    return (
+        await session.execute(select(Account.member_id).where(Account.id == account_id))
+    ).scalar_one()
+
+
+async def _erase_and_list_invites(member_id: str) -> set[str]:
+    """Erase the Member, then the ids of the Invites an Admin still sees."""
+    app.dependency_overrides[REQUIRE_ADMIN] = lambda: AccountClaims(
+        sub=str(uuid.uuid4()), email="actor@dojo.test", role="admin"
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test/api"
+    ) as c:
+        response = await c.post(f"/members/{member_id}/erase")
+        assert response.status_code == 200, response.text
+        invites = await c.get("/auth/admin/invites")
+    return {invite["id"] for invite in invites.json()}
+
+
+async def test_erase_deletes_the_invite_the_member_redeemed(
+    db_client: AsyncSession,
+) -> None:
+    """An Invite holds the Member's name and email (#711)."""
+    email = f"taro-{uuid.uuid4()}@dojo.test"
+    account_id = await seed_account(db_client, email, membership_status="archived")
+    invite_id = await _seed_invite(db_client, email, redeemed=True)
+
+    remaining = await _erase_and_list_invites(await _member_of(db_client, account_id))
+
+    assert invite_id not in remaining
+
+
+async def test_erase_deletes_a_redeemed_invite_after_an_admin_changed_the_email(
+    db_client: AsyncSession,
+) -> None:
+    """Redeeming links the Invite to the Member, so erasure finds it when its
+    email no longer matches theirs (#711)."""
+    actor_id = await seed_account(
+        db_client, f"actor-{uuid.uuid4()}@dojo.test", role="admin"
+    )
+    app.dependency_overrides[get_passkey_ceremony] = lambda: PasskeyCeremony(
+        SqlAccountRepository(db_client), SqlPasskeyRepository(db_client), StubVerifier()
+    )
+    app.dependency_overrides[REQUIRE_ADMIN] = lambda: AccountClaims(
+        sub=actor_id, email="actor@dojo.test", role="admin"
+    )
+    old_email = f"old-{uuid.uuid4()}@dojo.test"
+    member_id = await seed_member(db_client, old_email)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test/api"
+    ) as c:
+        minted = (
+            await c.post(
+                "/auth/admin/invites",
+                json={"email": old_email, "first_name": "Taro", "surname": "Yamada"},
+            )
+        ).json()
+        await c.post("/auth/invites/redeem/begin", json={"token": minted["token"]})
+        redeemed = await c.post(
+            "/auth/invites/redeem/complete",
+            json={
+                "token": minted["token"],
+                "credential": {
+                    "id": "ZmFrZQ",
+                    "rawId": "ZmFrZQ",
+                    "response": {},
+                    "type": "public-key",
+                },
+            },
+        )
+        assert redeemed.status_code == 201, redeemed.text
+        changed = await c.put(
+            f"/members/{member_id}",
+            json={
+                "email": f"new-{uuid.uuid4()}@dojo.test",
+                "membership_status": "archived",
+            },
+        )
+        assert changed.status_code == 200, changed.text
+
+    assert minted["id"] not in await _erase_and_list_invites(member_id)
+
+
+async def test_erase_deletes_unredeemed_invites_to_the_members_current_email(
+    db_client: AsyncSession,
+) -> None:
+    email = f"taro-{uuid.uuid4()}@dojo.test"
+    member_id = await seed_member(db_client, email, membership_status="archived")
+    pending = await _seed_invite(db_client, email)
+    revoked = await _seed_invite(db_client, email, revoked_at=datetime.now(UTC))
+
+    assert not {pending, revoked} & await _erase_and_list_invites(member_id)
+
+
+async def test_erase_keeps_other_peoples_invites(db_client: AsyncSession) -> None:
+    """Another Member's, and any the erased Member issued as an Admin."""
+    email = f"former-admin-{uuid.uuid4()}@dojo.test"
+    account_id = await seed_account(
+        db_client, email, role="admin", membership_status="archived"
+    )
+    other_email = f"hana-{uuid.uuid4()}@dojo.test"
+    other_id = await seed_member(db_client, other_email)
+    redeemed = await _seed_invite(
+        db_client, other_email, redeemed=True, member_id=other_id
+    )
+    issued = await _seed_invite(
+        db_client, f"ken-{uuid.uuid4()}@dojo.test", issued_by=account_id
+    )
+
+    remaining = await _erase_and_list_invites(await _member_of(db_client, account_id))
+
+    assert {redeemed, issued} <= remaining
 
 
 async def test_list_search_tolerates_erased_member_with_null_email(

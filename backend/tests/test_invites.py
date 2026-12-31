@@ -1247,6 +1247,7 @@ async def test_mark_redeemed_is_atomic_and_rejects_second_claim(database_url) ->
     invite_id = str(uuid.uuid4())
     try:
         async with AsyncSession(engine) as seed_session:
+            member_id = await seed_member(seed_session, "raced@dojo.test")
             await seed_session.execute(
                 insert(Invite).values(
                     id=invite_id,
@@ -1263,7 +1264,7 @@ async def test_mark_redeemed_is_atomic_and_rejects_second_claim(database_url) ->
         try:
             async with AsyncSession(engine) as session:
                 repo = SqlInviteRepository(session)
-                first = await repo.mark_redeemed(invite_id)
+                first = await repo.mark_redeemed(invite_id, member_id)
                 await session.commit()
 
             assert first is not None, "the first claim must succeed"
@@ -1271,7 +1272,7 @@ async def test_mark_redeemed_is_atomic_and_rejects_second_claim(database_url) ->
 
             async with AsyncSession(engine) as session:
                 repo = SqlInviteRepository(session)
-                second = await repo.mark_redeemed(invite_id)
+                second = await repo.mark_redeemed(invite_id, member_id)
                 await session.commit()
 
             assert second is None, (
@@ -1279,8 +1280,9 @@ async def test_mark_redeemed_is_atomic_and_rejects_second_claim(database_url) ->
             )
         finally:
             async with AsyncSession(engine) as cleanup_session:
+                # The Invite goes with the Member (ON DELETE CASCADE).
                 await cleanup_session.execute(
-                    delete(Invite).where(Invite.id == invite_id)
+                    delete(Member).where(Member.id == member_id)
                 )
                 await cleanup_session.commit()
     finally:
@@ -1656,7 +1658,8 @@ async def test_an_invite_revoked_after_it_was_read_cannot_be_redeemed(
     repo = SqlInviteRepository(db_client)
     await repo.mark_revoked(invite_id)
 
-    assert await repo.mark_redeemed(invite_id) is None
+    member_id = await seed_member(db_client, "revoked-late@dojo.test")
+    assert await repo.mark_redeemed(invite_id, member_id) is None
     assert (await repo.get(invite_id)).redeemed_at is None
 
 

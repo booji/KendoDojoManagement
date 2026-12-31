@@ -78,6 +78,7 @@ erDiagram
         string token_hash UK
         timestamptz expires_at
         string issued_by FK
+        string member_id FK
         timestamptz redeemed_at
         timestamptz revoked_at
         timestamptz created_at
@@ -217,6 +218,7 @@ erDiagram
     accounts ||--o{ admin_recovery_tokens : "issued to"
     accounts ||--o{ admin_recovery_tokens : "created by"
     accounts ||--o{ invites : "issued by"
+    members ||--o{ invites : "redeemed"
     accounts ||--o{ auth_sessions : "signed in as"
     passkey_credentials ||--o{ auth_sessions : "signed in with"
     members ||--o| accounts : "signs in as"
@@ -271,6 +273,11 @@ erDiagram
   one: a Member already on the roster is never marked. Two cases are left for
   an admin to archive by hand: a claim begun at the instant another completes,
   and an attempt abandoned before this column existed.
+- **`invites.member_id` is the Member who redeemed the Invite** (#711), NULL
+  until then. An Invite holds the invited person's name and email, so erasure
+  deletes every Invite linked to the Member or carrying their current email.
+  One limit: an unredeemed Invite to an address the Member no longer has
+  matches neither.
 - **Audit columns are not foreign keys.** `attendance.recorded_by`,
   `grade_history.assigned_by` and `members.anonymised_by` record which Account
   acted. They are deliberately not FK-enforced, so the id outlives the

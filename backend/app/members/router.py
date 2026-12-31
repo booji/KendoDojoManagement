@@ -10,7 +10,9 @@ from sqlalchemy import delete
 from app.auth.accounts import delete_account
 from app.auth.auth_session_repository import SqlAuthSessionRepository
 from app.auth.auth_sessions import end_every_auth_session
+from app.auth.dependencies import get_invite_repo
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
+from app.auth.invite_repository import AbstractInviteRepository
 from app.auth.schemas import AccountClaims
 from app.core.security_logger import changed_fields, log_admin_event
 from app.db.unit_of_work import AbstractUnitOfWork
@@ -42,6 +44,7 @@ _UoW = Annotated[AbstractUnitOfWork, Depends(get_uow)]
 _Admin = Annotated[AccountClaims, Depends(REQUIRE_ADMIN)]
 _Member = Annotated[AccountClaims, Depends(REQUIRE_MEMBER)]
 _AdminDirectory = Annotated[AbstractAdminDirectory, Depends(get_admin_directory)]
+_InviteRepo = Annotated[AbstractInviteRepository, Depends(get_invite_repo)]
 _GradeRepo = Annotated[AbstractGradeRepository, Depends(get_grade_repo)]
 
 
@@ -209,6 +212,7 @@ async def erase_member(
     member_id: uuid.UUID,
     claims: _Admin,
     repo: _Repo,
+    invites: _InviteRepo,
     uow: _UoW,
 ) -> MemberResponse:
     member_key = str(member_id)
@@ -232,6 +236,7 @@ async def erase_member(
     if target_user_id is not None:
         await delete_account(session, target_user_id)
 
+    await invites.delete_for_member(member_key, record.email)
     await session.execute(
         delete(GradeHistory).where(GradeHistory.member_id == member_key)
     )

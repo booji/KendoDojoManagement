@@ -79,6 +79,7 @@ def test_a_validation_error_names_the_field_but_not_its_value() -> None:
             token_hash=_SECRET,
             expires_at=_NOW,
             issued_by=None,
+            member_id=None,
             redeemed_at=None,
             revoked_at=None,
             created_at=_NOW,

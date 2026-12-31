@@ -797,6 +797,7 @@ class InMemoryInviteRepository:
         "token_hash": None,
         "expires_at": None,
         "issued_by": None,
+        "member_id": None,
         "redeemed_at": None,
         "revoked_at": None,
         "created_at": None,
@@ -823,8 +824,8 @@ class InMemoryInviteRepository:
     async def list(self) -> builtins.list[InviteRecord]:
         return list(self._store.values())
 
-    def _stamp(self, invite: InviteRecord, column: str) -> InviteRecord:
-        stamped = invite.model_copy(update={column: datetime.now(UTC)})
+    def _stamp(self, invite: InviteRecord, column: str, **values: Any) -> InviteRecord:
+        stamped = invite.model_copy(update={column: datetime.now(UTC), **values})
         self._store[invite.id] = stamped
         return stamped
 
@@ -834,11 +835,20 @@ class InMemoryInviteRepository:
             return None
         return self._stamp(invite, "revoked_at")
 
-    async def mark_redeemed(self, invite_id: str) -> InviteRecord | None:
+    async def mark_redeemed(
+        self, invite_id: str, member_id: str
+    ) -> InviteRecord | None:
         invite = self._store.get(invite_id)
         if invite is None or invite.redeemed_at or invite.revoked_at:
             return None
-        return self._stamp(invite, "redeemed_at")
+        return self._stamp(invite, "redeemed_at", member_id=member_id)
+
+    async def delete_for_member(self, member_id: str, email: str | None) -> None:
+        self._store = {
+            i: invite
+            for i, invite in self._store.items()
+            if invite.member_id != member_id and invite.email != email
+        }
 
 
 class InMemoryRecoveryRepository:
