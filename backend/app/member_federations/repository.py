@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Protocol, runtime_checkable
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.record import Record
@@ -50,6 +50,8 @@ class AbstractMemberFederationRepository(Protocol):
     ) -> MemberFederationRecord | None: ...
 
     async def remove(self, membership_id: str) -> bool: ...
+
+    async def delete_for_member(self, member_id: str) -> None: ...
 
 
 _COLUMNS = frozenset({"member_id", "federation_id", "member_number", "renewal_date"})
@@ -149,3 +151,8 @@ class SqlMemberFederationRepository:
         await self._session.delete(obj)
         await self._session.flush()
         return True
+
+    async def delete_for_member(self, member_id: str) -> None:
+        await self._session.execute(
+            delete(MemberFederation).where(MemberFederation.member_id == member_id)
+        )

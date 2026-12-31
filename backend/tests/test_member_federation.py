@@ -36,13 +36,13 @@ from app.member_federations.dependencies import (  # noqa: F401 — red
     get_member_federation_repo,
 )
 from app.member_federations.repository import (
-    MemberFederationRecord,
     SqlMemberFederationRepository,
 )
 from app.members.db_models import Member
 from app.members.dependencies import get_member_repo  # noqa: F401
 from tests.fake_repositories import (
     InMemoryFederationRepository,
+    InMemoryMemberFederationRepository,
     InMemoryMemberRepository,
 )
 
@@ -101,59 +101,6 @@ _MEMBER_B_RECORD: dict[str, Any] = {
 }
 
 
-class StubMemberFederationRepo:
-    """In-memory stand-in for a MemberFederation repository.
-
-    Returns MemberFederationRecord, like the SQL implementation, and settles
-    renewal_date to an ISO string the same way it does (#345).
-    """
-
-    def __init__(self) -> None:
-        self._store: dict[str, MemberFederationRecord] = {}
-
-    async def get(self, membership_id: str) -> MemberFederationRecord | None:
-        return self._store.get(membership_id)
-
-    async def get_for_member(self, member_id: str) -> list[MemberFederationRecord]:
-        return [r for r in self._store.values() if r.member_id == member_id]
-
-    async def add(self, data: dict[str, Any]) -> MemberFederationRecord:
-        new_id = str(uuid.uuid4())
-        # The column is nullable: left out, it reads back as None.
-        row = {
-            "federation_name": "All Japan Kendo Federation",
-            "renewal_date": None,
-            **_iso_dates(data),
-        }
-        record = MemberFederationRecord(id=new_id, **row)
-        self._store[new_id] = record
-        return record
-
-    async def update(
-        self, membership_id: str, data: dict[str, Any]
-    ) -> MemberFederationRecord | None:
-        record = self._store.get(membership_id)
-        if record is None:
-            return None
-        updated = record.model_copy(update=_iso_dates(data))
-        self._store[membership_id] = updated
-        return updated
-
-    async def remove(self, membership_id: str) -> bool:
-        if membership_id not in self._store:
-            return False
-        del self._store[membership_id]
-        return True
-
-
-def _iso_dates(data: dict[str, Any]) -> dict[str, Any]:
-    """Mirror the SQL repository, which stores a date and reads back a string."""
-    renewal = data.get("renewal_date")
-    if renewal is None:
-        return dict(data)
-    return {**data, "renewal_date": getattr(renewal, "isoformat", lambda: renewal)()}
-
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -182,8 +129,8 @@ def fed_repo() -> InMemoryFederationRepository:
 
 
 @pytest.fixture()
-def mf_repo() -> StubMemberFederationRepo:
-    repo = StubMemberFederationRepo()
+def mf_repo() -> InMemoryMemberFederationRepository:
+    repo = InMemoryMemberFederationRepository()
     app.dependency_overrides[get_member_federation_repo] = lambda: repo
     return repo
 

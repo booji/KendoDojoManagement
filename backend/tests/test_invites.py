@@ -1304,7 +1304,7 @@ def test_invite_redemption_routes_are_rate_limited() -> None:
 
 @pytest.mark.asyncio
 async def test_deleting_the_issuing_user_leaves_the_invite_intact(db_session) -> None:
-    """Erasure deletes the Account row (app/members/router.py), so an unqualified
+    """Erasure deletes the Account row (app/members/lifecycle.py), so an unqualified
     FK from invites.issued_by would make an admin who ever issued an invite
     un-erasable. The issuer reference must drop to NULL and the invite survive.
 

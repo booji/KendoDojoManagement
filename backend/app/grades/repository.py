@@ -3,7 +3,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.record import Record
@@ -89,6 +89,12 @@ class AbstractGradeRepository(ABC):
         Raises KeyError if entry not found.
         Raises PromotionNotPending if entry is not pending: a confirmed one stays.
         """
+        ...
+
+    @abstractmethod
+    async def delete_for_member(self, member_id: str) -> None:
+        """The Member's whole Grade History, confirmed entries included: only
+        erasure may do this (#447)."""
         ...
 
     @abstractmethod
@@ -191,6 +197,11 @@ class SqlGradeRepository(AbstractGradeRepository):
             raise PromotionNotPending("Only pending entries may be deleted")
         await self._session.delete(obj)
         await self._session.flush()
+
+    async def delete_for_member(self, member_id: str) -> None:
+        await self._session.execute(
+            delete(GradeHistory).where(GradeHistory.member_id == member_id)
+        )
 
     async def list_pending(self) -> list[PendingPromotionRecord]:
         result = await self._session.execute(
