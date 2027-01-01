@@ -2284,7 +2284,11 @@ while serving a request carries the client's <code>ip_address</code>.</p>
 </tr>
 <tr>
 <td><code>admin_token_generated</code></td>
-<td>an Admin mints a recovery token for a Member (<code>detail</code> names the target)</td>
+<td>an Admin mints a recovery token for a Member, or an operator does with <code>create-recovery-token</code> (<code>detail</code> names the target; <code>source</code> is <code>cli</code> for the command)</td>
+</tr>
+<tr>
+<td><code>recovery_codes_issued</code></td>
+<td>a Member generates their recovery codes, or replaces them (<code>detail</code>: <code>replaced</code>)</td>
 </tr>
 <tr>
 <td><code>invite_minted</code></td>
@@ -2332,6 +2336,31 @@ while serving a request carries the client's <code>ip_address</code>.</p>
 <td><code>member_erased</code></td>
 <td>an Admin erases a Member</td>
 <td><code>member_id</code></td>
+</tr>
+<tr>
+<td><code>grade_assigned</code>, <code>grade_approved</code>, <code>grade_rejected</code></td>
+<td>an Admin gives a Member a Grade, or answers one they proposed</td>
+<td><code>member_id</code>, <code>grade_entry_id</code></td>
+</tr>
+<tr>
+<td><code>federation_membership_added</code>, <code>federation_membership_removed</code></td>
+<td>an Admin adds or removes a Member's Federation Membership</td>
+<td><code>member_id</code>, <code>federation_membership_id</code></td>
+</tr>
+<tr>
+<td><code>federation_membership_updated</code></td>
+<td>an Admin edits one</td>
+<td><code>member_id</code>, <code>federation_membership_id</code>, <code>changed_fields</code></td>
+</tr>
+<tr>
+<td><code>attendance_added</code>, <code>attendance_removed</code></td>
+<td>an Admin adds a Member to a Session's Attendance, or removes them</td>
+<td><code>session_id</code>, <code>member_id</code></td>
+</tr>
+<tr>
+<td><code>visitor_added</code></td>
+<td>an Admin records a Visitor</td>
+<td><code>session_id</code>, <code>attendance_id</code></td>
 </tr>
 <tr>
 <td><code>dojo_settings_updated</code></td>
