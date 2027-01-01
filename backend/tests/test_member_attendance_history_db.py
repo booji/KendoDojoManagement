@@ -1,7 +1,7 @@
 """A Member's Attendance history, served from PostgreSQL (#572).
 
-test_attendance.py covers authorization against an in-memory repository; the
-Session each record belongs to is joined in SQL, so these drive
+test_member_access.py covers who may read it. The Session each record belongs
+to is joined in SQL, so these drive
 GET /members/{id}/attendance over real rows.
 """
 
@@ -18,7 +18,6 @@ from app.attendance.dependencies import get_attendance_repo
 from app.auth.guards import REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.main import app
-from app.members.dependencies import get_current_member_id
 from app.members.repository import SqlMemberRepository
 from app.sessions.repository import SqlSessionInstanceRepository
 
@@ -29,7 +28,6 @@ _SEGMENT = {"start_time": "19:00", "duration_minutes": 90, "type_ids": []}
 @pytest.fixture(autouse=True)
 def admin():
     app.dependency_overrides[REQUIRE_MEMBER] = lambda: _ADMIN
-    app.dependency_overrides[get_current_member_id] = lambda: None
     app.dependency_overrides.pop(get_attendance_repo, None)
     yield
     app.dependency_overrides.clear()

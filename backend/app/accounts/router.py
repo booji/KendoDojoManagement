@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel
 
 from app.accounts.dependencies import get_account_prefs_repo
@@ -12,8 +12,9 @@ from app.auth.schemas import AccountClaims
 from app.auth.session_cookie import set_theme_cookie
 from app.db.unit_of_work import AbstractUnitOfWork
 from app.dependencies import get_uow
+from app.members.access import no_member_record, own_member
 from app.members.dependencies import get_member_repo
-from app.members.repository import AbstractMemberRepository
+from app.members.repository import AbstractMemberRepository, MemberRecord
 from app.members.router import _to_response
 from app.members.schemas import MemberResponse, SelfUpdateMemberRequest
 
@@ -22,6 +23,7 @@ router = APIRouter(prefix="/accounts", tags=["accounts"])
 _Repo = Annotated[AbstractMemberRepository, Depends(get_member_repo)]
 _UoW = Annotated[AbstractUnitOfWork, Depends(get_uow)]
 _Member = Annotated[AccountClaims, Depends(REQUIRE_MEMBER)]
+_OwnMember = Annotated[MemberRecord, Depends(own_member)]
 _PrefsRepo = Annotated[AbstractAccountPrefsRepo, Depends(get_account_prefs_repo)]
 
 
@@ -39,52 +41,28 @@ class _PreferencesUpdate(BaseModel):
 
 
 @router.get("/me/member")
-async def get_my_member(
-    claims: _Member,
-    repo: _Repo,
-) -> MemberResponse:
-    record = await repo.get_by_user_id(claims.sub)
-    if record is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No member record linked to this account",
-        )
-    return _to_response(record)
+async def get_my_member(member: _OwnMember) -> MemberResponse:
+    return _to_response(member)
 
 
 # ---------------------------------------------------------------------------
-# PUT /accounts/me/member — partial update, including completing onboarding
+# PUT /accounts/me/member — partial update, including completing onboarding,
+# which never creates a Member: the Account already belongs to one (#432)
 # ---------------------------------------------------------------------------
 
 
 @router.put("/me/member")
 async def put_my_member(
+    member: _OwnMember,
     payload: SelfUpdateMemberRequest,
-    claims: _Member,
     repo: _Repo,
     uow: _UoW,
 ) -> MemberResponse:
-    data = payload.changes()
-
-    record = await repo.get_by_user_id(claims.sub)
-
-    if record is None:
-        # Every Account belongs to a Member (#432) -- the first Admin's is
-        # created at the setup claim, everyone else's before they register --
-        # so onboarding completes an existing record, never creates one.
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No member record linked to this account",
-        )
-
-    record = await repo.update(record.id, data)
-    if record is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No member record linked to this account",
-        )
+    updated = await repo.update(member.id, payload.changes())
+    if updated is None:
+        raise no_member_record()
     await uow.commit()
-    return _to_response(record)
+    return _to_response(updated)
 
 
 # ---------------------------------------------------------------------------

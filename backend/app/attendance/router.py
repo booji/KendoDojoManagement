@@ -23,7 +23,9 @@ from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.db.unit_of_work import AbstractUnitOfWork
 from app.dependencies import get_uow
+from app.members.access import member_for_admin_or_self
 from app.members.dependencies import get_current_member_id
+from app.members.repository import MemberRecord
 from app.sessions.checkin_window import CheckinWindowStatus, classify_checkin_window
 from app.sessions.dependencies import get_session_instance_repo
 from app.sessions.envelope import envelope_bounds
@@ -43,6 +45,7 @@ _SessRepo = Annotated[
 _UoW = Annotated[AbstractUnitOfWork, Depends(get_uow)]
 _Admin = Annotated[AccountClaims, Depends(REQUIRE_ADMIN)]
 _Member = Annotated[AccountClaims, Depends(REQUIRE_MEMBER)]
+_AdminOrSelf = Annotated[MemberRecord, Depends(member_for_admin_or_self)]
 _CurrentMemberId = Annotated[str | None, Depends(get_current_member_id)]
 _SettingsRepo = Annotated[
     AbstractDojoSettingsRepository, Depends(get_dojo_settings_repo)
@@ -251,24 +254,7 @@ async def add_visitor(
 
 @router.get("/members/{member_id}/attendance")
 async def get_member_attendance_history(
-    member_id: uuid.UUID,
-    current_user: _Member,
-    current_member_id: _CurrentMemberId,
-    attendance_repo: _AttRepo,
+    member: _AdminOrSelf, attendance_repo: _AttRepo
 ) -> list[MemberAttendanceRead]:
-    if current_user.role != "admin":
-        try:
-            own_member_id = (
-                str(uuid.UUID(current_member_id))
-                if current_member_id is not None
-                else None
-            )
-        except ValueError:
-            own_member_id = None
-        if own_member_id != str(member_id):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Cannot access another member's attendance history",
-            )
-    records = await attendance_repo.list_for_member(str(member_id))
+    records = await attendance_repo.list_for_member(member.id)
     return [_to_history_response(r) for r in records]

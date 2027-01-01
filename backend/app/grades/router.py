@@ -24,16 +24,46 @@ from app.grades.schemas import (
     SetGradeRequest,
     SetGradeResponse,
 )
-from app.members.dependencies import get_member_repo
-from app.members.repository import AbstractMemberRepository
+from app.members.access import (
+    member_for_admin,
+    member_for_admin_or_self,
+    own_member_in_path,
+)
+from app.members.repository import MemberRecord
 
 router = APIRouter(tags=["grades"])
 
 _GradeRepo = Annotated[AbstractGradeRepository, Depends(get_grade_repo)]
-_MemberRepo = Annotated[AbstractMemberRepository, Depends(get_member_repo)]
 _Admin = Annotated[AccountClaims, Depends(REQUIRE_ADMIN)]
 _Member = Annotated[AccountClaims, Depends(REQUIRE_MEMBER)]
+_AnyMember = Annotated[MemberRecord, Depends(member_for_admin)]
+_AdminOrSelf = Annotated[MemberRecord, Depends(member_for_admin_or_self)]
 _UoW = Annotated[AbstractUnitOfWork, Depends(get_uow)]
+
+
+async def _proposing_member(
+    claims: _Member,
+    own: Annotated[MemberRecord | None, Depends(own_member_in_path)],
+) -> MemberRecord:
+    """The Member in the path, for that Member only.
+
+    Closed to Admins even for themselves: they assign a Grade, already
+    confirmed, rather than propose one for an Admin to approve.
+    """
+    if claims.role == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admins cannot use the member propose endpoint",
+        )
+    if own is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You may only propose a grade for your own record",
+        )
+    return own
+
+
+_Proposer = Annotated[MemberRecord, Depends(_proposing_member)]
 
 
 def _to_set_grade_response(record: PromotionRecord) -> SetGradeResponse:
@@ -94,10 +124,9 @@ async def list_pending_grades(
 
 @router.post("/members/{member_id}/grades", status_code=status.HTTP_201_CREATED)
 async def set_member_grade(
-    member_id: uuid.UUID,
+    member: _AnyMember,
     body: SetGradeRequest,
     claims: _Admin,
-    member_repo: _MemberRepo,
     grade_repo: _GradeRepo,
     uow: _UoW,
 ) -> SetGradeResponse:
@@ -107,15 +136,9 @@ async def set_member_grade(
             detail="MUKYUU cannot be assigned",
         )
 
-    member = await member_repo.get(str(member_id))
-    if member is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
-        )
-
     awarded_at = (body.awarded_at or datetime.now(UTC)).astimezone(UTC).isoformat()
     record = await grade_repo.add_promotion(
-        member_id=str(member_id),
+        member_id=member.id,
         grade=body.grade.value,
         display_name=body.grade.display_name,
         assigned_by=claims.sub,
@@ -133,31 +156,11 @@ async def set_member_grade(
 
 @router.post("/members/{member_id}/grades/propose", status_code=status.HTTP_201_CREATED)
 async def propose_member_grade(
-    member_id: uuid.UUID,
+    member: _Proposer,
     body: SetGradeRequest,
-    claims: _Member,
-    member_repo: _MemberRepo,
     grade_repo: _GradeRepo,
     uow: _UoW,
 ) -> SetGradeResponse:
-    if claims.role == "admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Admins cannot use the member propose endpoint",
-        )
-
-    member = await member_repo.get(str(member_id))
-    if member is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
-        )
-
-    if member.user_id != claims.sub:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You may only propose a grade for your own record",
-        )
-
     if body.grade == Grade.MUKYUU:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -166,7 +169,7 @@ async def propose_member_grade(
 
     proposed_at = (body.awarded_at or datetime.now(UTC)).astimezone(UTC).isoformat()
     record = await grade_repo.add_promotion(
-        member_id=str(member_id),
+        member_id=member.id,
         grade=body.grade.value,
         display_name=body.grade.display_name,
         assigned_by=None,
@@ -184,23 +187,9 @@ async def propose_member_grade(
 
 @router.get("/members/{member_id}/grades/current")
 async def get_current_grade(
-    member_id: uuid.UUID,
-    claims: _Member,
-    member_repo: _MemberRepo,
-    grade_repo: _GradeRepo,
+    member: _AdminOrSelf, grade_repo: _GradeRepo
 ) -> CurrentGradeResponse:
-    member = await member_repo.get(str(member_id))
-    if member is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
-        )
-
-    if claims.role != "admin" and member.user_id != claims.sub:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail="Access denied"
-        )
-
-    current = await grade_repo.get_current_grade(str(member_id))
+    current = await grade_repo.get_current_grade(member.id)
     if current is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="No grade history found"
@@ -220,25 +209,12 @@ async def get_current_grade(
 
 @router.get("/members/{member_id}/grades", response_model_exclude_none=True)
 async def get_grade_history(
-    member_id: uuid.UUID,
+    member: _AdminOrSelf,
     claims: _Member,
-    member_repo: _MemberRepo,
     grade_repo: _GradeRepo,
 ) -> list[GradeHistoryEntry]:
-    member = await member_repo.get(str(member_id))
-    if member is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
-        )
-
-    if claims.role != "admin":
-        if member.user_id != claims.sub:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN, detail="Access denied"
-            )
-
     is_admin = claims.role == "admin"
-    history = await grade_repo.get_history(str(member_id))
+    history = await grade_repo.get_history(member.id)
     return [_to_history_response(e, include_assigned_by=is_admin) for e in history]
 
 
