@@ -36,7 +36,7 @@ router = APIRouter(tags=["grades"])
 _GradeRepo = Annotated[AbstractGradeRepository, Depends(get_grade_repo)]
 _Admin = Annotated[AccountClaims, Depends(REQUIRE_ADMIN)]
 _Member = Annotated[AccountClaims, Depends(REQUIRE_MEMBER)]
-_AnyMember = Annotated[MemberRecord, Depends(member_for_admin)]
+_MemberForAdmin = Annotated[MemberRecord, Depends(member_for_admin)]
 _AdminOrSelf = Annotated[MemberRecord, Depends(member_for_admin_or_self)]
 _UoW = Annotated[AbstractUnitOfWork, Depends(get_uow)]
 
@@ -124,7 +124,7 @@ async def list_pending_grades(
 
 @router.post("/members/{member_id}/grades", status_code=status.HTTP_201_CREATED)
 async def set_member_grade(
-    member: _AnyMember,
+    member: _MemberForAdmin,
     body: SetGradeRequest,
     claims: _Admin,
     grade_repo: _GradeRepo,

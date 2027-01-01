@@ -30,7 +30,7 @@ _MfRepo = Annotated[
 ]
 _FedRepo = Annotated[AbstractFederationRepository, Depends(get_federation_repo)]
 _UoW = Annotated[AbstractUnitOfWork, Depends(get_uow)]
-_AnyMember = Annotated[MemberRecord, Depends(member_for_admin)]
+_MemberForAdmin = Annotated[MemberRecord, Depends(member_for_admin)]
 _OwnMember = Annotated[MemberRecord, Depends(own_member)]
 
 
@@ -127,14 +127,14 @@ async def _remove(
 
 @router.get("/members/{member_id}/federations")
 async def admin_list_member_federations(
-    member: _AnyMember, mf_repo: _MfRepo
+    member: _MemberForAdmin, mf_repo: _MfRepo
 ) -> list[MemberFederationResponse]:
     return await _list(member, mf_repo)
 
 
 @router.post("/members/{member_id}/federations", status_code=status.HTTP_201_CREATED)
 async def admin_add_member_federation(
-    member: _AnyMember,
+    member: _MemberForAdmin,
     payload: MemberFederationCreate,
     fed_repo: _FedRepo,
     mf_repo: _MfRepo,
@@ -147,7 +147,7 @@ async def admin_add_member_federation(
 
 @router.put("/members/{member_id}/federations/{mf_id}")
 async def admin_update_member_federation(
-    member: _AnyMember,
+    member: _MemberForAdmin,
     mf_id: uuid.UUID,
     payload: MemberFederationUpdate,
     mf_repo: _MfRepo,
@@ -164,7 +164,7 @@ async def admin_update_member_federation(
     response_model=None,
 )
 async def admin_remove_member_federation(
-    member: _AnyMember, mf_id: uuid.UUID, mf_repo: _MfRepo, uow: _UoW
+    member: _MemberForAdmin, mf_id: uuid.UUID, mf_repo: _MfRepo, uow: _UoW
 ) -> None:
     await _remove(member, mf_id, mf_repo)
     await uow.commit()

@@ -13,6 +13,8 @@ from typing import NamedTuple
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
 
+from app.attendance.dependencies import get_attendance_repo
+from app.attendance.repository import SqlAttendanceRepository
 from app.auth.schemas import AccountClaims
 from app.federations.db_models import Federation
 from app.grades.repository import SqlGradeRepository
@@ -20,6 +22,7 @@ from app.main import app
 from app.member_federations.repository import SqlMemberFederationRepository
 from app.members.dependencies import get_member_repo
 from app.members.repository import SqlMemberRepository
+from app.sessions.repository import SqlSessionInstanceRepository
 from tests.account_support import seed_account
 from tests.auth_support import sign_in
 from tests.fake_repositories import InMemoryMemberRepository
@@ -86,13 +89,16 @@ class _Route(NamedTuple):
     access: dict[tuple[str, str], tuple[int, str] | None]
     allowed: int = 200
     body: dict | None = None
+    names_member: bool = True
 
 
 _ROUTES = [
     _Route("GET", "/members/{member_id}", _ADMIN_OR_SELF),
     _Route("GET", "/members/{member_id}/attendance", _ADMIN_OR_SELF),
     _Route("GET", "/members/{member_id}/grades", _ADMIN_OR_SELF),
-    _Route("GET", "/members/{member_id}/grades/current", _ADMIN_OR_SELF),
+    _Route(
+        "GET", "/members/{member_id}/grades/current", _ADMIN_OR_SELF, names_member=False
+    ),
     _Route("POST", "/members/{member_id}/grades/propose", _SELF_NOT_ADMIN, 201, _GRADE),
     _Route("POST", "/members/{member_id}/grades", _ADMIN_ONLY, 201, _GRADE),
     _Route("GET", "/members/{member_id}/federations", _ADMIN_ONLY),
@@ -116,7 +122,9 @@ _ROUTES = [
 
 
 @pytest.fixture(autouse=True)
-def clear_overrides():
+def real_attendance_repo():
+    # conftest installs an empty fake, which would answer for any Member.
+    app.dependency_overrides.pop(get_attendance_repo, None)
     yield
     app.dependency_overrides.clear()
 
@@ -165,8 +173,20 @@ async def test_who_may_act_on_which_member(
     db_client.add(Federation(id=_FEDERATION_ID, name="Kendo Federation"))
     db_client.add(Federation(id=_OTHER_FEDERATION_ID, name="Iaido Federation"))
     await db_client.flush()
+    session = await SqlSessionInstanceRepository(db_client).add(
+        {
+            "title": "Keiko",
+            "date": "2026-03-05",
+            "segments": [
+                {"start_time": "19:00", "duration_minutes": 90, "type_ids": []}
+            ],
+        }
+    )
     entries, memberships = {}, {}
     for a_member in (admin_member, member_member, another):
+        await SqlAttendanceRepository(db_client).admin_mark_attended(
+            session.id, a_member, admin.sub
+        )
         grades = SqlGradeRepository(db_client)
         for grade_status in ("confirmed", "pending"):
             entry = await grades.add_promotion(
@@ -205,7 +225,8 @@ async def test_who_may_act_on_which_member(
     refusal = route.access[caller, target]
     if refusal is None:
         assert response.status_code == route.allowed, response.text
-        assert _members_named(response) <= {member_id}
+        if route.names_member and route.allowed in (200, 201):
+            assert _members_named(response) == {member_id}
     else:
         assert response.status_code == refusal[0], response.text
         assert response.json() == {"detail": refusal[1]}
