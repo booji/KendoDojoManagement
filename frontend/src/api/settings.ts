@@ -1,5 +1,7 @@
 import { apiFetch, request, throwApiError } from "@/api/client"
 
+import type { ApiError } from "@/api/client"
+
 export type DojoSettings = {
   dojo_name: string
   logo_url: string | null
@@ -52,7 +54,20 @@ export const updateDojoSettings = async (
   return request<DojoSettings>("/api/settings/dojo", { method: "PUT", body: data, errorMessage: "Failed to update dojo settings" })
 }
 
+// As in the backend (app/settings/router.py), which has the last word. Checked
+// here too because it stops reading an oversized request, and a browser may
+// report that only as a dropped connection (#730).
+const MAX_LOGO_MB = 2
+const MAX_BACKGROUND_MB = 5
+
+const refuseOver = (megabytes: number, what: string, file: File): void => {
+  if (file.size <= megabytes * 1024 * 1024) return
+  // Status 0: no request was made.
+  throw { status: 0, message: `${what} must be ${megabytes} MB or smaller` } satisfies ApiError
+}
+
 export const uploadDojoLogo = async (file: File): Promise<{ logo_url: string }> => {
+  refuseOver(MAX_LOGO_MB, "Logo", file)
   const form = new FormData()
   form.append("file", file)
   return request<{ logo_url: string }>("/api/settings/logo", { method: "POST", body: form, errorMessage: "Failed to upload logo" })
@@ -61,6 +76,7 @@ export const uploadDojoLogo = async (file: File): Promise<{ logo_url: string }> 
 export const uploadDojoBackground = async (
   file: File
 ): Promise<{ background_image_url: string }> => {
+  refuseOver(MAX_BACKGROUND_MB, "Background", file)
   const form = new FormData()
   form.append("file", file)
   const res = await apiFetch("/api/settings/background", { method: "POST", body: form })
