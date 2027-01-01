@@ -113,8 +113,8 @@ jobs:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "ghcr.io/booji/kendodojomanagement@$DIGEST"
 
-      # Upgrades refuse an unsigned image (#518), so 0.1 and latest move only
-      # now: if signing fails, operators stay on the previous release. The copy
+      # Upgrades refuse an unsigned image (#518), so the Release line's tag and
+      # latest move only now: if signing fails, operators stay on the previous release. The copy
       # keeps the digest, which is what was signed, or fails. An rc has no other
       # tag, so this does nothing for one.
       - name: Move the tags operators follow

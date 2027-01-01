@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # First-run configuration (#411, #412).
 #
-#   podman run --rm ghcr.io/booji/kendodojomanagement:0.1 init | tar -x
+#   podman run --rm ghcr.io/booji/kendodojomanagement:0.2 init | tar -x
 #   ./setup.sh              # quick self-host: Compose + .env
 #   ./setup.sh --quadlet    # hardened: podman secrets + ~/kendo + Quadlet units
 #   ./setup.sh check [--quadlet]   # advisory preflight, any time (#413)

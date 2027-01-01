@@ -1,6 +1,6 @@
 # The docs site (#415): MkDocs Material, built by .github/workflows/docs.yml and
 # served on GitHub Pages, one version per Release line via mike — an
-# operator on :0.1 reads the 0.1.x docs (ADR-0009). The pages are the files in docs/, so docs
+# operator on :0.2 reads the 0.2.x docs (ADR-0009). The pages are the files in docs/, so docs
 # stay reviewable in the same PR as the code they describe.
 #
 # Its pins are backend/pyproject.toml's `docs` dependency group:

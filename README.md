@@ -33,7 +33,7 @@ Self-hosted web application for managing the members, sessions, and attendance o
 
 **<https://booji.github.io/KendoDojoManagement/>** — the same pages as
 [`docs/`](docs/), with navigation and search, one version per Release line
-(an operator on the `:0.1` image reads the `0.1.x` docs).
+(an operator on the `:0.2` image reads the `0.2.x` docs).
 
 - **Install** — [Quick self-host](docs/install/quick-self-host.md) ·
   [Hardened deployment](docs/deployment.md) ·
@@ -54,7 +54,7 @@ Self-hosted web application for managing the members, sessions, and attendance o
 Quickest start, on a host with Podman:
 
 ```bash
-podman run --rm ghcr.io/booji/kendodojomanagement:0.1 init | tar -x
+podman run --rm ghcr.io/booji/kendodojomanagement:0.2 init | tar -x
 ./setup.sh          # asks for your domain, writes .env, kendo-app.env and the Traefik config
 ./setup.sh check    # green? then:
 podman-compose up -d

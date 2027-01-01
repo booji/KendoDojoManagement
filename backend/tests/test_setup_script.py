@@ -253,7 +253,7 @@ def test_a_checkout_keeps_the_documented_pin(tmp_path):
     home = bundle(tmp_path)
     run(home, "dojo.example.com", "1", "1", "admin@example.com")
 
-    assert env_of(home)["KENDO_IMAGE"] == "ghcr.io/booji/kendodojomanagement:0.1"
+    assert env_of(home)["KENDO_IMAGE"] == RELEASE_PIN
 
 
 def acme(home: Path) -> str:
@@ -392,7 +392,7 @@ def test_a_rerun_keeps_a_contributors_own_image_pin(tmp_path):
         (home / ".env")
         .read_text()
         .replace(
-            "KENDO_IMAGE=ghcr.io/booji/kendodojomanagement:0.1",
+            f"KENDO_IMAGE={RELEASE_PIN}",
             "KENDO_IMAGE=localhost/kendodojo:latest",
         )
     )
@@ -1122,9 +1122,8 @@ def test_check_quadlet_warns_when_the_release_units_pin_different_images(tmp_pat
 
     assert out.returncode == 0, out.stdout
     assert (
-        "warn  The Release units pin different images: "
-        "ghcr.io/booji/kendodojomanagement:0.1, "
-        "ghcr.io/booji/kendodojomanagement:0.1.0-rc2"
+        f"warn  The Release units pin different images: {PUBLISHED_IMAGE}:0.1.0-rc2, "
+        f"{RELEASE_PIN}"
     ) in out.stdout
 
 
@@ -1290,7 +1289,7 @@ def test_check_ignores_a_warning_from_a_podman_that_works(tmp_path):
 
 
 def test_the_upgrade_page_prints_the_storage_fix_itself(tmp_path):
-    # An installed setup.sh from before 0.1.2 cannot print it, and fetching a
+    # An installed setup.sh from before 0.2 cannot print it, and fetching a
     # newer one needs the Podman that is broken.
     doc = (ROOT / "docs" / "install" / "upgrading.md").read_text()
     [fix] = [
@@ -1839,7 +1838,8 @@ def test_quadlet_pull_reads_every_unit_that_pins_the_image(tmp_path, unit):
 
     assert out.returncode == 0, out.stdout + out.stderr
     tagged = [c.split()[-1] for c in up.calls() if c.startswith("podman tag")]
-    assert sorted(tagged) == [RELEASE_PIN, f"{PUBLISHED_IMAGE}:0.1.1"]
+    assert set(tagged) == {RELEASE_PIN, f"{PUBLISHED_IMAGE}:0.1.1"}
+    assert len(tagged) == 2
 
 
 @pytest.mark.parametrize(

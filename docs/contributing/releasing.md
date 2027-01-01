@@ -42,11 +42,11 @@ git switch -c release/X.Y.Z origin/develop
 **On a new Release line only**, move the deployment bundle and the operator
 docs to its pin in this branch, so the image and the docs published for the
 line show it. Start with `RELEASE_PIN` in `backend/tests/deploy_contract.py`,
-then list every mention of the old pin (here `0.1`) and update each, along with
+then list every mention of the old pin (here `0.2`) and update each, along with
 the next line the comments name as the one to move to:
 
 ```bash
-git grep -n -e ':0\.1\b' -e '0\.1\.x' -- README.md docs mkdocs.yml \
+git grep -n -e ':0\.2\b' -e '0\.2\.x' -- README.md docs mkdocs.yml \
   setup.sh entrypoint.sh docker-compose.yml .env.example deploy
 ```
 
@@ -127,7 +127,7 @@ the previous release to it, the way an operator pins a Version
 apply the collected Operator actions, edit the pin to the rc tag, and run the
 routine upgrade. The pin is `Image=` in `kendo-app.container`,
 `kendo-migrate.container` and `kendo-ip-retention.container` on Quadlet, and
-`KENDO_IMAGE` in `.env` on Compose. Do not retag the rc image as `:0.1`: the
+`KENDO_IMAGE` in `.env` on Compose. Do not retag the rc image as `:0.2`: the
 rehearsal would then skip the pin edit an operator makes. Rehearse the
 rollback too, by editing the pin back to the previous release and restoring
 the backup the upgrade took.

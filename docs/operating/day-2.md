@@ -14,7 +14,7 @@
 
 > The pin is the `Image=` line in the three app-image Quadlet units (`kendo-app`,
 > `kendo-migrate`, `kendo-ip-retention`), and the documented
-> value is the **Release line** tag `:0.1` — fixes and features, but no
-> Breaking change. Moving to `:0.2` is a deliberate edit made after reading its
+> value is the **Release line** tag `:0.2` — fixes and features, but no
+> Breaking change. Moving to `:0.3` is a deliberate edit made after reading its
 > section in [Upgrading](../install/upgrading.md). Building from source still works
 > (`podman build -t localhost/kendodojo:latest .`); point `Image=` at it.

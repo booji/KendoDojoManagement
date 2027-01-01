@@ -11,8 +11,8 @@ action first, as [Operator actions](#operator-actions) describes.
 
 ## Quick self-host (Compose)
 
-If your install is from before 0.1.2, do [the one-time
-step](#the-first-upgrade-from-before-012) first: its `setup.sh upgrade` does
+If your install is from before 0.2, do [the one-time
+step](#the-first-upgrade-from-before-02) first: its `setup.sh upgrade` does
 not check signatures.
 
 ```bash
@@ -51,12 +51,12 @@ Fix those rows, then run `./setup.sh upgrade` again.
 
 A plain `podman-compose pull && podman-compose up -d` is not enough on Podman:
 podman-compose recreates a container only when the compose file changes, so a
-new image under the same `:0.1` tag never starts.
+new image under the same `:0.2` tag never starts.
 
 ## Hardened deployment (Quadlet)
 
-If your install is from before 0.1.2, do [the one-time
-step](#the-first-upgrade-from-before-012) first: its `setup.sh` has no `pull`.
+If your install is from before 0.2, do [the one-time
+step](#the-first-upgrade-from-before-02) first: its `setup.sh` has no `pull`.
 
 `./setup.sh upgrade` is the Compose path only. On a Quadlet host, run these
 steps as `kendo`:
@@ -100,9 +100,9 @@ Traefik and PostgreSQL run images their own units pin. A release that moves
 one of those pins says so as an Operator action. Once you have edited the
 unit, pull the new image and add `kendo-traefik` or `kendo-db` to the restart.
 
-## The first upgrade from before 0.1.2
+## The first upgrade from before 0.2
 
-A `setup.sh` from before 0.1.2 has no `pull` or `bundle`, and its `upgrade`
+A `setup.sh` from before 0.2 has no `pull` or `bundle`, and its `upgrade`
 does not check signatures. Take the new one first, once. It holds no setting
 of yours. Use the digest from the **Image** heading of the release's notes, so
 that you run exactly the image the release published:
@@ -142,8 +142,8 @@ On Quadlet:
 ~/src/setup.sh bundle --quadlet
 ```
 
-A `setup.sh` from before 0.1.2 has no `bundle`: see [the first upgrade from
-before 0.1.2](#the-first-upgrade-from-before-012).
+A `setup.sh` from before 0.2 has no `bundle`: see [the first upgrade from
+before 0.2](#the-first-upgrade-from-before-02).
 
 Compare the file the action names with your copy, and carry the change into
 yours, keeping your own edits — the firewalld ports of [Deployment §
@@ -209,13 +209,13 @@ printf '[storage]\ngraphroot = "%s/.local/share/containers/storage"\nrunroot = "
   "$HOME" "$(id -u)" > ~/.config/containers/storage.conf.d/10-rootless.conf
 ```
 
-From 0.1.2, `./setup.sh check` (with `--quadlet` on Quadlet) recognises this
+From 0.2, `./setup.sh check` (with `--quadlet` on Quadlet) recognises this
 and prints the same command. After running it, make sure `podman volume ls` lists your existing volumes **before**
 you start anything: starting without them creates new, empty ones.
 
 **`open …/merged/run/secrets/…: No such file or directory`.** crun 1.31 cannot
 mount a secret into a read-only container that has no writable `/run/secrets`.
-From 0.1.2 the compose file and the units have one. On an older copy, add it.
+From 0.2 the compose file and the units have one. On an older copy, add it.
 On Compose, in `docker-compose.yml`, add `- /run/secrets` under `tmpfs:` in
 `x-hardening`. On Quadlet, as `kendo`:
 
@@ -234,7 +234,7 @@ Then start the stack: `podman-compose up -d --force-recreate` on Compose, or
 
 ## Pinning a Version, and rolling back
 
-The units pin the Release line's moving tag, `:0.1`, so the routine upgrade
+The units pin the Release line's moving tag, `:0.2`, so the routine upgrade
 takes each patch release. To run an exact Version instead, such as a release
 candidate or the one you ran before, edit the pin. Then run the routine
 upgrade, which pulls what the pin names.
@@ -244,7 +244,7 @@ On Quadlet, the pin is `Image=` in `kendo-app.container`,
 the same:
 
 ```bash
-TAG=0.1.0-rc3   # the tag to run
+TAG=0.2.0-rc1   # the tag to run
 cd ~/.config/containers/systemd
 sed -i "s|^Image=.*|Image=ghcr.io/booji/kendodojomanagement:$TAG|" \
   kendo-app.container kendo-migrate.container kendo-ip-retention.container
@@ -288,7 +288,7 @@ cannot check these signatures itself yet (#663). To check an image yourself,
 with cosign installed:
 
 ```bash
-cosign verify ghcr.io/booji/kendodojomanagement:0.1 \
+cosign verify ghcr.io/booji/kendodojomanagement:0.2 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-identity-regexp '^https://github\.com/booji/KendoDojoManagement/\.github/workflows/release\.yml@refs/tags/v'
 ```
@@ -299,16 +299,107 @@ names this repository, the workflow and the release tag.
 
 ## Upgrading to a new Release line
 
-Within a Release line (`:0.1`) every upgrade is the routine one above, plus
+Within a Release line (`:0.2`) every upgrade is the routine one above, plus
 any Operator actions its notes list. The exception is a security fix that
 cannot avoid breaking: its release notes say so under a Security heading, and
-the upgrade stops until you have acted. Moving to the next (`:0.2`) is a
+the upgrade stops until you have acted. Moving to the next (`:0.3`) is a
 **Breaking change**: it needs a step only you can take, or carries a migration
 that returning to the previous image cannot undo. Each one gets its own
 section here, headed "Upgrading to 0.Y", with the operator action its release
 notes list. Read it before you change the pin.
 
-None yet: 0.1 is the first Release line.
+### Upgrading to 0.2
+
+From 0.1. An install that stays on `:0.1` gets no more fixes, security fixes
+included. Do the steps in this order: the first four while 0.1 is still running.
+
+**1. Take the new `setup.sh`**, once: [the first upgrade from before
+0.2](#the-first-upgrade-from-before-02). It checks each image's signature before
+an upgrade, so the host must be able to reach `ghcr.io` and Sigstore.
+
+**2. Check the settings in `kendo-app.env`.** The app now refuses to start on a
+value it used to misread (#689). If you never changed these lines from the
+example file, there is nothing to do. On Compose, in the install directory:
+
+```bash
+grep -nE '^(COOKIE_SECURE|TRUST_PROXY_XFF|ALLOW_TEST_AUTH|JWT_EXPIRE_MINUTES|SESSION_MAX_MINUTES|WEBAUTHN_CHALLENGE_TTL_SECONDS)=' kendo-app.env
+```
+
+On Quadlet, as `kendo`, the same with `~/kendo/kendo-app.env`. Correct any line
+that breaks these rules:
+
+- `COOKIE_SECURE` and `TRUST_PROXY_XFF` are `true`/`false`, `yes`/`no`,
+  `on`/`off` or `1`/`0`, in any case. Before, everything except `true` silently
+  meant false, so `TRUST_PROXY_XFF=1` now turns the setting **on**. That is right
+  behind Traefik. If the app can be reached without the proxy, set it to `false`.
+- `COOKIE_SECURE` must be true when `APP_ENV=production`. Set it to `true` or
+  remove the line.
+- `ALLOW_TEST_AUTH` should not be in this file. Remove it if it is.
+- `JWT_EXPIRE_MINUTES`, `SESSION_MAX_MINUTES` and
+  `WEBAUTHN_CHALLENGE_TTL_SECONDS` are whole numbers above 0.
+- Write each value bare: no quotes, and no comment after it on the same line. A
+  blank value means the default.
+
+If you do not, the site stays down after the upgrade until you correct the line
+and restart. The log names the setting, and no data is affected.
+
+**3. Give the containers a writable `/run/secrets`**, or they stop starting once
+an OS update brings crun 1.31 (#664). On Compose, in `docker-compose.yml`, add one
+line under `tmpfs:` in `x-hardening`:
+
+```yaml
+  tmpfs:
+    - /tmp
+    - /run/secrets
+```
+
+On Quadlet, add `Tmpfs=/run/secrets` below `Tmpfs=/tmp` in
+`kendo-app.container`, `kendo-migrate.container`, `kendo-ip-retention.container`
+and `kendo-traefik.container`. A host that already has it in a drop-in needs no
+change.
+
+**4. See which old Invites will be deleted**, if you want to keep a record. Erasing
+a Member used to leave behind the Invite they joined with, and their name and
+email in it (#711). The upgrade permanently deletes every redeemed Invite that
+matches no current Member. That includes old Invites of Members whose email has
+changed since they joined. Those Members and their Accounts are not affected. On
+Quadlet, as `kendo`:
+
+```bash
+podman exec kendo-db psql -U kendo -d kendo -c "
+  SELECT email, first_name, surname, redeemed_at FROM invites
+  WHERE redeemed_at IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM members WHERE members.email = lower(invites.email))"
+```
+
+On Compose, the same with `podman-compose exec db` in place of `podman exec
+kendo-db`. Unredeemed Invites are kept, and can still name someone erased before
+this release: look through the Invites list in Admin Settings afterwards.
+
+**5. Change the pin, and upgrade.** On Compose, in the install directory:
+
+```bash
+sed -i 's|^KENDO_IMAGE=.*|KENDO_IMAGE=ghcr.io/booji/kendodojomanagement:0.2|' .env
+./setup.sh upgrade
+```
+
+On Quadlet, as `kendo`, edit the pin in the three units, then run the [routine
+upgrade](#hardened-deployment-quadlet):
+
+```bash
+cd ~/.config/containers/systemd
+sed -i 's|^Image=.*|Image=ghcr.io/booji/kendodojomanagement:0.2|' \
+  kendo-app.container kendo-migrate.container kendo-ip-retention.container
+systemctl --user daemon-reload
+```
+
+**Going back to 0.1** needs the backup this upgrade took as well as the old pin:
+[Pinning a Version, and rolling back](#pinning-a-version-and-rolling-back). Only
+that backup still has the deleted Invites.
+
+**Restore backups as a pair from now on.** A replaced logo or login background is
+deleted, so an older database alone can name an image that is gone: give
+`kendo-restore.sh` the uploads tarball with the same timestamp.
 
 ## From a release candidate: splitting `.env` once
 

@@ -41,10 +41,10 @@ services:
     # starts only `always` containers at boot. Same on proxy and db.
     restart: always
     # Published Release image, pinned by its Release line (ADR-0004, ADR-0009):
-    # `:0.1` means fixes and features but no Breaking change. Override
+    # `:0.2` means fixes and features but no Breaking change. Override
     # KENDO_IMAGE in .env to move the pin deliberately, or to run an image you
     # built yourself (`make build` produces localhost/kendodojo:latest).
-    image: ${KENDO_IMAGE:-ghcr.io/booji/kendodojomanagement:0.1}
+    image: ${KENDO_IMAGE:-ghcr.io/booji/kendodojomanagement:0.2}
     networks:
       - edge
       - backend
@@ -105,7 +105,7 @@ services:
     <<: *hardening
     # Same image as `app` — the migration chain and the code that runs against
     # it must come from one artefact.
-    image: ${KENDO_IMAGE:-ghcr.io/booji/kendodojomanagement:0.1}
+    image: ${KENDO_IMAGE:-ghcr.io/booji/kendodojomanagement:0.2}
     networks:
       - backend
     # The app's settings too, as kendo-migrate.container has them: one image,

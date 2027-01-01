@@ -34,7 +34,7 @@ CAPABILITIES_ADDED_BACK = {
 # one. release.yml refuses to publish a tag whose pin the files do not name,
 # so a line missed here and in a file alike cannot ship either.
 PUBLISHED_IMAGE = "ghcr.io/booji/kendodojomanagement"
-RELEASE_PIN = f"{PUBLISHED_IMAGE}:0.1"
+RELEASE_PIN = f"{PUBLISHED_IMAGE}:0.2"
 
 # Where an operator pins a Version (#604): the Quadlet units that run the
 # Release image, and Compose's .env key. Editing these is how an rc is

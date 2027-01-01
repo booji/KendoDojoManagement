@@ -733,12 +733,10 @@ def test_an_install_from_before_the_signature_check_is_told_how_to_get_it():
     nothing (#518): both routine upgrades point at the one-time step first."""
     doc = (ROOT / "docs" / "install" / "upgrading.md").read_text()
     compose = doc.split("## Quick self-host (Compose)", 1)[1].split("\n## ", 1)[0]
-    link = "(#the-first-upgrade-from-before-012)"
+    link = "(#the-first-upgrade-from-before-02)"
     for routine in (compose, _quadlet_upgrade_section()):
         assert link in routine and routine.index(link) < routine.index("```bash")
-    step = doc.split("## The first upgrade from before 0.1.2", 1)[1].split("\n## ", 1)[
-        0
-    ]
+    step = doc.split("## The first upgrade from before 0.2", 1)[1].split("\n## ", 1)[0]
     commands = _commands(step)
     [init] = [i for i, c in enumerate(commands) if " init " in c]
     assert "@sha256:" in commands[init]
