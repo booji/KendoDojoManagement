@@ -177,6 +177,30 @@ uv lock --upgrade-package <pkg>   # bump one package within its constraint
 
 A changed lock needs an image rebuild (`make test` and `make dev` pass `--build`).
 
+### The FastAPI skill
+
+`backend/.claude/skills/fastapi` links to the official guide inside the
+installed FastAPI, so it always matches the locked version. Read it before
+writing or upgrading FastAPI code. From the repo root, Claude Code lists it only
+once a file under `backend/` has been opened.
+
+**This project's choices win over the guide**: this file,
+`CODING_STANDARDS.md`, the ADRs and the code as it stands. In particular, do not
+adopt these from it, or migrate existing code to them, unless asked:
+
+- SQLModel. The database layer is SQLAlchemy, with records and response models
+  kept apart.
+- Plain `def` routes. Routes, repositories and dependencies that touch the
+  database are `async`; blocking work inside one goes to a thread with
+  `anyio.to_thread.run_sync`, not Asyncer.
+- `app.frontend()`. The app mounts the built frontend itself (ADR-0001).
+- A generated API client, HTTPX2, the `fastapi` CLI, its OpenTelemetry setup, or
+  FastAPI Cloud.
+
+The link is broken until `backend/.venv` exists, and goes stale with it: run
+`uv sync` in `backend/`. If it still does not resolve, after a Python upgrade for
+instance, run `uvx library-skills` there and keep only the `.claude` target.
+
 ### Lint, format, dev servers
 
 These run on the host from `backend/` through uv, which builds `.venv` from
