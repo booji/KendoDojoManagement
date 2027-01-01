@@ -1,5 +1,6 @@
-"""In-memory fakes for the session, attendance, member, Account, passkey, Auth
-Session, Invite, recovery code, grade and report repository interfaces.
+"""In-memory fakes for the session, attendance, member, Admin directory, Account,
+passkey, Auth Session, Invite, recovery code, grade, Federation Membership and
+report repository interfaces.
 
 These are *fakes*, not stubs: a working implementation of the whole interface,
 not canned answers for the two methods one test happens to call. That
@@ -66,6 +67,8 @@ from app.grades.repository import (
     PromotionRecord,
 )
 from app.grades.schemas import Grade, PromotionStatus
+from app.member_federations.repository import MemberFederationRecord
+from app.members.db_models import BARRED_FROM_SIGN_IN
 from app.members.repository import MemberEmailTaken, MemberRecord
 from app.reports.facts import HeldSession, ReportMember
 from app.sessions.repository import (
@@ -706,6 +709,35 @@ class InMemoryMemberRepository:
         return rows
 
 
+class InMemoryAdminDirectory:
+    """In-memory implementation of ``AbstractAdminDirectory``.
+
+    The Members are the repository's, so one a test has barred stops counting
+    as an Admin here too, as in SQL.
+    """
+
+    def __init__(self, members: InMemoryMemberRepository) -> None:
+        self._members = members
+        self._admins: set[str] = set()
+
+    def appoint(self, *account_ids: str) -> None:
+        self._admins.update(account_ids)
+
+    async def is_admin(self, user_id: str | None) -> bool:
+        if user_id is None or user_id not in self._admins:
+            return False
+        member = await self._members.get_by_user_id(user_id)
+        return (
+            member is not None and member.membership_status not in BARRED_FROM_SIGN_IN
+        )
+
+    async def count_admins(self) -> int:
+        return sum([await self.is_admin(account_id) for account_id in self._admins])
+
+    async def any_admin_account(self) -> bool:
+        return bool(self._admins)
+
+
 class InMemoryAuthSessionRepository:
     """In-memory implementation of ``AbstractAuthSessionRepository``.
 
@@ -797,6 +829,7 @@ class InMemoryInviteRepository:
         "token_hash": None,
         "expires_at": None,
         "issued_by": None,
+        "member_id": None,
         "redeemed_at": None,
         "revoked_at": None,
         "created_at": None,
@@ -823,8 +856,8 @@ class InMemoryInviteRepository:
     async def list(self) -> builtins.list[InviteRecord]:
         return list(self._store.values())
 
-    def _stamp(self, invite: InviteRecord, column: str) -> InviteRecord:
-        stamped = invite.model_copy(update={column: datetime.now(UTC)})
+    def _stamp(self, invite: InviteRecord, column: str, **values: Any) -> InviteRecord:
+        stamped = invite.model_copy(update={column: datetime.now(UTC), **values})
         self._store[invite.id] = stamped
         return stamped
 
@@ -834,11 +867,20 @@ class InMemoryInviteRepository:
             return None
         return self._stamp(invite, "revoked_at")
 
-    async def mark_redeemed(self, invite_id: str) -> InviteRecord | None:
+    async def mark_redeemed(
+        self, invite_id: str, member_id: str
+    ) -> InviteRecord | None:
         invite = self._store.get(invite_id)
         if invite is None or invite.redeemed_at or invite.revoked_at:
             return None
-        return self._stamp(invite, "redeemed_at")
+        return self._stamp(invite, "redeemed_at", member_id=member_id)
+
+    async def delete_for_member(self, member_id: str, email: str | None) -> None:
+        self._store = {
+            i: invite
+            for i, invite in self._store.items()
+            if invite.member_id != member_id and invite.email != email
+        }
 
 
 class InMemoryRecoveryRepository:
@@ -979,6 +1021,9 @@ class InMemoryAccountRepository:
             return False
         self._store[account_id] = replace(account, pending_challenge=None)
         return True
+
+    async def delete(self, account_id: str) -> None:
+        self._store.pop(account_id, None)
 
 
 class InMemoryPasskeyRepository:
@@ -1162,6 +1207,9 @@ class InMemoryGradeRepository(AbstractGradeRepository):
             raise PromotionNotPending("Only pending entries may be deleted")
         self._store.remove(row)
 
+    async def delete_for_member(self, member_id: str) -> None:
+        self._store = [r for r in self._store if r.member_id != member_id]
+
     async def list_pending(self) -> list[PendingPromotionRecord]:
         return [
             PendingPromotionRecord(
@@ -1246,6 +1294,67 @@ class InMemoryFederationRepository:
             ),
             key=lambda r: (not r.is_pinned, r.name),
         )
+
+
+# ---------------------------------------------------------------------------
+# Federation Memberships
+# ---------------------------------------------------------------------------
+
+
+class InMemoryMemberFederationRepository:
+    """In-memory implementation of ``AbstractMemberFederationRepository``.
+
+    Returns MemberFederationRecord, like the SQL implementation, and settles
+    renewal_date to an ISO string the same way it does (#345).
+    """
+
+    def __init__(self) -> None:
+        self._store: dict[str, MemberFederationRecord] = {}
+
+    async def get(self, membership_id: str) -> MemberFederationRecord | None:
+        return self._store.get(membership_id)
+
+    async def get_for_member(self, member_id: str) -> list[MemberFederationRecord]:
+        return [r for r in self._store.values() if r.member_id == member_id]
+
+    async def add(self, data: dict[str, Any]) -> MemberFederationRecord:
+        new_id = str(uuid.uuid4())
+        # The column is nullable: left out, it reads back as None.
+        row = {
+            "federation_name": "All Japan Kendo Federation",
+            "renewal_date": None,
+            **_iso_dates(data),
+        }
+        record = MemberFederationRecord(id=new_id, **row)
+        self._store[new_id] = record
+        return record
+
+    async def update(
+        self, membership_id: str, data: dict[str, Any]
+    ) -> MemberFederationRecord | None:
+        record = self._store.get(membership_id)
+        if record is None:
+            return None
+        updated = record.model_copy(update=_iso_dates(data))
+        self._store[membership_id] = updated
+        return updated
+
+    async def remove(self, membership_id: str) -> bool:
+        if membership_id not in self._store:
+            return False
+        del self._store[membership_id]
+        return True
+
+    async def delete_for_member(self, member_id: str) -> None:
+        self._store = {i: r for i, r in self._store.items() if r.member_id != member_id}
+
+
+def _iso_dates(data: dict[str, Any]) -> dict[str, Any]:
+    """Mirror the SQL repository, which stores a date and reads back a string."""
+    renewal = data.get("renewal_date")
+    if renewal is None:
+        return dict(data)
+    return {**data, "renewal_date": getattr(renewal, "isoformat", lambda: renewal)()}
 
 
 # ---------------------------------------------------------------------------

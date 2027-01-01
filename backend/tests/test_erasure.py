@@ -1,73 +1,48 @@
-"""
-Tests for issue #229 — GDPR erasure (admin-only, irreversible anonymisation).
+"""Erasing a Member (#229): admin-only, irreversible, for GDPR.
 
-RED PHASE — no production code exists yet. These tests are expected to fail:
-  - the pure-unit tests (build_erasure_plan / can_erase) fail with ImportError
-    because app/members/erasure.py does not exist yet.
-  - the stub-based guard tests fail because POST /members/{id}/erase does not
-    exist yet (404 instead of the expected 403/409).
-  - the Postgres integration test fails for the same reason (404), and once
-    an endpoint exists but is incomplete, it will fail on state assertions.
-
-Planned contract (see .claude task brief for issue #229 for full detail):
-
-    app/members/erasure.py
-        build_erasure_plan() -> ErasurePlan
-            .scrub: dict[str, Any]   — field -> anonymised value
-            .delete: set[str] | frozenset[str]  — related record type names
-        can_erase(actor_user_id: str, member: MemberRecord) -> ErasureDecision
-            .allowed: bool
-            .reason: str | None
-
-    app/members/router.py
-        POST /members/{member_id}/erase  (admin only)
-            200 -> anonymised MemberResponse ("Deleted" / "member")
-            403 -> non-admin actor
-            409 -> member not archived / self-erase
+The route's guard and status codes run over in-memory repositories; what
+erasure deletes, scrubs and keeps runs on PostgreSQL. The rules on who may be
+erased are in `test_member_lifecycle.py`.
 """
 
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import text
+from sqlalchemy import insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
+from app.attendance.db_models import Attendance
+from app.auth.account_repository import SqlAccountRepository
+from app.auth.db_models import (
+    Account,
+    AdminRecoveryToken,
+    AuthSession,
+    Invite,
+    PasskeyCredential,
+    RecoveryAttempt,
+    RecoveryCode,
+)
+from app.auth.dependencies import get_passkey_ceremony
+from app.auth.guards import REQUIRE_ADMIN
+from app.auth.passkey_ceremony import PasskeyCeremony
+from app.auth.passkey_repository import SqlPasskeyRepository
 from app.auth.schemas import AccountClaims
+from app.db.base import Base
+from app.federations.db_models import Federation
+from app.grades.db_models import GradeHistory
 from app.main import app
+from app.member_federations.db_models import MemberFederation
+from app.members.db_models import Member
 from app.members.repository import MemberRecord
-from tests.account_support import seed_account
+from app.sessions.db_models import SessionInstance
+from tests.account_support import seed_account, seed_invite, seed_member
 from tests.fake_repositories import InMemoryMemberRepository, RecordingUnitOfWork
-
-# ---------------------------------------------------------------------------
-# Lazy import of the not-yet-existing erasure module.
-#
-# We deliberately do NOT `from app.members.erasure import ...` at module
-# scope: that would turn a missing module into a collection error for the
-# *entire file*, hiding every other test behind one opaque error. Instead we
-# capture the ImportError and re-raise it lazily inside each test that needs
-# it, so every test reports its own clean failure.
-# ---------------------------------------------------------------------------
-
-try:
-    from app.members import erasure as _erasure_module
-except ImportError as _exc:  # pragma: no cover - exercised by design in RED phase
-    _erasure_module = None
-    _erasure_import_error: ImportError | None = _exc
-else:
-    _erasure_import_error = None
-
-
-def _erasure() -> Any:
-    """Return the app.members.erasure module, or raise the original ImportError."""
-    if _erasure_module is None:
-        assert _erasure_import_error is not None
-        raise _erasure_import_error
-    return _erasure_module
+from tests.test_passkey_ceremony import StubVerifier
 
 
 @pytest.fixture(autouse=True)
@@ -97,80 +72,6 @@ def _member(**overrides: Any) -> dict[str, Any]:
     }
     base.update(overrides)
     return base
-
-
-def _record(**overrides: Any) -> MemberRecord:
-    return InMemoryMemberRepository().seed(**_member(**overrides))
-
-
-# ===========================================================================
-# Pure unit tests — build_erasure_plan (no DB, no I/O)
-# ===========================================================================
-
-
-class TestBuildErasurePlan:
-    def test_scrub_overwrites_pii_fields_with_expected_values(self) -> None:
-        plan = _erasure().build_erasure_plan()
-        assert plan.scrub["first_name"] == "Deleted"
-        assert plan.scrub["surname"] == "member"
-        assert plan.scrub["email"] is None
-        assert plan.scrub["display_name"] is None
-        assert plan.scrub["dob"] is None
-        assert plan.scrub["emergency_contact_name"] is None
-        assert plan.scrub["emergency_contact_phone"] is None
-        # No link to clear: it lives on the Account, which erasure deletes (#432).
-        assert "user_id" not in plan.scrub
-
-    def test_scrub_does_not_alter_id(self) -> None:
-        """The plan never touches the primary key — erasure anonymises in place."""
-        plan = _erasure().build_erasure_plan()
-        assert "id" not in plan.scrub
-
-    def test_delete_names_exactly_the_expected_related_record_types(self) -> None:
-        plan = _erasure().build_erasure_plan()
-        expected = {
-            "user",
-            "passkey_credentials",
-            "recovery_codes",
-            "recovery_attempts",
-            "admin_recovery_tokens",
-            "grade_history",
-            "member_federations",
-        }
-        assert set(plan.delete) == expected
-
-    def test_attendance_is_never_scheduled_for_deletion(self) -> None:
-        plan = _erasure().build_erasure_plan()
-        assert "attendance" not in plan.delete
-        assert "attendances" not in plan.delete
-
-
-# ===========================================================================
-# Pure unit tests — can_erase (no DB, no I/O)
-# ===========================================================================
-
-
-class TestCanErase:
-    def test_deny_when_member_not_archived(self) -> None:
-        member = _record(membership_status="active")
-        decision = _erasure().can_erase(actor_user_id="admin-1", member=member)
-        assert decision.allowed is False
-        assert decision.reason is not None
-        assert "archived" in decision.reason.lower()
-
-    def test_deny_self_erase(self) -> None:
-        member = _record(membership_status="archived", user_id="admin-1")
-        decision = _erasure().can_erase(actor_user_id="admin-1", member=member)
-        assert decision.allowed is False
-        assert decision.reason is not None
-        assert (
-            "self" in decision.reason.lower() or "yourself" in decision.reason.lower()
-        )
-
-    def test_allow_archived_non_admin_not_self(self) -> None:
-        member = _record(membership_status="archived", user_id="some-other-user")
-        decision = _erasure().can_erase(actor_user_id="admin-1", member=member)
-        assert decision.allowed is True
 
 
 # ===========================================================================
@@ -278,11 +179,6 @@ async def test_erase_of_a_member_gone_before_the_scrub_returns_404() -> None:
 
 # ===========================================================================
 # Integration test — real Postgres (Tier 2)
-#
-# Verifies actual SQL side-effects: anonymised member row, deleted auth /
-# passkey / recovery / grade / federation rows, and RETAINED attendance rows
-# that still reference the member id. Uses db_session (savepoint-backed) from
-# conftest.py, following the pattern in test_pg_isolation.py.
 # ===========================================================================
 
 
@@ -331,215 +227,170 @@ async def test_an_admin_barred_from_signing_in_does_not_count_as_one(
     assert await directory.count_admins() == before
 
 
-async def test_erase_endpoint_anonymises_deletes_and_retains_attendance(
-    db_session: AsyncSession,
+async def _tables_naming(session: AsyncSession, value: str) -> set[str]:
+    """The tables with a row that holds ``value`` in any column."""
+    found = set()
+    for table in Base.metadata.tables:
+        hit = await session.execute(
+            text(f"SELECT 1 FROM {table} t WHERE t::text LIKE :value LIMIT 1"),
+            {"value": f"%{value}%"},
+        )
+        if hit.first():
+            found.add(table)
+    return found
+
+
+def _tables_referencing_a_member() -> set[str]:
+    """Every table with a foreign key to `members` or `accounts`."""
+    return {
+        name
+        for name, table in Base.metadata.tables.items()
+        if {fk.column.table.name for fk in table.foreign_keys} & {"members", "accounts"}
+    }
+
+
+async def test_erase_leaves_nothing_that_names_the_member(
+    db_client: AsyncSession,
 ) -> None:
-    from app.dependencies import get_uow
-    from app.members.dependencies import get_member_repo
-    from app.members.repository import SqlMemberRepository
+    """A row in every table that can name a Member, then erase: only the
+    anonymised Member and their Attendance remain.
 
-    actor_id = str(uuid.uuid4())
-    member_user_id = str(uuid.uuid4())
-    member_id = str(uuid.uuid4())
-    federation_id = str(uuid.uuid4())
-    session_id = str(uuid.uuid4())
-    attendance_id = str(uuid.uuid4())
+    A new table with a foreign key to a Member or an Account fails this test
+    until it is seeded here, and so until erasure covers it.
+    """
+    # Unique, so a row another test committed cannot match.
+    surname, contact = f"Yamada{uuid.uuid4().hex}", f"Hanako{uuid.uuid4().hex}"
+    phone, number = uuid.uuid4().hex, f"MN-{uuid.uuid4().hex}"
+    email = f"{surname.lower()}@dojo.test"
+    member_id = await seed_member(
+        db_client,
+        email,
+        first_name="Taro",
+        surname=surname,
+        display_name=f"Taro {surname}",
+        dob="1990-01-01",
+        membership_status="archived",
+        emergency_contact_name=contact,
+        emergency_contact_phone=phone,
+    )
+    account_id = await seed_account(db_client, email)
+    actor_id = await seed_account(
+        db_client, f"actor-{uuid.uuid4()}@dojo.test", role="admin"
+    )
+    passkey_id, federation_id, session_id = (str(uuid.uuid4()) for _ in range(3))
+    now = datetime.now(UTC)
+    for model, values in [
+        (
+            PasskeyCredential,
+            {
+                "id": passkey_id,
+                "user_id": account_id,
+                "credential_id": uuid.uuid4().bytes,
+                "public_key": b"public-key-bytes",
+            },
+        ),
+        (RecoveryCode, {"user_id": account_id, "code_hash": "h", "set_id": "s"}),
+        (
+            RecoveryAttempt,
+            {"user_id": account_id, "ip_address": "127.0.0.1", "success": False},
+        ),
+        (
+            AdminRecoveryToken,
+            {
+                "user_id": account_id,
+                "created_by_id": actor_id,
+                "token_hash": "h",
+                "expires_at": now + timedelta(days=1),
+            },
+        ),
+        (
+            AuthSession,
+            {
+                "token_hash": uuid.uuid4().hex,
+                "account_id": account_id,
+                "passkey_id": passkey_id,
+                "created_at": now,
+                "expires_at": now + timedelta(hours=1),
+            },
+        ),
+        (
+            Invite,
+            {
+                "email": email,
+                "first_name": "Taro",
+                "surname": surname,
+                "token_hash": uuid.uuid4().hex,
+                "expires_at": now,
+                "redeemed_at": now,
+                "member_id": member_id,
+            },
+        ),
+        (
+            GradeHistory,
+            {
+                "member_id": member_id,
+                "grade": "1-kyu",
+                "display_name": "1-kyū",
+                "promoted_at": "2020-01-01",
+                "status": "confirmed",
+            },
+        ),
+        (Federation, {"id": federation_id, "name": f"Federation {uuid.uuid4()}"}),
+        (
+            MemberFederation,
+            {
+                "member_id": member_id,
+                "federation_id": federation_id,
+                "member_number": number,
+            },
+        ),
+        (
+            SessionInstance,
+            {"id": session_id, "title": "Keiko", "date": "2024-01-01"},
+        ),
+        (
+            Attendance,
+            {
+                "session_id": session_id,
+                "member_id": member_id,
+                "checked_in_at": "2024-01-01T18:00:00",
+                "recorded_by": actor_id,
+            },
+        ),
+    ]:
+        await db_client.execute(insert(model).values(**values))
+    named = await _tables_naming(db_client, member_id) | await _tables_naming(
+        db_client, account_id
+    )
+    assert _tables_referencing_a_member() <= named, "seed the missing tables above"
 
-    # --- seed: the acting admin, a distinct Member with their own Account ---
-    await seed_account(
-        db_session, f"actor-{actor_id}@dojo.test", user_id=actor_id, role="admin"
-    )
-
-    # --- seed: the archived member to be erased, and the Account that is theirs
-    await db_session.execute(
-        text(
-            "INSERT INTO members (id, email, first_name, surname, display_name, "
-            "dob, join_date, membership_status, is_coach, is_first_aider, "
-            "emergency_contact_name, emergency_contact_phone) "
-            "VALUES (:id, :email, 'Taro', 'Yamada', 'Taro Y', '1990-01-01', "
-            "'2020-01-01', 'archived', false, false, 'Hanako Yamada', "
-            "'+447700900000')"
-        ),
-        {"id": member_id, "email": f"member-{member_id}@dojo.test"},
-    )
-    await db_session.execute(
-        text(
-            "INSERT INTO accounts (id, member_id, role, theme) "
-            "VALUES (:id, :member_id, 'member', 'system')"
-        ),
-        {"id": member_user_id, "member_id": member_id},
-    )
-
-    # --- seed: related records that must be DELETED -------------------------
-    await db_session.execute(
-        text(
-            "INSERT INTO passkey_credentials "
-            "(id, user_id, credential_id, public_key, sign_count, label, "
-            "created_at) "
-            "VALUES (:id, :user_id, :cred, :pk, 0, 'Passkey', now())"
-        ),
-        {
-            "id": str(uuid.uuid4()),
-            "user_id": member_user_id,
-            "cred": b"credential-bytes",
-            "pk": b"public-key-bytes",
-        },
-    )
-    await db_session.execute(
-        text(
-            "INSERT INTO recovery_codes "
-            "(id, user_id, code_hash, set_id, created_at) "
-            "VALUES (:id, :user_id, 'hash', 'set-1', now())"
-        ),
-        {"id": str(uuid.uuid4()), "user_id": member_user_id},
-    )
-    await db_session.execute(
-        text(
-            "INSERT INTO recovery_attempts "
-            "(id, user_id, ip_address, success, attempted_at) "
-            "VALUES (:id, :user_id, '127.0.0.1', false, now())"
-        ),
-        {"id": str(uuid.uuid4()), "user_id": member_user_id},
-    )
-    await db_session.execute(
-        text(
-            "INSERT INTO admin_recovery_tokens "
-            "(id, user_id, token_hash, expires_at, created_at) "
-            "VALUES (:id, :user_id, 'hash', now() + interval '1 day', now())"
-        ),
-        {"id": str(uuid.uuid4()), "user_id": member_user_id},
-    )
-    await db_session.execute(
-        text(
-            "INSERT INTO grade_history "
-            "(id, member_id, grade, display_name, promoted_at, status) "
-            "VALUES (:id, :member_id, '1 Kyu', 'Taro Yamada', '2020-01-01', "
-            "'confirmed')"
-        ),
-        {"id": str(uuid.uuid4()), "member_id": member_id},
-    )
-    await db_session.execute(
-        text(
-            "INSERT INTO federations (id, name, is_pinned, is_active) "
-            "VALUES (:id, 'Test Federation', false, true)"
-        ),
-        {"id": federation_id},
-    )
-    await db_session.execute(
-        text(
-            "INSERT INTO member_federations "
-            "(id, member_id, federation_id, member_number) "
-            "VALUES (:id, :member_id, :federation_id, 'MN-1')"
-        ),
-        {
-            "id": str(uuid.uuid4()),
-            "member_id": member_id,
-            "federation_id": federation_id,
-        },
-    )
-
-    # --- seed: attendance, which must be RETAINED ---------------------------
-    await db_session.execute(
-        text(
-            "INSERT INTO session_instances (id, title, date, cancelled) "
-            "VALUES (:id, 'Practice', '2024-01-01', false)"
-        ),
-        {"id": session_id},
-    )
-    await db_session.execute(
-        text(
-            "INSERT INTO attendance "
-            "(id, session_id, member_id, checked_in_at, recorded_by) "
-            "VALUES (:id, :session_id, :member_id, '2024-01-01T18:00:00', "
-            ":recorded_by)"
-        ),
-        {
-            "id": attendance_id,
-            "session_id": session_id,
-            "member_id": member_id,
-            "recorded_by": actor_id,
-        },
-    )
-    await db_session.flush()
-
-    uow = _DbSessionUnitOfWork(db_session)
-    app.dependency_overrides[get_uow] = lambda: uow
-    app.dependency_overrides[get_member_repo] = lambda: SqlMemberRepository(db_session)
     app.dependency_overrides[REQUIRE_ADMIN] = lambda: AccountClaims(
         sub=actor_id, email="actor@dojo.test", role="admin"
     )
-
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
         response = await c.post(f"/members/{member_id}/erase")
 
     assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["first_name"] == "Deleted"
-    assert body["surname"] == "member"
-
-    # --- assert: member row anonymised in place ------------------------------
-    row = (
-        (
-            await db_session.execute(
-                text(
-                    "SELECT first_name, surname, email, display_name, dob, "
-                    "emergency_contact_name, emergency_contact_phone "
-                    "FROM members WHERE id = :id"
-                ),
-                {"id": member_id},
-            )
+    assert await _tables_naming(db_client, member_id) == {"members", "attendance"}
+    assert await _tables_naming(db_client, account_id) == set()
+    for personal in (surname, email, contact, phone, number):
+        assert await _tables_naming(db_client, personal) == set(), personal
+    member = (
+        await db_client.execute(
+            select(Member)
+            .where(Member.id == member_id)
+            .execution_options(populate_existing=True)
         )
-        .mappings()
-        .one()
+    ).scalar_one()
+    assert (member.first_name, member.surname, member.dob) == (
+        "Deleted",
+        "member",
+        None,
     )
-    assert row["first_name"] == "Deleted"
-    assert row["surname"] == "member"
-    assert row["email"] is None
-    assert row["display_name"] is None
-    assert row["dob"] is None
-    assert row["emergency_contact_name"] is None
-    assert row["emergency_contact_phone"] is None
-
-    # --- assert: related auth / recovery / grade / federation rows deleted --
-    for table, column, value in [
-        ("accounts", "id", member_user_id),
-        ("passkey_credentials", "user_id", member_user_id),
-        ("recovery_codes", "user_id", member_user_id),
-        ("recovery_attempts", "user_id", member_user_id),
-        ("admin_recovery_tokens", "user_id", member_user_id),
-        ("grade_history", "member_id", member_id),
-        ("member_federations", "member_id", member_id),
-    ]:
-        count = (
-            await db_session.execute(
-                text(f"SELECT COUNT(*) FROM {table} WHERE {column} = :value"),
-                {"value": value},
-            )
-        ).scalar_one()
-        assert count == 0, f"expected {table} rows for {column}={value} to be deleted"
-
-    # --- assert: attendance retained, still referencing the member id -------
-    attendance_count = (
-        await db_session.execute(
-            text(
-                "SELECT COUNT(*) FROM attendance "
-                "WHERE id = :id AND member_id = :member_id"
-            ),
-            {"id": attendance_id, "member_id": member_id},
-        )
-    ).scalar_one()
-    assert attendance_count == 1, "attendance row must be retained and keep member_id"
-
-    # --- the actor admin must NOT have been deleted (only the erased member's
-    #     own user account is in scope) ---------------------------------------
-    actor_count = (
-        await db_session.execute(
-            text("SELECT COUNT(*) FROM accounts WHERE id = :id"), {"id": actor_id}
-        )
-    ).scalar_one()
-    assert actor_count == 1
+    # The Admin who erased them is untouched.
+    assert "accounts" in await _tables_naming(db_client, actor_id)
 
 
 async def test_erase_succeeds_when_the_members_account_issued_an_admin_recovery_token(
@@ -602,6 +453,121 @@ async def test_erase_succeeds_when_the_members_account_issued_an_admin_recovery_
     assert token["created_by_id"] is None
 
 
+async def _member_of(session: AsyncSession, account_id: str) -> str:
+    return (
+        await session.execute(select(Account.member_id).where(Account.id == account_id))
+    ).scalar_one()
+
+
+async def _erase_and_list_invites(member_id: str) -> set[str]:
+    """Erase the Member, then the ids of the Invites an Admin still sees."""
+    app.dependency_overrides[REQUIRE_ADMIN] = lambda: AccountClaims(
+        sub=str(uuid.uuid4()), email="actor@dojo.test", role="admin"
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test/api"
+    ) as c:
+        response = await c.post(f"/members/{member_id}/erase")
+        assert response.status_code == 200, response.text
+        invites = await c.get("/auth/admin/invites")
+    return {invite["id"] for invite in invites.json()}
+
+
+async def test_erase_deletes_the_invite_the_member_redeemed(
+    db_client: AsyncSession,
+) -> None:
+    """An Invite holds the Member's name and email (#711)."""
+    email = f"taro-{uuid.uuid4()}@dojo.test"
+    account_id = await seed_account(db_client, email, membership_status="archived")
+    invite_id = await seed_invite(db_client, email, redeemed_at=datetime.now(UTC))
+
+    remaining = await _erase_and_list_invites(await _member_of(db_client, account_id))
+
+    assert invite_id not in remaining
+
+
+async def test_erase_deletes_a_redeemed_invite_after_an_admin_changed_the_email(
+    db_client: AsyncSession,
+) -> None:
+    """Redeeming links the Invite to the Member, so erasure finds it when its
+    email no longer matches theirs (#711)."""
+    actor_id = await seed_account(
+        db_client, f"actor-{uuid.uuid4()}@dojo.test", role="admin"
+    )
+    app.dependency_overrides[get_passkey_ceremony] = lambda: PasskeyCeremony(
+        SqlAccountRepository(db_client), SqlPasskeyRepository(db_client), StubVerifier()
+    )
+    app.dependency_overrides[REQUIRE_ADMIN] = lambda: AccountClaims(
+        sub=actor_id, email="actor@dojo.test", role="admin"
+    )
+    old_email = f"old-{uuid.uuid4()}@dojo.test"
+    member_id = await seed_member(db_client, old_email)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test/api"
+    ) as c:
+        minted = (
+            await c.post(
+                "/auth/admin/invites",
+                json={"email": old_email, "first_name": "Taro", "surname": "Yamada"},
+            )
+        ).json()
+        await c.post("/auth/invites/redeem/begin", json={"token": minted["token"]})
+        redeemed = await c.post(
+            "/auth/invites/redeem/complete",
+            json={
+                "token": minted["token"],
+                "credential": {
+                    "id": "ZmFrZQ",
+                    "rawId": "ZmFrZQ",
+                    "response": {},
+                    "type": "public-key",
+                },
+            },
+        )
+        assert redeemed.status_code == 201, redeemed.text
+        changed = await c.put(
+            f"/members/{member_id}",
+            json={
+                "email": f"new-{uuid.uuid4()}@dojo.test",
+                "membership_status": "archived",
+            },
+        )
+        assert changed.status_code == 200, changed.text
+
+    assert minted["id"] not in await _erase_and_list_invites(member_id)
+
+
+async def test_erase_deletes_unredeemed_invites_to_the_members_current_email(
+    db_client: AsyncSession,
+) -> None:
+    email = f"taro-{uuid.uuid4()}@dojo.test"
+    member_id = await seed_member(db_client, email, membership_status="archived")
+    pending = await seed_invite(db_client, email)
+    revoked = await seed_invite(db_client, email, revoked_at=datetime.now(UTC))
+
+    assert not {pending, revoked} & await _erase_and_list_invites(member_id)
+
+
+async def test_erase_keeps_other_peoples_invites(db_client: AsyncSession) -> None:
+    """Another Member's, and any the erased Member issued as an Admin."""
+    email = f"former-admin-{uuid.uuid4()}@dojo.test"
+    account_id = await seed_account(
+        db_client, email, role="admin", membership_status="archived"
+    )
+    other_email = f"hana-{uuid.uuid4()}@dojo.test"
+    other_id = await seed_member(db_client, other_email)
+    redeemed = await seed_invite(
+        db_client, other_email, redeemed_at=datetime.now(UTC), member_id=other_id
+    )
+    issued = await seed_invite(
+        db_client, f"ken-{uuid.uuid4()}@dojo.test", issued_by=account_id
+    )
+
+    remaining = await _erase_and_list_invites(await _member_of(db_client, account_id))
+
+    assert {redeemed, issued} <= remaining
+
+
 async def test_list_search_tolerates_erased_member_with_null_email(
     db_session: AsyncSession,
 ) -> None:
@@ -629,8 +595,3 @@ async def test_list_search_tolerates_erased_member_with_null_email(
     # And a search that DOES match the tombstone name still works.
     matched = await repo.list(status="archived", search="deleted")
     assert any(r.id == erased_id for r in matched)
-
-
-# Silence an unused-import lint warning: REQUIRE_MEMBER is kept as documentation
-# of the guard pair used elsewhere in the members test suite.
-_ = REQUIRE_MEMBER

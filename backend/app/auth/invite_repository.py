@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol, runtime_checkable
 
 from pydantic import Field
-from sqlalchemy import select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.db_models import Invite
@@ -29,6 +29,8 @@ class InviteRecord(Record):
     token_hash: str = Field(repr=False)
     expires_at: datetime
     issued_by: str | None
+    # The Member who redeemed it.
+    member_id: str | None
     redeemed_at: datetime | None
     revoked_at: datetime | None
     created_at: datetime
@@ -43,6 +45,7 @@ def _to_record(obj: Invite) -> InviteRecord:
         token_hash=obj.token_hash,
         expires_at=obj.expires_at,
         issued_by=obj.issued_by,
+        member_id=obj.member_id,
         redeemed_at=obj.redeemed_at,
         revoked_at=obj.revoked_at,
         created_at=obj.created_at,
@@ -61,7 +64,15 @@ class AbstractInviteRepository(Protocol):
 
     async def mark_revoked(self, invite_id: str) -> InviteRecord | None: ...
 
-    async def mark_redeemed(self, invite_id: str) -> InviteRecord | None: ...
+    async def mark_redeemed(
+        self, invite_id: str, member_id: str
+    ) -> InviteRecord | None: ...
+
+    async def delete_for_member(self, member_id: str, email: str | None) -> None:
+        """Every Invite, whatever its status, that the Member redeemed or that
+        carries ``email``, their current one. An unredeemed Invite sent to an
+        address they no longer have is not found: nothing links it to them."""
+        ...
 
 
 class SqlInviteRepository:
@@ -109,9 +120,11 @@ class SqlInviteRepository:
             return None
         return await self.get(invite_id)
 
-    async def mark_redeemed(self, invite_id: str) -> InviteRecord | None:
-        """Claim an invite for redemption, or report that it is no longer there
-        to claim: someone else redeemed it, or an Admin revoked it.
+    async def mark_redeemed(
+        self, invite_id: str, member_id: str
+    ) -> InviteRecord | None:
+        """Claim an invite for redemption by the Member, or report that it is
+        no longer there to claim: someone else redeemed it, or an Admin revoked it.
 
         The guards in the WHERE are what actually enforce this: a caller that
         checked usability by reading the row first is racing anyone else acting
@@ -125,10 +138,17 @@ class SqlInviteRepository:
                 Invite.redeemed_at.is_(None),
                 Invite.revoked_at.is_(None),
             )
-            .values(redeemed_at=datetime.now(UTC))
+            .values(redeemed_at=datetime.now(UTC), member_id=member_id)
         )
         await self._session.flush()
         # UPDATE yields a CursorResult at runtime; execute()'s stubs say Result.
         if result.rowcount == 0:  # ty: ignore[missing-attribute]
             return None
         return await self.get(invite_id)
+
+    async def delete_for_member(self, member_id: str, email: str | None) -> None:
+        await self._session.execute(
+            delete(Invite).where(
+                or_(Invite.member_id == member_id, Invite.email == email)
+            )
+        )

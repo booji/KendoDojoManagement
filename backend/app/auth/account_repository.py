@@ -1,7 +1,7 @@
 """The Accounts the passkey ceremonies run for (#647).
 
-Narrow on purpose: only what enrolment and sign-in need. ``accounts.py`` holds
-the queries the rest of auth uses.
+Narrow on purpose: only what enrolment, sign-in and erasure (#711) need.
+``accounts.py`` holds the queries the rest of auth uses.
 """
 
 from __future__ import annotations
@@ -13,7 +13,12 @@ from typing import Literal, Protocol, Self, runtime_checkable
 from sqlalchemy import exists, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.accounts import account_for_email, account_for_member, may_sign_in
+from app.auth.accounts import (
+    account_for_email,
+    account_for_member,
+    delete_account,
+    may_sign_in,
+)
 from app.auth.db_models import Account, PasskeyCredential, RecoveryCode
 
 
@@ -68,6 +73,10 @@ class AbstractAccountRepository(Protocol):
         longer it: another request used it first, or a newer one replaced it."""
         ...
 
+    async def delete(self, account_id: str) -> None:
+        """The Account and every credential and Auth Session of it."""
+        ...
+
 
 class SqlAccountRepository:
     def __init__(self, session: AsyncSession) -> None:
@@ -117,3 +126,6 @@ class SqlAccountRepository:
             .returning(Account.id)
         )
         return result.scalar_one_or_none() is not None
+
+    async def delete(self, account_id: str) -> None:
+        await delete_account(self._session, account_id)

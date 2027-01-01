@@ -1,4 +1,4 @@
-"""Seeding an Account for DB-backed tests (#432).
+"""Seeding an Account, a Member or an Invite for DB-backed tests (#432).
 
 Every Account belongs to exactly one Member, and the email it signs in with
 is the Member's. A test that needs "a user with this email" therefore needs
@@ -9,12 +9,13 @@ that email.
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.db_models import Account
+from app.auth.db_models import Account, Invite
 from app.members.db_models import Member
 
 
@@ -66,3 +67,21 @@ async def seed_account(
         )
     )
     return user_id
+
+
+async def seed_invite(
+    session: AsyncSession, email: str, *, token_hash: str | None = None, **values: Any
+) -> str:
+    """Insert an Invite, pending unless `values` says otherwise; its id."""
+    invite_id = str(uuid.uuid4())
+    row = {
+        "id": invite_id,
+        "email": email,
+        "first_name": "Test",
+        "surname": "Invitee",
+        "token_hash": token_hash or uuid.uuid4().hex,
+        "expires_at": datetime.now(UTC) + timedelta(hours=24),
+        **values,
+    }
+    await session.execute(insert(Invite).values(**row))
+    return invite_id

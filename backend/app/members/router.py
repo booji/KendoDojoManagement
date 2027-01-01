@@ -1,28 +1,24 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import delete
 
-from app.auth.accounts import delete_account
-from app.auth.auth_session_repository import SqlAuthSessionRepository
-from app.auth.auth_sessions import end_every_auth_session
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
-from app.core.security_logger import changed_fields, log_admin_event
+from app.core.security_logger import log_admin_event
 from app.db.unit_of_work import AbstractUnitOfWork
 from app.dependencies import get_uow
-from app.grades.db_models import GradeHistory
 from app.grades.dependencies import get_grade_repo
 from app.grades.repository import AbstractGradeRepository
-from app.member_federations.db_models import MemberFederation
-from app.members.admin_directory import AbstractAdminDirectory
-from app.members.db_models import BARRED_FROM_SIGN_IN
-from app.members.dependencies import get_admin_directory, get_member_repo
-from app.members.erasure import build_erasure_plan, can_erase
+from app.members.dependencies import get_member_lifecycle, get_member_repo
+from app.members.lifecycle import (
+    ErasureRefused,
+    LastAdmin,
+    MemberLifecycle,
+    MemberNotFound,
+)
 from app.members.repository import (
     AbstractMemberRepository,
     MemberEmailTaken,
@@ -41,7 +37,7 @@ _Repo = Annotated[AbstractMemberRepository, Depends(get_member_repo)]
 _UoW = Annotated[AbstractUnitOfWork, Depends(get_uow)]
 _Admin = Annotated[AccountClaims, Depends(REQUIRE_ADMIN)]
 _Member = Annotated[AccountClaims, Depends(REQUIRE_MEMBER)]
-_AdminDirectory = Annotated[AbstractAdminDirectory, Depends(get_admin_directory)]
+_Lifecycle = Annotated[MemberLifecycle, Depends(get_member_lifecycle)]
 _GradeRepo = Annotated[AbstractGradeRepository, Depends(get_grade_repo)]
 
 
@@ -155,48 +151,27 @@ async def update_member(
     member_id: uuid.UUID,
     payload: UpdateMemberRequest,
     claims: _Admin,
-    repo: _Repo,
+    lifecycle: _Lifecycle,
     uow: _UoW,
-    directory: _AdminDirectory,
 ) -> MemberResponse:
-    data = payload.changes()
-    before = await repo.get(str(member_id))
-    if before is None:
+    try:
+        updated = await lifecycle.update(str(member_id), payload.changes())
+    except MemberNotFound as exc:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
-        )
-    # Archiving or suspending bars the Member's Account from signing in (#484),
-    # and recovery refuses barred Members too, so doing it to the last Admin
-    # would leave nobody able to administer the dojo. count_admins locks the
-    # admin rows, so two admins barring each other at once serialise.
-    if (
-        data.get("membership_status") in BARRED_FROM_SIGN_IN
-        and await directory.is_admin(before.user_id)
-        and await directory.count_admins() <= 1
-    ):
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+    except LastAdmin as exc:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Cannot archive or suspend the last admin",
-        )
-    record = await repo.update(str(member_id), data)
-    if record is None:  # deleted between the read and the write
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
-        )
-    # Barring ends every Auth Session the Account holds, in this transaction
-    # (#484). The guard refuses them anyway, but only while the bar lasts:
-    # reinstating the Member before they expired would revive them.
-    if data.get("membership_status") in BARRED_FROM_SIGN_IN and before.user_id:
-        await end_every_auth_session(
-            SqlAuthSessionRepository(uow.session), before.user_id
-        )
-    # Before the commit: a write that commits always gets its event.
-    changed = changed_fields(before.model_dump(), record.model_dump(), data)
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
     await uow.commit()
     log_admin_event(
-        "member_updated", claims.sub, member_id=record.id, changed_fields=changed
+        "member_updated",
+        claims.sub,
+        member_id=updated.member.id,
+        changed_fields=updated.changed_fields,
     )
-    return _to_response(record)
+    return _to_response(updated.member)
 
 
 # ---------------------------------------------------------------------------
@@ -208,48 +183,19 @@ async def update_member(
 async def erase_member(
     member_id: uuid.UUID,
     claims: _Admin,
-    repo: _Repo,
+    lifecycle: _Lifecycle,
     uow: _UoW,
 ) -> MemberResponse:
-    member_key = str(member_id)
-    record = await repo.get(member_key)
-    if record is None:
+    try:
+        erased = await lifecycle.erase(str(member_id), actor_id=claims.sub)
+    except MemberNotFound as exc:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
-        )
-
-    target_user_id = record.user_id
-
-    decision = can_erase(actor_user_id=claims.sub, member=record)
-    if not decision.allowed:
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+    except ErasureRefused as exc:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail=decision.reason
-        )
-
-    plan = build_erasure_plan()
-    session = uow.session
-
-    if target_user_id is not None:
-        await delete_account(session, target_user_id)
-
-    await session.execute(
-        delete(GradeHistory).where(GradeHistory.member_id == member_key)
-    )
-    await session.execute(
-        delete(MemberFederation).where(MemberFederation.member_id == member_key)
-    )
-
-    scrub = {
-        **plan.scrub,
-        "anonymised_at": datetime.now(UTC),
-        "anonymised_by": claims.sub,
-    }
-    updated = await repo.update(member_key, scrub)
-    if updated is None:
-        # Deleted under us: raising before commit rolls back the partial erase.
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
-        )
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
     await uow.commit()
-    log_admin_event("member_erased", claims.sub, member_id=member_key)
-    return _to_response(updated)
+    log_admin_event("member_erased", claims.sub, member_id=erased.id)
+    return _to_response(erased)

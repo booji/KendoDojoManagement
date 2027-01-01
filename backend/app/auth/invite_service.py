@@ -221,7 +221,7 @@ async def invite_redeem_complete(
     except CeremonyFailed:
         _refuse(account.id)
 
-    if await invites.mark_redeemed(record.id) is None:
+    if await invites.mark_redeemed(record.id, account.member_id) is None:
         # Redeemed or revoked since it was read. The conditional update is the
         # only point at which that is knowable, so refuse here
         # and let the uncommitted passkey roll back with the transaction.

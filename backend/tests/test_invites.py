@@ -63,7 +63,7 @@ from app.auth.guards import REQUIRE_ADMIN
 from app.auth.schemas import AccountClaims
 from app.main import app
 from app.members.db_models import Member
-from tests.account_support import seed_account, seed_member
+from tests.account_support import seed_account, seed_invite, seed_member
 from tests.fake_repositories import InMemoryInviteRepository, RecordingUnitOfWork
 
 _ADMIN = AccountClaims(sub=str(uuid.uuid4()), email="admin@dojo.test", role="admin")
@@ -508,39 +508,10 @@ async def _seed_admin_user(session, email: str = "existing-admin@dojo.test") -> 
     return user_id
 
 
-async def _seed_invite(
-    session,
-    email: str,
-    plaintext: str,
-    *,
-    first_name: str = "Test",
-    surname: str = "Invitee",
-    issued_by: str | None = None,
-    expires_at: datetime | None = None,
-    redeemed_at: datetime | None = None,
-    revoked_at: datetime | None = None,
-) -> str:
-    from app.auth.db_models import Invite  # red — model doesn't exist yet
-
-    invite_id = str(uuid.uuid4())
-    if expires_at is None:
-        expires_at = datetime.now(UTC) + timedelta(hours=24)
-    await session.execute(
-        insert(Invite).values(
-            id=invite_id,
-            email=email,
-            first_name=first_name,
-            surname=surname,
-            token_hash=_hash_token(plaintext),
-            expires_at=expires_at,
-            issued_by=issued_by,
-            redeemed_at=redeemed_at,
-            revoked_at=revoked_at,
-            created_at=datetime.now(UTC),
-        )
+async def _seed_invite(session, email: str, plaintext: str, **values: Any) -> str:
+    return await seed_invite(
+        session, email, token_hash=_hash_token(plaintext), **values
     )
-    await session.flush()
-    return invite_id
 
 
 async def _seed_member(session, email: str) -> str:
@@ -1247,6 +1218,7 @@ async def test_mark_redeemed_is_atomic_and_rejects_second_claim(database_url) ->
     invite_id = str(uuid.uuid4())
     try:
         async with AsyncSession(engine) as seed_session:
+            member_id = await seed_member(seed_session, "raced@dojo.test")
             await seed_session.execute(
                 insert(Invite).values(
                     id=invite_id,
@@ -1263,7 +1235,7 @@ async def test_mark_redeemed_is_atomic_and_rejects_second_claim(database_url) ->
         try:
             async with AsyncSession(engine) as session:
                 repo = SqlInviteRepository(session)
-                first = await repo.mark_redeemed(invite_id)
+                first = await repo.mark_redeemed(invite_id, member_id)
                 await session.commit()
 
             assert first is not None, "the first claim must succeed"
@@ -1271,7 +1243,7 @@ async def test_mark_redeemed_is_atomic_and_rejects_second_claim(database_url) ->
 
             async with AsyncSession(engine) as session:
                 repo = SqlInviteRepository(session)
-                second = await repo.mark_redeemed(invite_id)
+                second = await repo.mark_redeemed(invite_id, member_id)
                 await session.commit()
 
             assert second is None, (
@@ -1279,8 +1251,9 @@ async def test_mark_redeemed_is_atomic_and_rejects_second_claim(database_url) ->
             )
         finally:
             async with AsyncSession(engine) as cleanup_session:
+                # The Invite goes with the Member (ON DELETE CASCADE).
                 await cleanup_session.execute(
-                    delete(Invite).where(Invite.id == invite_id)
+                    delete(Member).where(Member.id == member_id)
                 )
                 await cleanup_session.commit()
     finally:
@@ -1302,7 +1275,7 @@ def test_invite_redemption_routes_are_rate_limited() -> None:
 
 @pytest.mark.asyncio
 async def test_deleting_the_issuing_user_leaves_the_invite_intact(db_session) -> None:
-    """Erasure deletes the Account row (app/members/router.py), so an unqualified
+    """Erasure deletes the Account row (app/members/lifecycle.py), so an unqualified
     FK from invites.issued_by would make an admin who ever issued an invite
     un-erasable. The issuer reference must drop to NULL and the invite survive.
 
@@ -1656,7 +1629,8 @@ async def test_an_invite_revoked_after_it_was_read_cannot_be_redeemed(
     repo = SqlInviteRepository(db_client)
     await repo.mark_revoked(invite_id)
 
-    assert await repo.mark_redeemed(invite_id) is None
+    member_id = await seed_member(db_client, "revoked-late@dojo.test")
+    assert await repo.mark_redeemed(invite_id, member_id) is None
     assert (await repo.get(invite_id)).redeemed_at is None
 
 
