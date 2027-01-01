@@ -1882,8 +1882,8 @@ ls<span class="w"> </span>-lh<span class="w"> </span>~/backups
 <h2 id="restore">Restore<a class="headerlink" href="#restore" title="Permanent link">&para;</a></h2>
 <p>Destructive — stops writes, drops and recreates the database:</p>
 <div class="highlight"><pre><span></span><code>systemctl<span class="w"> </span>--user<span class="w"> </span>stop<span class="w"> </span>kendo-app
-<span class="c1"># Second argument is optional; pass the uploads tarball with the same timestamp</span>
-<span class="c1"># to restore logos and backgrounds alongside the database.</span>
+<span class="c1"># Pass the uploads tarball with the same timestamp too. A replaced logo or</span>
+<span class="c1"># background is deleted, so an older database alone can name one that is gone.</span>
 ~/.local/bin/kendo-restore.sh<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>~/backups/kendo-YYYYmmdd-HHMMSS.dump.age<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>~/backups/kendo-uploads-YYYYmmdd-HHMMSS.tar.age
