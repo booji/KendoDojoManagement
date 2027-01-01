@@ -12,7 +12,7 @@ Acceptance criteria exercised:
   AC2. POST /auth/recovery/admin-token (admin only) generates token, stores hash, returns plaintext
   AC3. POST /auth/recovery/redeem accepts admin tokens; expired/used tokens rejected
   AC6. 5-attempt lockout refuses recovery codes, not an unused admin token
-  AC7. Unit: valid redeems+marked used; expired rejected; used rejected; non-admin blocked
+  AC7. non-admin blocked; what each redemption comes to is in test_account_recovery.py
 """
 
 from __future__ import annotations
@@ -743,91 +743,7 @@ async def test_issuing_an_admin_token_lifts_a_recovery_lockout(db_client) -> Non
     assert response.status_code == 200
 
 
-@pytest.mark.asyncio
-async def test_four_failures_still_allows_admin_token_attempt(db_client) -> None:
-    """3 prior failures: 4th attempt with valid admin token should succeed."""
-    target_id = str(uuid.uuid4())
-    target_email = await _seed_user(db_client, target_id)
-    plaintext = "admn-tok1-abcd"
-    await _seed_admin_token(db_client, target_id, plaintext)
-    await _seed_failed_attempt(db_client, target_id, count=3)
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.post(
-            "/auth/recovery/redeem",
-            json={"email": target_email, "code": plaintext},
-        )
-
-    assert response.status_code == 200
-
-
 # ── AC7 — Unit coverage ────────────────────────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_valid_admin_token_redeems_and_is_marked_used(db_client) -> None:
-    """Unit: valid admin token → 200 + token row has used_at set."""
-    from app.auth.db_models import AdminRecoveryToken  # red
-
-    target_id = str(uuid.uuid4())
-    target_email = await _seed_user(db_client, target_id)
-    plaintext = "admn-tok2-efgh"
-    token_id = await _seed_admin_token(db_client, target_id, plaintext)
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        r = await c.post(
-            "/auth/recovery/redeem",
-            json={"email": target_email, "code": plaintext},
-        )
-
-    assert r.status_code == 200
-    factory = async_sessionmaker(db_client, expire_on_commit=False)
-    async with factory() as session:
-        row = await session.get(AdminRecoveryToken, token_id)
-    assert row.used_at is not None
-
-
-@pytest.mark.asyncio
-async def test_expired_admin_token_is_rejected(db_client) -> None:
-    """Unit: expired admin token → 401."""
-    target_id = str(uuid.uuid4())
-    target_email = await _seed_user(db_client, target_id)
-    plaintext = "admn-tok2-efgh"
-    expired = datetime.now(UTC) - timedelta(hours=2)
-    await _seed_admin_token(db_client, target_id, plaintext, expires_at=expired)
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        r = await c.post(
-            "/auth/recovery/redeem",
-            json={"email": target_email, "code": plaintext},
-        )
-
-    assert r.status_code == 401
-
-
-@pytest.mark.asyncio
-async def test_used_admin_token_is_rejected(db_client) -> None:
-    """Unit: already-used admin token → 401."""
-    target_id = str(uuid.uuid4())
-    target_email = await _seed_user(db_client, target_id)
-    plaintext = "admn-tok2-efgh"
-    await _seed_admin_token(db_client, target_id, plaintext, used=True)
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        r = await c.post(
-            "/auth/recovery/redeem",
-            json={"email": target_email, "code": plaintext},
-        )
-
-    assert r.status_code == 401
 
 
 async def test_non_admin_cannot_call_generate_endpoint() -> None:

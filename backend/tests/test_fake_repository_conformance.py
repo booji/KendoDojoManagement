@@ -40,6 +40,10 @@ from app.auth.account_repository import (
     AbstractAccountRepository,
     SqlAccountRepository,
 )
+from app.auth.attempt_repository import (
+    AbstractAttemptRepository,
+    SqlAttemptRepository,
+)
 from app.auth.auth_session_repository import (
     AbstractAuthSessionRepository,
     SqlAuthSessionRepository,
@@ -47,7 +51,9 @@ from app.auth.auth_session_repository import (
 from app.auth.invite_repository import AbstractInviteRepository, SqlInviteRepository
 from app.auth.passkey_repository import AbstractPasskeyRepository, SqlPasskeyRepository
 from app.auth.recovery_repository import (
+    AbstractAdminTokenRepository,
     AbstractRecoveryRepository,
+    SqlAdminTokenRepository,
     SqlRecoveryRepository,
 )
 from app.federations.repository import (
@@ -77,6 +83,8 @@ from app.settings.repository import (
 from tests.fake_repositories import (
     InMemoryAccountRepository,
     InMemoryAdminDirectory,
+    InMemoryAdminTokenRepository,
+    InMemoryAttemptRepository,
     InMemoryAttendanceRepository,
     InMemoryAuthSessionRepository,
     InMemoryDojoSettingsRepository,
@@ -126,6 +134,10 @@ _PAIRS = [
     (AbstractInviteRepository, SqlInviteRepository),
     (AbstractRecoveryRepository, InMemoryRecoveryRepository),
     (AbstractRecoveryRepository, SqlRecoveryRepository),
+    (AbstractAdminTokenRepository, InMemoryAdminTokenRepository),
+    (AbstractAdminTokenRepository, SqlAdminTokenRepository),
+    (AbstractAttemptRepository, InMemoryAttemptRepository),
+    (AbstractAttemptRepository, SqlAttemptRepository),
     (AbstractDojoSettingsRepository, InMemoryDojoSettingsRepository),
     (AbstractDojoSettingsRepository, SqlDojoSettingsRepository),
 ]

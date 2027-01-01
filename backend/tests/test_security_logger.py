@@ -8,7 +8,7 @@ Acceptance criteria exercised:
   AC3. event_type covers all 8 defined event types
   AC4. auth/router.py emits events on passkey/password login and lockout
   AC5. passkey_service.py emits events on passkey registration and deletion
-  AC6. recovery_service.py emits events on redemption and admin token generation
+  AC6. auth/router.py emits events on redemption and admin token generation
   AC7. attendance/repository.py emits event on check-in token generation
   AC8. Unit tests: valid JSON, required keys, optional keys cleanly omitted/included
 """
@@ -628,7 +628,7 @@ async def test_passkey_registration_emits_log(
 
 
 # ===========================================================================
-# AC6 — recovery_service.py emits on redemption and admin token generation
+# AC6 — auth/router.py emits on redemption and admin token generation
 # ===========================================================================
 
 

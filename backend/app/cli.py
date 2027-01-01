@@ -12,14 +12,14 @@ import typer
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from app.auth.accounts import account_for_email
+from app.auth.account_recovery import AccountRecovery, MemberBarred, NoAccount
+from app.auth.account_repository import SqlAccountRepository
 from app.auth.attempt_repository import SqlAttemptRepository
+from app.auth.auth_session_repository import SqlAuthSessionRepository
 from app.auth.member_directory import SqlMemberDirectory
-from app.auth.recovery_repository import SqlAdminTokenRepository
-from app.auth.recovery_service import (
-    admin_token_expiry,
-    generate_admin_token_plaintext,
-    hash_admin_token,
+from app.auth.recovery_repository import (
+    SqlAdminTokenRepository,
+    SqlRecoveryRepository,
 )
 from app.auth.schemas import LenientEmail
 from app.config import read_secret
@@ -71,36 +71,35 @@ def create_recovery_token(email: str) -> None:
     url = _database_url()
 
     async def _create() -> None:
-        factory = _make_session_factory(url)
-        async with factory() as session:
-            user = await account_for_email(session, email)
-            barred = await SqlMemberDirectory(session).barred_status(email)
-
-        if user is None:
-            typer.echo(f"Error: no account found with email '{email}'", err=True)
-            raise typer.Exit(code=1)
-
-        # Redemption refuses a Member who may not sign in (#484), so a token
-        # minted for one could never be used.
-        if barred is not None:
-            typer.echo(
-                f"Error: Member is {barred}; reinstate first "
-                "(set membership_status to 'active').",
-                err=True,
+        async with _make_session_factory(url)() as session:
+            accounts = SqlAccountRepository(session)
+            recovery = AccountRecovery(
+                accounts,
+                SqlRecoveryRepository(session),
+                SqlAdminTokenRepository(session),
+                SqlAttemptRepository(session),
+                SqlAuthSessionRepository(session),
             )
-            raise typer.Exit(code=1)
-
-        plaintext = generate_admin_token_plaintext()
-        token_hash = await hash_admin_token(plaintext)
-        expires_at = admin_token_expiry()
-
-        async with factory() as session:
-            await SqlAdminTokenRepository(session).create_admin_token(
-                user_id=user.id,
-                created_by_id=None,
-                token_hash=token_hash,
-                expires_at=expires_at,
-            )
+            account = await accounts.find_by_email(email)
+            try:
+                plaintext = await recovery.issue_admin_token(
+                    account.id if account else None
+                )
+            except NoAccount:
+                typer.echo(f"Error: no account found with email '{email}'", err=True)
+                raise typer.Exit(code=1) from None
+            except MemberBarred:
+                # None if they were reinstated since the refusal.
+                barred = (
+                    await SqlMemberDirectory(session).barred_status(email)
+                    or "archived or suspended"
+                )
+                typer.echo(
+                    f"Error: Member is {barred}; reinstate first "
+                    "(set membership_status to 'active').",
+                    err=True,
+                )
+                raise typer.Exit(code=1) from None
             await session.commit()
 
         typer.echo(plaintext)
