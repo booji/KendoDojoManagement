@@ -2,10 +2,9 @@ from __future__ import annotations
 
 import os
 import re
-import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from pydantic import field_validator
 
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
@@ -15,8 +14,12 @@ from app.core.security_logger import changed_fields, log_admin_event
 from app.db.unit_of_work import AbstractUnitOfWork
 from app.dependencies import get_uow
 from app.settings.branding import project_branding
-from app.settings.dependencies import get_dojo_settings_repo
-from app.settings.images import sniff_image_kind
+from app.settings.dependencies import (
+    get_background_store,
+    get_dojo_settings_repo,
+    get_logo_store,
+)
+from app.settings.image_store import BACKGROUNDS, LOGOS, ImageRefused, ImageStore
 from app.settings.repository import (
     AbstractDojoSettingsRepository,
     DojoSettingsRecord,
@@ -37,38 +40,14 @@ _SettingsRepo = Annotated[
 _UoW = Annotated[AbstractUnitOfWork, Depends(get_uow)]
 _Admin = Annotated[AccountClaims, Depends(REQUIRE_ADMIN)]
 _Member = Annotated[AccountClaims, Depends(REQUIRE_MEMBER)]
+_LogoStore = Annotated[ImageStore, Depends(get_logo_store)]
+_BackgroundStore = Annotated[ImageStore, Depends(get_background_store)]
+_Image = Annotated[UploadFile, File()]
 
-_STATIC_DIR = os.environ.get("STATIC_DIR", "/tmp/static/logos")
-_STATIC_BACKGROUNDS_DIR = os.environ.get(
-    "STATIC_BACKGROUNDS_DIR",
-    os.path.join(os.path.dirname(_STATIC_DIR.rstrip("/")), "backgrounds"),
-)
-_ALLOWED_MIME = {"image/png", "image/jpeg", "image/webp", "image/gif"}
-_ALLOWED_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
-_MAX_LOGO_BYTES = 2 * 1024 * 1024  # 2 MB
-_MAX_BACKGROUND_BYTES = 5 * 1024 * 1024  # 5 MB
-# What the multipart wrapping may add to an upload. Generous, so that a file
-# just over its limit is still told so, rather than cut off with a bare 413.
-_MULTIPART_OVERHEAD_BYTES = 100 * 1024
 _HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
 _MAX_CHECKIN_WINDOW_MINUTES = 1440
-
-
-def _reject_if_not_an_image(contents: bytes) -> None:
-    """Raise 422 unless `contents` really is one of the accepted image formats.
-
-    `content_type` and the filename are checked separately, but both are
-    client-supplied. This is the only check that looks at the bytes.
-    """
-    sniffed = sniff_image_kind(contents)
-    if sniffed not in _ALLOWED_MIME:
-        allowed = ", ".join(sorted(_ALLOWED_MIME))
-        raise HTTPException(
-            status_code=422,
-            detail=f"File content is not a supported image. Allowed: {allowed}",
-        )
 
 
 class DojoSettingsUpdate(PartialUpdate):
@@ -144,6 +123,7 @@ async def update_dojo_settings(
     claims: _Admin,
     repo: _SettingsRepo,
     uow: _UoW,
+    backgrounds: _BackgroundStore,
 ) -> DojoSettingsRead:
     """Admin-only — update dojo name and/or primary colour."""
     # Any valid hex is admissible: the frontend treats primary_colour as a brand
@@ -157,6 +137,8 @@ async def update_dojo_settings(
     changed = changed_fields(before.model_dump(), settings.model_dump(), data)
     await uow.commit()
     log_admin_event("dojo_settings_updated", claims.sub, changed_fields=changed)
+    if "background_image_url" in changed:
+        await backgrounds.discard(before.background_image_url)
     return _to_response(settings)
 
 
@@ -177,83 +159,58 @@ async def get_branding(repo: _SettingsRepo) -> BrandingRead:
     return project_branding(settings)
 
 
-@router.post("/logo", max_body_size=_MAX_LOGO_BYTES + _MULTIPART_OVERHEAD_BYTES)
+async def _replace_image(
+    store: ImageStore,
+    field: Literal["logo_url", "background_image_url"],
+    file: UploadFile,
+    admin_id: str,
+    repo: AbstractDojoSettingsRepository,
+    uow: AbstractUnitOfWork,
+) -> str:
+    """Save the upload as the Dojo's image and return its address.
+
+    A file cannot be rolled back, so whichever of the two images ends up
+    unused is deleted once the commit has decided which that is.
+    """
+    try:
+        url = await store.save(file.content_type, file.filename, await file.read())
+    except ImageRefused as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+    try:
+        before = await repo.get()
+        await repo.update({field: url})
+        await uow.commit()
+    except Exception:
+        await store.discard(url)
+        raise
+    log_admin_event("dojo_settings_updated", admin_id, changed_fields=[field])
+    await store.discard(getattr(before, field))
+    return url
+
+
+@router.post("/logo", max_body_size=LOGOS.max_request_bytes)
 async def upload_logo(
-    claims: _Admin,
-    repo: _SettingsRepo,
-    uow: _UoW,
-    file: UploadFile = File(...),
+    claims: _Admin, repo: _SettingsRepo, uow: _UoW, store: _LogoStore, file: _Image
 ) -> LogoRead:
     """Admin-only — upload a dojo logo image."""
-    # Validate MIME type
-    if file.content_type not in _ALLOWED_MIME:
-        allowed = ", ".join(sorted(_ALLOWED_MIME))
-        raise HTTPException(
-            status_code=422,
-            detail=f"Unsupported file type. Allowed: {allowed}",
-        )
-    ext = os.path.splitext(file.filename or "logo.png")[1].lower() or ".png"
-    if ext not in _ALLOWED_EXT:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Unsupported extension. Allowed: {', '.join(sorted(_ALLOWED_EXT))}",
-        )
-    # Read and enforce size limit
-    contents = await file.read()
-    if len(contents) > _MAX_LOGO_BYTES:
-        raise HTTPException(status_code=422, detail="Logo must be 2 MB or smaller")
-    _reject_if_not_an_image(contents)
-
-    os.makedirs(_STATIC_DIR, exist_ok=True)
-    filename = f"{uuid.uuid4()}{ext}"
-    dest = os.path.join(_STATIC_DIR, filename)
-    with open(dest, "wb") as fh:
-        fh.write(contents)
-    logo_url = f"/static/logos/{filename}"
-    await repo.update({"logo_url": logo_url})
-    await uow.commit()
-    log_admin_event("dojo_settings_updated", claims.sub, changed_fields=["logo_url"])
-    return LogoRead(logo_url=logo_url)
+    return LogoRead(
+        logo_url=await _replace_image(store, "logo_url", file, claims.sub, repo, uow)
+    )
 
 
-@router.post(
-    "/background", max_body_size=_MAX_BACKGROUND_BYTES + _MULTIPART_OVERHEAD_BYTES
-)
+@router.post("/background", max_body_size=BACKGROUNDS.max_request_bytes)
 async def upload_background(
     claims: _Admin,
     repo: _SettingsRepo,
     uow: _UoW,
-    file: UploadFile = File(...),
+    store: _BackgroundStore,
+    file: _Image,
 ) -> BackgroundRead:
     """Admin-only — upload a login-screen background image."""
-    if file.content_type not in _ALLOWED_MIME:
-        allowed = ", ".join(sorted(_ALLOWED_MIME))
-        raise HTTPException(
-            status_code=422,
-            detail=f"Unsupported file type. Allowed: {allowed}",
+    return BackgroundRead(
+        background_image_url=await _replace_image(
+            store, "background_image_url", file, claims.sub, repo, uow
         )
-    ext = os.path.splitext(file.filename or "background.png")[1].lower() or ".png"
-    if ext not in _ALLOWED_EXT:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Unsupported extension. Allowed: {', '.join(sorted(_ALLOWED_EXT))}",
-        )
-    contents = await file.read()
-    if len(contents) > _MAX_BACKGROUND_BYTES:
-        raise HTTPException(
-            status_code=422, detail="Background must be 5 MB or smaller"
-        )
-    _reject_if_not_an_image(contents)
-
-    os.makedirs(_STATIC_BACKGROUNDS_DIR, exist_ok=True)
-    filename = f"{uuid.uuid4()}{ext}"
-    dest = os.path.join(_STATIC_BACKGROUNDS_DIR, filename)
-    with open(dest, "wb") as fh:
-        fh.write(contents)
-    background_image_url = f"/static/backgrounds/{filename}"
-    await repo.update({"background_image_url": background_image_url})
-    await uow.commit()
-    log_admin_event(
-        "dojo_settings_updated", claims.sub, changed_fields=["background_image_url"]
     )
-    return BackgroundRead(background_image_url=background_image_url)

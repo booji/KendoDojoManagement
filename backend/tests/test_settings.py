@@ -15,12 +15,16 @@ Acceptance criteria covered here:
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.main import app
+from app.settings.dependencies import get_background_store, get_logo_store
+from app.settings.image_store import BACKGROUNDS, LOGOS
 from tests.auth_support import sign_in
 from tests.dojo_settings_support import default_dojo_settings
 from tests.fake_repositories import InMemoryDojoSettingsRepository
@@ -305,10 +309,14 @@ async def test_first_save_keeps_the_default_of_every_field_it_leaves_out(
     ],
 )
 async def test_upload_body_is_the_url_that_settings_then_carry(
-    db_client, tmp_path, monkeypatch, endpoint: str, field: str, folder: str
+    db_client, tmp_path, endpoint: str, field: str, folder: str
 ) -> None:
-    monkeypatch.setattr("app.settings.router._STATIC_DIR", str(tmp_path))
-    monkeypatch.setattr("app.settings.router._STATIC_BACKGROUNDS_DIR", str(tmp_path))
+    app.dependency_overrides[get_logo_store] = lambda: replace(
+        LOGOS, directory=tmp_path
+    )
+    app.dependency_overrides[get_background_store] = lambda: replace(
+        BACKGROUNDS, directory=tmp_path
+    )
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
     app.dependency_overrides[REQUIRE_MEMBER] = _admin_override
 
@@ -457,10 +465,11 @@ async def test_upload_rejects_sniffed_type_outside_allowed_set(
 async def test_upload_accepts_a_genuine_png(
     settings_repo: InMemoryDojoSettingsRepository,
     tmp_path,
-    monkeypatch,
 ) -> None:
     """The happy path still works once sniffing is in place."""
-    monkeypatch.setattr("app.settings.router._STATIC_DIR", str(tmp_path))
+    app.dependency_overrides[get_logo_store] = lambda: replace(
+        LOGOS, directory=tmp_path
+    )
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
 
     async with AsyncClient(
