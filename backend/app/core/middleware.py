@@ -106,11 +106,10 @@ class ConstantTimeAuthMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        padded = (
-            _CONSTANT_TIME_FLOORS.get(scope["path"])
-            if scope["type"] == "http"
-            else None
-        )
+        # Without a final newline: a route's pattern ends in `$`, which matches
+        # before one too, so `.../begin%0A` runs the route and needs the floor.
+        path = scope.get("path", "").removesuffix("\n")
+        padded = _CONSTANT_TIME_FLOORS.get(path) if scope["type"] == "http" else None
         if padded is None:
             await self.app(scope, receive, send)
             return
@@ -140,7 +139,7 @@ class ConstantTimeAuthMiddleware:
         try:
             await self.app(scope, receive_body, hold)
         finally:
-            await _pad(scope["path"], setting, start, read_floor())
+            await _pad(path, setting, start, read_floor())
             for message in held:
                 await send(message)
 

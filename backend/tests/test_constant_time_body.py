@@ -16,11 +16,16 @@ import pytest
 from app import config
 from app.core import middleware
 from app.core.middleware import ConstantTimeAuthMiddleware
+from app.dependencies import get_uow
 from app.main import app as real_app
+from tests.fake_repositories import RecordingUnitOfWork
 
-# Long enough that a busy machine does not trip the upper bounds below.
-_FLOOR_S = 0.2
+_FLOOR_S = 0.1
 _BEGIN = config.API_PREFIX + "/auth/login/passkey/begin"
+
+# How far after the last byte the clock may start: the time to return from
+# `receive`, far below the work in the tests that use it.
+_AT_ONCE_S = _FLOOR_S / 4
 
 App = Callable[..., Awaitable[None]]
 
@@ -29,6 +34,21 @@ App = Callable[..., Awaitable[None]]
 def floors(monkeypatch: pytest.MonkeyPatch) -> None:
     for setting, _ in middleware._CONSTANT_TIME_FLOORS.values():
         monkeypatch.setattr(config, setting, round(_FLOOR_S * 1000))
+
+
+@pytest.fixture
+def deadlines(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """When each pad aims to end. Asserting on that, not on when it did, keeps
+    a stalled machine from failing an upper bound."""
+    aimed: list[float] = []
+    sleep_until = middleware._sleep_until
+
+    async def record(deadline: float) -> None:
+        aimed.append(deadline)
+        await sleep_until(deadline)
+
+    monkeypatch.setattr(middleware, "_sleep_until", record)
+    return aimed
 
 
 class _Client:
@@ -64,7 +84,7 @@ class _Client:
         assert self.answered_at is not None
         return self.answered_at - self.last_sent
 
-    async def post(self, app: App, path: str = _BEGIN, *headers) -> None:
+    async def post(self, app: App, path: str = _BEGIN) -> None:
         scope = {
             "type": "http",
             "asgi": {"version": "3.0"},
@@ -75,8 +95,7 @@ class _Client:
             "raw_path": path.encode(),
             "root_path": "",
             "query_string": b"",
-            "headers": [(b"host", b"test"), (b"content-type", b"application/json")]
-            + list(headers),
+            "headers": [(b"host", b"test"), (b"content-type", b"application/json")],
             "client": ("203.0.113.9", 1),
             "server": ("test", 80),
         }
@@ -103,12 +122,15 @@ async def test_a_late_body_does_not_use_up_the_floor(path: str) -> None:
     assert client.waited >= _FLOOR_S
 
 
-async def test_a_body_that_arrives_at_once_waits_the_floor_and_no_longer() -> None:
+async def test_a_body_that_arrives_at_once_waits_the_floor_and_no_longer(
+    deadlines: list[float],
+) -> None:
     client = _Client((0, b"{}"))
 
     await client.post(ConstantTimeAuthMiddleware(_reads_then_answers))
 
-    assert _FLOOR_S <= client.waited < _FLOOR_S * 1.5
+    assert client.waited >= _FLOOR_S
+    assert deadlines == [pytest.approx(client.last_sent + _FLOOR_S, abs=_AT_ONCE_S)]
 
 
 async def test_an_answer_given_without_reading_the_body_is_held_to_the_floor() -> None:
@@ -125,7 +147,9 @@ async def test_an_answer_given_without_reading_the_body_is_held_to_the_floor() -
     assert client.answered_at - started >= _FLOOR_S
 
 
-async def test_nothing_is_sent_until_the_app_has_finished() -> None:
+async def test_nothing_is_sent_until_the_app_has_finished(
+    deadlines: list[float],
+) -> None:
     """A `yield` dependency cleans up after the response is sent, and that work
     must be inside the floor as well."""
     client = _Client((0, b"{}"))
@@ -144,10 +168,13 @@ async def test_nothing_is_sent_until_the_app_has_finished() -> None:
         "http.response.start",
         "http.response.body",
     ]
-    assert _FLOOR_S <= client.waited < _FLOOR_S * 1.5
+    assert client.waited >= _FLOOR_S
+    assert deadlines == [pytest.approx(client.last_sent + _FLOOR_S, abs=_AT_ONCE_S)]
 
 
-async def test_giving_up_waiting_for_a_disconnect_does_not_restart_the_clock() -> None:
+async def test_giving_up_waiting_for_a_disconnect_does_not_restart_the_clock(
+    deadlines: list[float],
+) -> None:
     """Middleware inside listens for one while the route works. Restarting
     then would put the route's work outside the floor."""
     client = _Client((0, b"{}"))
@@ -162,7 +189,7 @@ async def test_giving_up_waiting_for_a_disconnect_does_not_restart_the_clock() -
 
     await client.post(ConstantTimeAuthMiddleware(listens_while_working))
 
-    assert _FLOOR_S <= client.waited < _FLOOR_S * 1.4
+    assert deadlines == [pytest.approx(client.last_sent + _FLOOR_S, abs=_AT_ONCE_S)]
 
 
 async def test_a_failure_is_held_to_the_floor_and_still_raised() -> None:
@@ -206,3 +233,32 @@ async def test_the_whole_app_holds_its_refusals_to_the_floor(
 
     assert client.status == status
     assert client.waited >= _FLOOR_S
+
+
+@pytest.mark.parametrize("path", list(middleware._CONSTANT_TIME_FLOORS))
+async def test_a_trailing_newline_does_not_get_past_the_floor(path: str) -> None:
+    """The router's pattern ends in `$`, which also matches before a newline,
+    so `.../begin%0A` runs the route."""
+    client = _Client((0, b"{}"))
+
+    await client.post(real_app, path + "\n")
+
+    assert client.status == 422  # the route's own refusal, not a 404
+    assert client.waited >= _FLOOR_S
+
+
+async def test_the_rate_limiters_refusal_is_held_to_the_floor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    uow = RecordingUnitOfWork()
+    monkeypatch.setitem(real_app.dependency_overrides, get_uow, lambda: uow)
+    # The allowance is used up; refusing is still the limiter's own work.
+    monkeypatch.setattr(
+        real_app.state.limiter.limiter, "hit", lambda *args, **kwargs: False
+    )
+
+    refused = _Client((0, b""), (_FLOOR_S * 1.5, b'{"email": "a@dojo.test"}'))
+    await refused.post(real_app)
+
+    assert refused.status == 429
+    assert refused.waited >= _FLOOR_S

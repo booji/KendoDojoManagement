@@ -166,8 +166,8 @@ async def test_login_complete_known_vs_unknown_latency_converges(
     db_client, monkeypatch
 ) -> None:
     """A junk credential fails for a known and an unknown email after the
-    same database work (#587). Complete has no constant-time floor: an unknown
-    email used to fail before the credential lookup a known one ran."""
+    same database work (#587): an unknown email used to fail before the
+    credential lookup a known one ran. Its floor came later (#594)."""
     monkeypatch.setattr(app.state.limiter, "enabled", False)
     await _seed_user(db_client, "known-complete@dojo.test")
     credential = {
