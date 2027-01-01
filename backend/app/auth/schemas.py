@@ -4,10 +4,17 @@ from typing import Annotated, Literal
 import email_validator as _ev
 from pydantic import BaseModel, BeforeValidator, Field
 
+# The longest an address can be (RFC 5321).
+_MAX_EMAIL_LENGTH = 254
+
 
 def _validate_email(v: object) -> str:
     if not isinstance(v, str):
         raise ValueError("email must be a string")
+    # Before parsing, whose cost grows much faster than the length and holds up
+    # every other request meanwhile (#730).
+    if len(v) > _MAX_EMAIL_LENGTH:
+        raise ValueError(f"email must be at most {_MAX_EMAIL_LENGTH} characters")
     result = _ev.validate_email(v, check_deliverability=False, test_environment=True)
     # `normalized` lowercases only the domain. Every writer and lookup goes
     # through here and compares exactly, so the whole address is folded (#592).

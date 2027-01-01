@@ -47,6 +47,9 @@ _ALLOWED_MIME = {"image/png", "image/jpeg", "image/webp", "image/gif"}
 _ALLOWED_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 _MAX_LOGO_BYTES = 2 * 1024 * 1024  # 2 MB
 _MAX_BACKGROUND_BYTES = 5 * 1024 * 1024  # 5 MB
+# What the multipart wrapping may add to an upload. Generous, so that a file
+# just over its limit is still told so, rather than cut off with a bare 413.
+_MULTIPART_OVERHEAD_BYTES = 100 * 1024
 _HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
@@ -174,7 +177,7 @@ async def get_branding(repo: _SettingsRepo) -> BrandingRead:
     return project_branding(settings)
 
 
-@router.post("/logo")
+@router.post("/logo", max_body_size=_MAX_LOGO_BYTES + _MULTIPART_OVERHEAD_BYTES)
 async def upload_logo(
     claims: _Admin,
     repo: _SettingsRepo,
@@ -213,7 +216,9 @@ async def upload_logo(
     return LogoRead(logo_url=logo_url)
 
 
-@router.post("/background")
+@router.post(
+    "/background", max_body_size=_MAX_BACKGROUND_BYTES + _MULTIPART_OVERHEAD_BYTES
+)
 async def upload_background(
     claims: _Admin,
     repo: _SettingsRepo,

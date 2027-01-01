@@ -135,7 +135,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     yield
 
 
-app = FastAPI(title="KendoDojoManagement", lifespan=lifespan)
+# For every route without a limit of its own (#730). It leaves room for Session
+# notes, the longest text anyone types, and counts bytes as they arrive, so an
+# oversized request is refused without being read in full.
+_MAX_BODY_BYTES = 1024 * 1024  # 1 MB
+
+app = FastAPI(
+    title="KendoDojoManagement", lifespan=lifespan, max_body_size=_MAX_BODY_BYTES
+)
 
 app.state.limiter = limiter
 # Starlette calls each handler only with its registered class: narrowing is safe.
