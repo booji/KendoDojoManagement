@@ -23,6 +23,7 @@ from app.auth.recovery_repository import (
 )
 from app.auth.schemas import LenientEmail
 from app.config import read_secret
+from app.core.security_logger import events_to_app_log, log_security_event
 
 app = typer.Typer()
 
@@ -81,14 +82,20 @@ def create_recovery_token(email: str) -> None:
                 SqlAuthSessionRepository(session),
             )
             account = await accounts.find_by_email(email)
+            # The Account, as the Admin route names it. Never the email.
+            detail = {"source": "cli"} | (
+                {"target_user_id": account.id} if account else {}
+            )
             try:
                 plaintext = await recovery.issue_admin_token(
                     account.id if account else None
                 )
             except NoAccount:
+                log_security_event("admin_token_generated", "failure", detail=detail)
                 typer.echo(f"Error: no account found with email '{email}'", err=True)
                 raise typer.Exit(code=1) from None
             except MemberBarred:
+                log_security_event("admin_token_generated", "failure", detail=detail)
                 # None if they were reinstated since the refusal.
                 barred = (
                     await SqlMemberDirectory(session).barred_status(email)
@@ -102,9 +109,11 @@ def create_recovery_token(email: str) -> None:
                 raise typer.Exit(code=1) from None
             await session.commit()
 
+        log_security_event("admin_token_generated", "success", detail=detail)
         typer.echo(plaintext)
 
-    _run(_create())
+    with events_to_app_log():
+        _run(_create())
 
 
 @app.command()

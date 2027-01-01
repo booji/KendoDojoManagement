@@ -5,6 +5,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from app.auth.guards import REQUIRE_ADMIN
+from app.auth.schemas import AccountClaims
+from app.core.security_logger import changed_fields, log_admin_event
 from app.db.unit_of_work import AbstractUnitOfWork
 from app.dependencies import get_uow
 from app.federations.dependencies import get_federation_repo
@@ -30,6 +33,7 @@ _MfRepo = Annotated[
 ]
 _FedRepo = Annotated[AbstractFederationRepository, Depends(get_federation_repo)]
 _UoW = Annotated[AbstractUnitOfWork, Depends(get_uow)]
+_Admin = Annotated[AccountClaims, Depends(REQUIRE_ADMIN)]
 _MemberForAdmin = Annotated[MemberRecord, Depends(member_for_admin)]
 _OwnMember = Annotated[MemberRecord, Depends(own_member)]
 
@@ -60,12 +64,13 @@ def _membership_not_found() -> HTTPException:
     )
 
 
-async def _check_belongs_to(
+async def _membership_of(
     member: MemberRecord, mf_id: uuid.UUID, mf_repo: AbstractMemberFederationRepository
-) -> None:
+) -> MemberFederationRecord:
     existing = await mf_repo.get(str(mf_id))
     if existing is None or existing.member_id != member.id:
         raise _membership_not_found()
+    return existing
 
 
 async def _list(
@@ -105,19 +110,23 @@ async def _update(
     mf_id: uuid.UUID,
     payload: MemberFederationUpdate,
     mf_repo: AbstractMemberFederationRepository,
-) -> MemberFederationResponse:
-    await _check_belongs_to(member, mf_id, mf_repo)
-    record = await mf_repo.update(str(mf_id), payload.changes())
+) -> tuple[MemberFederationResponse, list[str]]:
+    """The membership as it is now, and the names of the fields that changed."""
+    before = await _membership_of(member, mf_id, mf_repo)
+    changes = payload.changes()
+    record = await mf_repo.update(str(mf_id), changes)
     if record is None:
         raise _membership_not_found()
-    return _to_response(record)
+    changed = changed_fields(before.model_dump(), record.model_dump(), changes)
+    return _to_response(record), changed
 
 
 async def _remove(
     member: MemberRecord, mf_id: uuid.UUID, mf_repo: AbstractMemberFederationRepository
 ) -> None:
-    await _check_belongs_to(member, mf_id, mf_repo)
-    await mf_repo.remove(str(mf_id))
+    await _membership_of(member, mf_id, mf_repo)
+    if not await mf_repo.remove(str(mf_id)):  # removed since it was read
+        raise _membership_not_found()
 
 
 # ===========================================================================
@@ -135,6 +144,7 @@ async def admin_list_member_federations(
 @router.post("/members/{member_id}/federations", status_code=status.HTTP_201_CREATED)
 async def admin_add_member_federation(
     member: _MemberForAdmin,
+    claims: _Admin,
     payload: MemberFederationCreate,
     fed_repo: _FedRepo,
     mf_repo: _MfRepo,
@@ -142,19 +152,33 @@ async def admin_add_member_federation(
 ) -> MemberFederationResponse:
     added = await _add(member, payload, fed_repo, mf_repo)
     await uow.commit()
+    log_admin_event(
+        "federation_membership_added",
+        claims.sub,
+        member_id=member.id,
+        federation_membership_id=added.id,
+    )
     return added
 
 
 @router.put("/members/{member_id}/federations/{mf_id}")
 async def admin_update_member_federation(
     member: _MemberForAdmin,
+    claims: _Admin,
     mf_id: uuid.UUID,
     payload: MemberFederationUpdate,
     mf_repo: _MfRepo,
     uow: _UoW,
 ) -> MemberFederationResponse:
-    updated = await _update(member, mf_id, payload, mf_repo)
+    updated, changed = await _update(member, mf_id, payload, mf_repo)
     await uow.commit()
+    log_admin_event(
+        "federation_membership_updated",
+        claims.sub,
+        member_id=member.id,
+        federation_membership_id=updated.id,
+        changed_fields=changed,
+    )
     return updated
 
 
@@ -164,10 +188,20 @@ async def admin_update_member_federation(
     response_model=None,
 )
 async def admin_remove_member_federation(
-    member: _MemberForAdmin, mf_id: uuid.UUID, mf_repo: _MfRepo, uow: _UoW
+    member: _MemberForAdmin,
+    claims: _Admin,
+    mf_id: uuid.UUID,
+    mf_repo: _MfRepo,
+    uow: _UoW,
 ) -> None:
     await _remove(member, mf_id, mf_repo)
     await uow.commit()
+    log_admin_event(
+        "federation_membership_removed",
+        claims.sub,
+        member_id=member.id,
+        federation_membership_id=str(mf_id),
+    )
 
 
 # ===========================================================================
@@ -203,7 +237,7 @@ async def me_update_federation(
     mf_repo: _MfRepo,
     uow: _UoW,
 ) -> MemberFederationResponse:
-    updated = await _update(member, mf_id, payload, mf_repo)
+    updated, _ = await _update(member, mf_id, payload, mf_repo)
     await uow.commit()
     return updated
 

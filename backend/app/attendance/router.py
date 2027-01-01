@@ -28,6 +28,7 @@ from app.attendance.schemas import (
 )
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
+from app.core.security_logger import log_admin_event
 from app.db.unit_of_work import AbstractUnitOfWork
 from app.dependencies import get_uow
 from app.members.access import member_for_admin_or_self
@@ -181,6 +182,12 @@ async def admin_mark_attended(
         str(session_id), str(body.member_id), current_user.sub
     )
     await uow.commit()
+    log_admin_event(
+        "attendance_added",
+        current_user.sub,
+        session_id=str(session_id),
+        member_id=str(body.member_id),
+    )
     return _to_named_response(record)
 
 
@@ -192,7 +199,7 @@ async def admin_mark_attended(
 async def remove_attendance(
     session_id: uuid.UUID,
     member_id: uuid.UUID,
-    _claims: _Admin,
+    claims: _Admin,
     attendance_repo: _AttRepo,
     uow: _UoW,
 ) -> Response:
@@ -202,6 +209,12 @@ async def remove_attendance(
             status_code=status.HTTP_404_NOT_FOUND, detail="Attendance record not found"
         )
     await uow.commit()
+    log_admin_event(
+        "attendance_removed",
+        claims.sub,
+        session_id=str(session_id),
+        member_id=str(member_id),
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -223,6 +236,12 @@ async def add_visitor(
         str(session_id), body.visitor_name, current_user.sub
     )
     await uow.commit()
+    log_admin_event(
+        "visitor_added",
+        current_user.sub,
+        session_id=str(session_id),
+        attendance_id=record.id,
+    )
     return _to_attendance_response(record, display_name=None)
 
 

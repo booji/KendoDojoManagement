@@ -398,7 +398,8 @@ Sign-in and account events, with `result` `success` or `failure`:
 | `passkey_registered` | an Account adds a passkey |
 | `passkey_deleted` | an Account removes a passkey |
 | `recovery_redeem` | someone redeems a recovery code or admin recovery token |
-| `admin_token_generated` | an Admin mints a recovery token for a Member (`detail` names the target) |
+| `admin_token_generated` | an Admin mints a recovery token for a Member, or an operator does with `create-recovery-token` (`detail` names the target; `source` is `cli` for the command) |
+| `recovery_codes_issued` | a Member generates their recovery codes, or replaces them (`detail`: `replaced`) |
 | `invite_minted` | an Admin creates an invite |
 | `invite_revoked` | an Admin revokes an invite |
 | `invite_redeemed` | someone redeems an invite |
@@ -412,6 +413,11 @@ Admin writes and exports are logged too, with the Admin as `user_id`:
 | `member_created` | an Admin adds a Member | `member_id` |
 | `member_updated` | an Admin edits a Member, including changing their status (deactivation, archiving) | `member_id`, `changed_fields` |
 | `member_erased` | an Admin erases a Member | `member_id` |
+| `grade_assigned`, `grade_approved`, `grade_rejected` | an Admin gives a Member a Grade, or answers one they proposed | `member_id`, `grade_entry_id` |
+| `federation_membership_added`, `federation_membership_removed` | an Admin adds or removes a Member's Federation Membership | `member_id`, `federation_membership_id` |
+| `federation_membership_updated` | an Admin edits one | `member_id`, `federation_membership_id`, `changed_fields` |
+| `attendance_added`, `attendance_removed` | an Admin adds a Member to a Session's Attendance, or removes them | `session_id`, `member_id` |
+| `visitor_added` | an Admin records a Visitor | `session_id`, `attendance_id` |
 | `dojo_settings_updated` | an Admin changes dojo settings, or uploads a logo or login background | `changed_fields` |
 | `report_exported` | an Admin downloads a CSV report | `report`, and `date_from` / `date_to` for attendance |
 

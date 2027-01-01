@@ -201,7 +201,8 @@ An Admin's write to member personal data or Dojo settings, and every export,
 logs a `log_admin_event` (`app.core.security_logger`, #460). An edit records
 the field names from `changed_fields`, never their values: the values are the
 personal data being audited. Other security-relevant events go through
-`log_security_event`.
+`log_security_event`. A CLI command that logs one does so inside
+`events_to_app_log()`: its own stdout never reaches the container's log (#724).
 
 ### Async and Tooling
 Routes, repositories and the unit of work are `async`. Python 3.13. Ruff

@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Generator, Iterable, Iterator, Mapping
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from datetime import UTC, datetime
+from typing import TextIO
 
 _VALID_EVENT_TYPES = frozenset(
     {
@@ -20,6 +23,7 @@ _VALID_EVENT_TYPES = frozenset(
         "invite_revoked",
         "invite_redeemed",
         "setup_claim",
+        "recovery_codes_issued",
         "sign_out_everywhere",
         # Admin writes and exports (#460)
         "member_created",
@@ -27,6 +31,16 @@ _VALID_EVENT_TYPES = frozenset(
         "member_erased",
         "dojo_settings_updated",
         "report_exported",
+        # A Member's Grades, Federation Memberships and Attendance (#724)
+        "grade_assigned",
+        "grade_approved",
+        "grade_rejected",
+        "federation_membership_added",
+        "federation_membership_updated",
+        "federation_membership_removed",
+        "attendance_added",
+        "attendance_removed",
+        "visitor_added",
     }
 )
 
@@ -45,6 +59,51 @@ _handler = logging.StreamHandler(sys.stdout)
 _handler.setFormatter(logging.Formatter("%(message)s"))
 _logger.addHandler(_handler)
 _logger.propagate = False
+
+_MAIN_PROCESS_STDOUT = "/proc/1/fd/1"
+
+
+def _open_app_log() -> TextIO | None:
+    """The main process's stdout, unless writing there would be wrong: it goes
+    nowhere, as systemd's does on a host, or it is this command's own, as it can
+    be in a container the command has to itself."""
+    try:
+        log = open(_MAIN_PROCESS_STDOUT, "a")
+    except OSError:
+        return None
+    if any(os.path.samestat(os.fstat(log.fileno()), other) for other in _not_a_log()):
+        log.close()
+        return None
+    return log
+
+
+def _not_a_log() -> Iterator[os.stat_result]:
+    yield os.stat(os.devnull)
+    with suppress(OSError):  # a command may be run with stdout closed
+        yield os.fstat(1)
+
+
+@contextmanager
+def events_to_app_log() -> Generator[None]:
+    """Send events to the running app's log, for a command run beside it (#724).
+
+    `podman exec` shows a command's output to the operator, and none of it
+    reaches the container's log. The main process's stdout does, and belongs to
+    the same user. Without one to borrow, events go to stderr. Never to this
+    command's stdout, where it prints its token.
+    """
+    log = _open_app_log()
+    # Assigned, not `setStream`, which flushes the old stream first: after a
+    # failed write, which `logging` has already reported, that fails again. Every
+    # event is flushed as it is written, so there is nothing to lose.
+    previous, _handler.stream = _handler.stream, log or sys.stderr
+    try:
+        yield
+    finally:
+        _handler.stream = previous
+        if log is not None:
+            with suppress(OSError):
+                log.close()
 
 
 def log_security_event(

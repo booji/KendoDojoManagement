@@ -375,6 +375,12 @@ async def generate_codes(
             detail="Recovery codes already exist. Use regenerate to replace them.",
         ) from exc
     await uow.commit()
+    log_security_event(
+        "recovery_codes_issued",
+        "success",
+        user_id=claims.sub,
+        detail={"replaced": False},
+    )
     return RecoveryCodesRead(codes=codes)
 
 
@@ -386,6 +392,12 @@ async def regenerate_codes(
 ) -> RecoveryCodesRead:
     codes = await recovery.replace_codes(claims.sub)
     await uow.commit()
+    log_security_event(
+        "recovery_codes_issued",
+        "success",
+        user_id=claims.sub,
+        detail={"replaced": True},
+    )
     return RecoveryCodesRead(codes=codes)
 
 
