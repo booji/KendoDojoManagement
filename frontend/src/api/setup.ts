@@ -1,40 +1,8 @@
 import { apiFetch, throwApiError } from "@/api/client"
+import { createPasskey } from "@/lib/passkeyCeremony"
 
 import type { AccountClaims, ApiError } from "@/api/auth"
-
-// --- WebAuthn buffer helpers (copied from auth.ts — not exported there) ---
-
-const base64urlToBuffer = (base64url: string): ArrayBuffer => {
-  const base64 = base64url.replace(/-/g, "+").replace(/_/g, "/")
-  const padded = base64.padEnd(base64.length + (4 - (base64.length % 4)) % 4, "=")
-  const binary = atob(padded)
-  const buffer = new ArrayBuffer(binary.length)
-  const bytes = new Uint8Array(buffer)
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i)
-  }
-  return buffer
-}
-
-const bufferToBase64url = (buffer: ArrayBuffer): string => {
-  const bytes = new Uint8Array(buffer)
-  let binary = ""
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte)
-  }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "")
-}
-
-type PasskeyCreationOptions = {
-  challenge: string
-  user: { id: string; name: string; displayName: string }
-  rp: { name: string; id?: string }
-  pubKeyCredParams?: PublicKeyCredentialParameters[]
-  timeout?: number
-  attestation?: AttestationConveyancePreference
-  excludeCredentials?: Array<{ id: string; type: string; transports?: AuthenticatorTransport[] }>
-  authenticatorSelection?: AuthenticatorSelectionCriteria
-}
+import type { PasskeyCreationOptions } from "@/lib/passkeyCeremony"
 
 /**
  * Returns true if the instance has no Accounts yet (setup available),
@@ -76,52 +44,12 @@ export const performSetupPasskeyRegistration = async (
   if (!beginRes.ok) {
     await throwApiError(beginRes, "Failed to begin setup passkey registration")
   }
-  const beginData = (await beginRes.json()) as { publicKey: PasskeyCreationOptions }
-  const options = beginData.publicKey
+  const { publicKey } = (await beginRes.json()) as { publicKey: PasskeyCreationOptions }
 
-  // Run WebAuthn ceremony
-  const publicKey: PublicKeyCredentialCreationOptions = {
-    challenge: base64urlToBuffer(options.challenge),
-    rp: options.rp,
-    user: {
-      id: base64urlToBuffer(options.user.id),
-      name: options.user.name,
-      displayName: options.user.displayName,
-    },
-    pubKeyCredParams: options.pubKeyCredParams ?? [{ type: "public-key", alg: -7 }],
-    ...(options.timeout !== undefined && { timeout: options.timeout }),
-    ...(options.attestation !== undefined && { attestation: options.attestation }),
-    ...(options.authenticatorSelection !== undefined && {
-      authenticatorSelection: options.authenticatorSelection,
-    }),
-    ...(options.excludeCredentials !== undefined && {
-      excludeCredentials: options.excludeCredentials.map((c) => ({
-        id: base64urlToBuffer(c.id),
-        type: c.type as PublicKeyCredentialType,
-        ...(c.transports !== undefined && { transports: c.transports }),
-      })),
-    }),
-  }
-
-  const credential = await navigator.credentials.create({ publicKey })
-  if (credential === null) {
-    throw { status: 0, message: "No credential returned from authenticator" } satisfies ApiError
-  }
-
-  const cred = credential as PublicKeyCredential
-  const response = cred.response as AuthenticatorAttestationResponse
-  const credentialData = {
-    id: cred.id,
-    rawId: bufferToBase64url(cred.rawId),
-    response: {
-      clientDataJSON: bufferToBase64url(response.clientDataJSON),
-      attestationObject: bufferToBase64url(response.attestationObject),
-    },
-    type: cred.type,
-  }
+  const credential = await createPasskey(publicKey)
 
   // Complete
-  const completeRes = await apiFetch("/api/setup/passkey/complete", { method: "POST", body: { email, credential: credentialData }, headers })
+  const completeRes = await apiFetch("/api/setup/passkey/complete", { method: "POST", body: { email, credential }, headers })
   if (!completeRes.ok) {
     await throwApiError(completeRes, "Setup passkey registration failed")
   }
