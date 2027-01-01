@@ -69,7 +69,7 @@ def test_closed_says_when_it_closed() -> None:
     with pytest.raises(CheckInClosed) as refused:
         _ask(_session(), _at(22, 0, 1))
 
-    assert refused.value.closed_at == _at(22)
+    assert refused.value.closes_at == _at(22)
 
 
 def test_closing_is_counted_from_the_end_of_the_session() -> None:
@@ -85,7 +85,7 @@ def test_a_session_past_midnight_closes_the_next_day() -> None:
     with pytest.raises(CheckInClosed) as refused:
         _ask(session, _at(26, 16))
 
-    assert refused.value.closed_at == datetime(2026, 7, 7, 2, 15)
+    assert refused.value.closes_at == datetime(2026, 7, 7, 2, 15)
 
 
 @pytest.mark.parametrize(
@@ -110,7 +110,7 @@ def test_a_sessions_own_minutes_win_each_on_its_own(
     with pytest.raises(CheckInClosed) as late:
         _ask(session, closes + timedelta(minutes=1))
 
-    assert (early.value.opens_at, late.value.closed_at) == (opens, closes)
+    assert (early.value.opens_at, late.value.closes_at) == (opens, closes)
 
 
 @pytest.mark.parametrize("now", [_at(3), _START, _at(23)])

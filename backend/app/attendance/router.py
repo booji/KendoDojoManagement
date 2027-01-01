@@ -136,7 +136,7 @@ async def checkin_to_session(
     except CheckInClosed as exc:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail={"reason": "closed", "closes_at": exc.closed_at.isoformat()},
+            detail={"reason": "closed", "closes_at": exc.closes_at.isoformat()},
         ) from exc
     # A concurrent check-in can pass the check above too; the unique constraint
     # then refuses this insert, and main's IntegrityError handler answers 409.

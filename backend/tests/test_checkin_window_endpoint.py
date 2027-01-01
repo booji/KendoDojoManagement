@@ -107,7 +107,8 @@ def frozen_clock():
     # FastAPI builds the routes on first use, and cannot while freezegun has
     # replaced `date`. Without this the file passes only after another has.
     app.openapi()
-    with freeze_time("2026-07-15 12:00:00"):
+    # Local midday, an hour ahead of UTC: a route that read UTC would fail.
+    with freeze_time("2026-07-15 11:00:00", tz_offset=1):
         yield
 
 
@@ -287,6 +288,7 @@ async def test_checkin_nonexistent_session_still_returns_404(
     response = await _post_checkin(fake_id)
 
     assert response.status_code == 404
+    assert response.json() == {"detail": "Session not found"}
 
 
 async def test_checkin_cancelled_session_still_returns_409_even_inside_window(
@@ -323,6 +325,26 @@ async def test_checkin_already_checked_in_still_returns_409_inside_window(
     second = await _post_checkin(session.id)
     assert second.status_code == 409
     assert second.json() == {"detail": "Already checked in"}
+
+
+async def test_a_member_already_checked_in_is_told_so_after_the_window_closes(
+    session_repo: _WindowSessionRepo,
+    attendance_repo: InMemoryAttendanceRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
+) -> None:
+    """Inside the window the unique constraint gives the same answer, so only
+    here does it show that the route tells the rule about the Attendance."""
+    now = datetime.now()
+    session = session_repo.seed(start=now, end=now + timedelta(minutes=30))
+    app.dependency_overrides[REQUIRE_MEMBER] = _member_override
+    assert (await _post_checkin(session.id)).status_code == 200
+    await settings_repo.update({"checkin_window_after_minutes": 0})
+
+    with freeze_time("2026-07-15 15:00:00", tz_offset=1):
+        response = await _post_checkin(session.id)
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Already checked in"}
 
 
 # ---------------------------------------------------------------------------

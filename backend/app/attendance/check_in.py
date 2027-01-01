@@ -26,9 +26,9 @@ class CheckInNotOpen(Exception):
 
 
 class CheckInClosed(Exception):
-    def __init__(self, closed_at: datetime) -> None:
+    def __init__(self, closes_at: datetime) -> None:
         super().__init__()
-        self.closed_at = closed_at
+        self.closes_at = closes_at
 
 
 def ensure_check_in_allowed(
