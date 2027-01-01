@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,7 +34,9 @@ _MULTIPART_OVERHEAD_BYTES = 100 * 1024
 
 # The names ``save`` makes: a UUID and an accepted extension.
 _OWN_NAME = re.compile(
-    r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(png|jpe?g|webp|gif)"
+    r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}("
+    + "|".join(map(re.escape, sorted(_ALLOWED_EXT)))
+    + ")"
 )
 
 
@@ -61,13 +64,21 @@ class ImageStore:
 
         def write() -> None:
             self.directory.mkdir(parents=True, exist_ok=True)
-            (self.directory / name).write_bytes(contents)
+            path = self.directory / name
+            try:
+                path.write_bytes(contents)
+            except OSError:  # a full disk, say: leave no half of it behind
+                path.unlink(missing_ok=True)
+                raise
 
         await anyio.to_thread.run_sync(write)
         return f"{self.url_path}/{name}"
 
-    async def discard(self, url: str | None) -> None:
-        """Delete the image at an address ``save`` returned.
+    async def discard(
+        self, url: str | None, *, in_use: Iterable[str | None] = ()
+    ) -> None:
+        """Delete the image at an address ``save`` returned, unless one of the
+        addresses ``in_use`` is for the same file, however it is spelled.
 
         Anything else is left alone: the background's address is free text in
         the settings, and must not choose which file on the server to delete.
@@ -76,6 +87,8 @@ class ImageStore:
         """
         directory, _, name = (url or "").rpartition("/")
         if directory != self.url_path or not _OWN_NAME.fullmatch(name):
+            return
+        if any(name in (used or "").lower() for used in in_use):
             return
         path = self.directory / name
         try:
@@ -107,18 +120,24 @@ class ImageStore:
         return extension
 
 
-# `or`, not a default: an empty value would be the working directory, and the
-# static mounts would serve the app's own files.
-_LOGOS_DIR = Path(os.environ.get("STATIC_DIR") or "/tmp/static/logos")
+def _directory(name: str, default: Path) -> Path:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    if not value:
+        # It would be the working directory, whose files the mounts would serve.
+        raise RuntimeError(f"{name} is set but empty. Set it to a directory.")
+    return Path(value)
+
+
+_LOGOS_DIR = _directory("STATIC_DIR", Path("/tmp/static/logos"))
 
 LOGOS = ImageStore(
     label="Logo", directory=_LOGOS_DIR, url_path="/static/logos", max_megabytes=2
 )
 BACKGROUNDS = ImageStore(
     label="Background",
-    directory=Path(
-        os.environ.get("STATIC_BACKGROUNDS_DIR") or _LOGOS_DIR.parent / "backgrounds"
-    ),
+    directory=_directory("STATIC_BACKGROUNDS_DIR", _LOGOS_DIR.parent / "backgrounds"),
     url_path="/static/backgrounds",
     max_megabytes=5,
 )

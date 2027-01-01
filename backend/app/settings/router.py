@@ -96,6 +96,10 @@ class DojoSettingsUpdate(PartialUpdate):
         return v
 
 
+def _image_urls(record: DojoSettingsRecord) -> tuple[str | None, str | None]:
+    return record.logo_url, record.background_image_url
+
+
 def _to_response(record: DojoSettingsRecord) -> DojoSettingsRead:
     return DojoSettingsRead(
         dojo_name=record.dojo_name,
@@ -138,7 +142,9 @@ async def update_dojo_settings(
     await uow.commit()
     log_admin_event("dojo_settings_updated", claims.sub, changed_fields=changed)
     if "background_image_url" in changed:
-        await backgrounds.discard(before.background_image_url)
+        await backgrounds.discard(
+            before.background_image_url, in_use=_image_urls(settings)
+        )
     return _to_response(settings)
 
 
@@ -169,8 +175,10 @@ async def _replace_image(
 ) -> str:
     """Save the upload as the Dojo's image and return its address.
 
-    A file cannot be rolled back, so whichever of the two images ends up
-    unused is deleted once the commit has decided which that is.
+    A file cannot be rolled back, so each image is deleted only once it is
+    certain to be unused. After a failed commit neither is: the connection can
+    be lost after the database has committed. A stray file costs less than a
+    missing logo.
     """
     try:
         url = await store.save(file.content_type, file.filename, await file.read())
@@ -180,13 +188,13 @@ async def _replace_image(
         ) from exc
     try:
         before = await repo.get()
-        await repo.update({field: url})
-        await uow.commit()
+        settings = await repo.update({field: url})
     except Exception:
         await store.discard(url)
         raise
+    await uow.commit()
     log_admin_event("dojo_settings_updated", admin_id, changed_fields=[field])
-    await store.discard(getattr(before, field))
+    await store.discard(getattr(before, field), in_use=_image_urls(settings))
     return url
 
 

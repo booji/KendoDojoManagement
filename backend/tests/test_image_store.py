@@ -128,18 +128,69 @@ async def test_files_are_not_touched_on_the_event_loop(
     assert threading.main_thread() not in threads
 
 
-def test_an_empty_setting_means_the_default_not_the_working_directory() -> None:
+@pytest.mark.parametrize("use", ["{url}", "{url}?v=2", "https://dojo.test{url}"])
+async def test_an_image_still_in_use_is_kept(store: ImageStore, use: str) -> None:
+    """However the settings now spell its address."""
+    url = await _save(store)
+
+    await store.discard(url, in_use=(None, use.format(url=url)))
+    assert _stored(store) == [Path(url).name]
+
+    await store.discard(url, in_use=(None, "/static/backgrounds/another.png"))
+    assert _stored(store) == []
+
+
+async def test_a_half_written_image_is_removed(
+    store: ImageStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def disk_full(self: Path, contents: bytes) -> None:
+        self.touch()
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(Path, "write_bytes", disk_full)
+
+    with pytest.raises(OSError, match="No space left"):
+        await _save(store)
+
+    assert _stored(store) == []
+
+
+def _directories(**settings: str) -> subprocess.CompletedProcess[str]:
+    """Import the stores under these settings, in a process of their own."""
+    names = ("STATIC_DIR", "STATIC_BACKGROUNDS_DIR")
+    env = {k: v for k, v in os.environ.items() if k not in names} | settings
     script = (
         "from app.settings.image_store import BACKGROUNDS, LOGOS;"
         "print(LOGOS.directory, BACKGROUNDS.directory)"
     )
-    env = {**os.environ, "STATIC_DIR": "", "STATIC_BACKGROUNDS_DIR": ""}
-
-    printed = subprocess.run(
+    return subprocess.run(
         [sys.executable, "-c", script], env=env, capture_output=True, text=True
     )
 
-    assert printed.stdout.split() == ["/tmp/static/logos", "/tmp/static/backgrounds"]
+
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        ({}, "/tmp/static/logos /tmp/static/backgrounds"),
+        ({"STATIC_DIR": "/srv/img/logos/"}, "/srv/img/logos /srv/img/backgrounds"),
+        (
+            {"STATIC_DIR": "/srv/l", "STATIC_BACKGROUNDS_DIR": "/srv/b"},
+            "/srv/l /srv/b",
+        ),
+    ],
+    ids=["unset", "logos only", "both"],
+)
+def test_where_the_images_are_kept(settings: dict[str, str], expected: str) -> None:
+    assert _directories(**settings).stdout.strip() == expected
+
+
+@pytest.mark.parametrize("name", ["STATIC_DIR", "STATIC_BACKGROUNDS_DIR"])
+def test_an_empty_directory_setting_stops_startup(name: str) -> None:
+    """Falling back to /tmp would lose uploads without a word."""
+    result = _directories(**{name: ""})
+
+    assert result.returncode != 0
+    assert f"{name} is set but empty" in result.stderr
 
 
 # --- The routes -------------------------------------------------------------
@@ -194,9 +245,25 @@ async def test_an_upload_replaces_the_image_before_it(image) -> None:
     assert getattr(await repo.get(), field) == second.json()[field]
 
 
-async def test_a_failed_save_keeps_the_image_in_use_and_drops_the_new_one(
-    image,
+async def test_an_upload_that_is_not_saved_leaves_no_file(
+    image, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    path, field, store, repo = image
+    in_use = (await _upload(path)).json()[field]
+
+    async def refuse(data: dict) -> None:
+        raise RuntimeError("the database refused it")
+
+    monkeypatch.setattr(repo, "update", refuse)
+    with pytest.raises(RuntimeError, match="refused it"):
+        await _upload(path)
+
+    assert _stored(store) == [Path(in_use).name]
+
+
+async def test_a_commit_that_fails_deletes_neither_image(image) -> None:
+    """A connection can be lost after the database has committed, so either
+    image may be the one in use."""
     path, field, store, _ = image
     in_use = (await _upload(path)).json()[field]
     app.dependency_overrides[get_uow] = _FailsToCommit
@@ -204,7 +271,8 @@ async def test_a_failed_save_keeps_the_image_in_use_and_drops_the_new_one(
     with pytest.raises(RuntimeError, match="went away"):
         await _upload(path)
 
-    assert _stored(store) == [Path(in_use).name]
+    assert len(_stored(store)) == 2
+    assert Path(in_use).name in _stored(store)
 
 
 async def test_an_old_image_that_cannot_be_deleted_does_not_fail_the_save(
@@ -231,7 +299,16 @@ async def test_removing_the_background_deletes_it_and_other_edits_do_not(image) 
 
     await _request("PUT", "/settings/dojo", json={"dojo_name": "Renshinkan"})
     await _request("PUT", "/settings/dojo", json={field: url})
+    await _request("PUT", "/settings/dojo", json={field: f"{url}?v=2"})
+    await _request("PUT", "/settings/dojo", json={field: url})
     assert _stored(store) == [Path(url).name]
+
+    app.dependency_overrides[get_uow] = _FailsToCommit
+    with pytest.raises(RuntimeError, match="went away"):
+        await _request("PUT", "/settings/dojo", json={field: None})
+    assert _stored(store) == [Path(url).name]
+    app.dependency_overrides[get_uow] = RecordingUnitOfWork
+    await _request("PUT", "/settings/dojo", json={field: url})
 
     await _request("PUT", "/settings/dojo", json={field: None})
     assert _stored(store) == []
