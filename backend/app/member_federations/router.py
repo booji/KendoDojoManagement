@@ -125,7 +125,8 @@ async def _remove(
     member: MemberRecord, mf_id: uuid.UUID, mf_repo: AbstractMemberFederationRepository
 ) -> None:
     await _membership_of(member, mf_id, mf_repo)
-    await mf_repo.remove(str(mf_id))
+    if not await mf_repo.remove(str(mf_id)):  # removed since it was read
+        raise _membership_not_found()
 
 
 # ===========================================================================
@@ -155,7 +156,7 @@ async def admin_add_member_federation(
         "federation_membership_added",
         claims.sub,
         member_id=member.id,
-        membership_id=added.id,
+        federation_membership_id=added.id,
     )
     return added
 
@@ -175,7 +176,7 @@ async def admin_update_member_federation(
         "federation_membership_updated",
         claims.sub,
         member_id=member.id,
-        membership_id=updated.id,
+        federation_membership_id=updated.id,
         changed_fields=changed,
     )
     return updated
@@ -199,7 +200,7 @@ async def admin_remove_member_federation(
         "federation_membership_removed",
         claims.sub,
         member_id=member.id,
-        membership_id=str(mf_id),
+        federation_membership_id=str(mf_id),
     )
 
 

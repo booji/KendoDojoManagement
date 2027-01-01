@@ -382,7 +382,7 @@ async def test_federation_membership_writes_are_logged(dojo: _Dojo, caplog) -> N
             )
             await c.delete(f"{path}/{membership}")
 
-    ids = {"member_id": dojo.member, "membership_id": membership}
+    ids = {"member_id": dojo.member, "federation_membership_id": membership}
     assert _logged(caplog) == [
         ("federation_membership_added", ids),
         ("federation_membership_updated", ids | {"changed_fields": ["renewal_date"]}),
@@ -441,25 +441,90 @@ async def test_a_refused_write_is_not_logged(
     assert _logged(caplog) == []
 
 
-async def test_a_write_that_does_not_commit_is_not_logged(dojo: _Dojo, caplog) -> None:
+async def test_a_grade_that_is_not_pending_is_refused_and_not_logged(
+    dojo: _Dojo, caplog
+) -> None:
+    grades = f"/members/{dojo.member}/grades"
+    async with _client() as c:
+        entry = (await c.post(grades, json=_GRADE)).json()["id"]
+        caplog.clear()
+        with caplog.at_level(logging.INFO, logger="security_events"):
+            approve = await c.post(f"{grades}/{entry}/approve")
+            reject = await c.delete(f"{grades}/{entry}")
+
+    assert (approve.status_code, reject.status_code) == (409, 409)
+    assert _logged(caplog) == []
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("POST", "/members/{member}/grades", _GRADE),
+        ("POST", "/members/{member}/grades/{grade}/approve", None),
+        ("DELETE", "/members/{member}/grades/{grade}", None),
+        (
+            "POST",
+            "/members/{member}/federations",
+            {"federation_id": "{federation}", "member_number": "1"},
+        ),
+        ("PUT", "/members/{member}/federations/{membership}", {"member_number": "2"}),
+        ("DELETE", "/members/{member}/federations/{membership}", None),
+        ("POST", "/sessions/{session}/attendance", {"member_id": "{member}"}),
+        ("DELETE", "/sessions/{session}/attendance/{attendee}", None),
+        ("POST", "/sessions/{session}/visitors", {"visitor_name": "Jiro"}),
+        ("POST", "/auth/recovery/codes/generate", None),
+        ("POST", "/auth/recovery/codes/regenerate", None),
+    ],
+)
+async def test_a_write_that_does_not_commit_is_not_logged(
+    dojo: _Dojo, caplog, method: str, path: str, body: dict | None
+) -> None:
+    attendee = str(uuid.uuid4())
+    app.dependency_overrides |= {
+        REQUIRE_MEMBER: lambda: _ADMIN,
+        get_recovery_repo: InMemoryRecoveryRepository,
+    }
+    grade = await dojo.grades.add_promotion(
+        member_id=dojo.member,
+        grade="IKKYUU",
+        display_name="Ikkyū",
+        assigned_by=None,
+        promoted_at="2025-01-01T00:00:00+00:00",
+        status="pending",
+    )
+    membership = await dojo.memberships.add(
+        {
+            "member_id": dojo.member,
+            "federation_id": dojo.federation,
+            "member_number": "1",
+        }
+    )
+    async with _client() as c:
+        await c.post(
+            f"/sessions/{dojo.session}/attendance", json={"member_id": attendee}
+        )
+    ids = {
+        "member": dojo.member,
+        "session": dojo.session,
+        "federation": dojo.federation,
+        "grade": grade.id,
+        "membership": membership.id,
+        "attendee": attendee,
+    }
+
     async def lost() -> None:
         raise RuntimeError("the database went away")
 
     dojo.uow.commit = lost  # type: ignore[method-assign]
-    requests = [
-        (f"/members/{dojo.member}/grades", _GRADE),
-        (
-            f"/members/{dojo.member}/federations",
-            {"federation_id": dojo.federation, "member_number": "1"},
-        ),
-        (f"/sessions/{dojo.session}/attendance", {"member_id": dojo.member}),
-        (f"/sessions/{dojo.session}/visitors", {"visitor_name": "Jiro"}),
-    ]
+    caplog.clear()  # the set-up's own
     with caplog.at_level(logging.INFO, logger="security_events"):
         async with _client() as c:
-            for path, body in requests:
-                with pytest.raises(RuntimeError, match="went away"):
-                    await c.post(path, json=body)
+            with pytest.raises(RuntimeError, match="went away"):
+                await c.request(
+                    method,
+                    path.format(**ids),
+                    json=body and {k: v.format(**ids) for k, v in body.items()},
+                )
 
     assert _logged(caplog) == []
 

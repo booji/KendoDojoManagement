@@ -6,10 +6,11 @@ import json
 import logging
 import os
 import sys
-from collections.abc import Generator, Iterable, Mapping
-from contextlib import contextmanager
+from collections.abc import Generator, Iterable, Iterator, Mapping
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from datetime import UTC, datetime
+from typing import TextIO
 
 _VALID_EVENT_TYPES = frozenset(
     {
@@ -62,29 +63,47 @@ _logger.propagate = False
 _MAIN_PROCESS_STDOUT = "/proc/1/fd/1"
 
 
+def _open_app_log() -> TextIO | None:
+    """The main process's stdout, unless writing there would be wrong: it goes
+    nowhere, as systemd's does on a host, or it is this command's own, as it can
+    be in a container the command has to itself."""
+    try:
+        log = open(_MAIN_PROCESS_STDOUT, "a")
+    except OSError:
+        return None
+    if any(os.path.samestat(os.fstat(log.fileno()), other) for other in _not_a_log()):
+        log.close()
+        return None
+    return log
+
+
+def _not_a_log() -> Iterator[os.stat_result]:
+    yield os.stat(os.devnull)
+    with suppress(OSError):  # a command may be run with stdout closed
+        yield os.fstat(1)
+
+
 @contextmanager
 def events_to_app_log() -> Generator[None]:
     """Send events to the running app's log, for a command run beside it (#724).
 
     `podman exec` shows a command's output to the operator, and none of it
     reaches the container's log. The main process's stdout does, and belongs to
-    the same user. Where there is no such process to borrow it from, events go
-    to stderr. Never to stdout: that is where the command prints its token, and
-    it is the main process's own when the command has a container to itself.
+    the same user. Without one to borrow, events go to stderr. Never to this
+    command's stdout, where it prints its token.
     """
-    stream = sys.stderr
-    if os.getpid() != 1:
-        try:
-            stream = open(_MAIN_PROCESS_STDOUT, "a")
-        except OSError:
-            pass
-    previous = _handler.setStream(stream)
+    log = _open_app_log()
+    # Assigned, not `setStream`, which flushes the old stream first: after a
+    # failed write, which `logging` has already reported, that fails again. Every
+    # event is flushed as it is written, so there is nothing to lose.
+    previous, _handler.stream = _handler.stream, log or sys.stderr
     try:
         yield
     finally:
-        _handler.setStream(previous or sys.stdout)
-        if stream is not sys.stderr:
-            stream.close()
+        _handler.stream = previous
+        if log is not None:
+            with suppress(OSError):
+                log.close()
 
 
 def log_security_event(

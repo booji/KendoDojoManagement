@@ -414,8 +414,8 @@ Admin writes and exports are logged too, with the Admin as `user_id`:
 | `member_updated` | an Admin edits a Member, including changing their status (deactivation, archiving) | `member_id`, `changed_fields` |
 | `member_erased` | an Admin erases a Member | `member_id` |
 | `grade_assigned`, `grade_approved`, `grade_rejected` | an Admin gives a Member a Grade, or answers one they proposed | `member_id`, `grade_entry_id` |
-| `federation_membership_added`, `federation_membership_removed` | an Admin adds or removes a Member's Federation Membership | `member_id`, `membership_id` |
-| `federation_membership_updated` | an Admin edits one | `member_id`, `membership_id`, `changed_fields` |
+| `federation_membership_added`, `federation_membership_removed` | an Admin adds or removes a Member's Federation Membership | `member_id`, `federation_membership_id` |
+| `federation_membership_updated` | an Admin edits one | `member_id`, `federation_membership_id`, `changed_fields` |
 | `attendance_added`, `attendance_removed` | an Admin adds a Member to a Session's Attendance, or removes them | `session_id`, `member_id` |
 | `visitor_added` | an Admin records a Visitor | `session_id`, `attendance_id` |
 | `dojo_settings_updated` | an Admin changes dojo settings, or uploads a logo or login background | `changed_fields` |

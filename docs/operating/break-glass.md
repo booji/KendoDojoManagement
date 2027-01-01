@@ -20,4 +20,6 @@ Security notes:
 - The token is stored as a bcrypt hash; the plaintext is never persisted.
 - Each use is recorded in the app's log as `admin_token_generated` with `"source":"cli"`
   ([Security events](../deployment.md#security-events)). The token and the email are not.
+  Run any other way than `podman exec` beside the app, it shows that line on your
+  terminal instead.
 - Delete the token from your terminal history after use.

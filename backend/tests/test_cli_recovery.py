@@ -20,7 +20,7 @@ import bcrypt
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 from typer.testing import CliRunner
@@ -230,22 +230,66 @@ def test_cli_logs_a_refusal_without_the_email(seeded_db, app_log) -> None:
     assert "nobody" not in app_log.read_text()
 
 
-@pytest.mark.parametrize("why", ["no such log", "the CLI is the main process"])
-def test_cli_logs_to_stderr_when_there_is_no_app_log(
-    seeded_db, app_log, monkeypatch: pytest.MonkeyPatch, why: str
+async def test_cli_logs_a_barred_members_account(
+    database_url: str, seeded_db, app_log
 ) -> None:
-    """In a container of its own, the main process's stdout is where the token
-    goes."""
-    if why == "no such log":
-        monkeypatch.setattr(security_logger, "_MAIN_PROCESS_STDOUT", "/nowhere/stdout")
-    else:
-        monkeypatch.setattr(security_logger.os, "getpid", lambda: 1)
+    engine = create_async_engine(database_url, poolclass=NullPool)
+    async with engine.begin() as conn:
+        await conn.execute(
+            update(Member)
+            .where(Member.email == seeded_db["email"])
+            .values(membership_status="suspended")
+        )
+    await engine.dispose()
+
+    result = _create_token(seeded_db)
+
+    assert result.exit_code == 1
+    [event] = [json.loads(line) for line in app_log.read_text().splitlines()]
+    assert event["result"] == "failure"
+    assert event["detail"] == {"source": "cli", "target_user_id": seeded_db["id"]}
+
+
+@pytest.mark.parametrize(
+    "main_process_stdout",
+    [
+        pytest.param("/nowhere/stdout", id="there is none"),
+        pytest.param("/dev/null", id="it goes nowhere, as systemd's does"),
+        pytest.param("/proc/self/fd/1", id="it is the command's own"),
+    ],
+)
+def test_cli_logs_to_stderr_when_there_is_no_app_log(
+    seeded_db, monkeypatch: pytest.MonkeyPatch, main_process_stdout: str
+) -> None:
+    """In a container of its own, the command shares the main process's stdout,
+    which is where the token goes."""
+    monkeypatch.setattr(security_logger, "_MAIN_PROCESS_STDOUT", main_process_stdout)
 
     result = _create_token(seeded_db)
 
     assert json.loads(result.stderr)["event_type"] == "admin_token_generated"
     assert len(result.stdout.split()) == 1
-    assert app_log.read_text() == ""
+
+
+def test_cli_still_prints_the_token_when_the_log_cannot_be_written(
+    seeded_db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The token is issued by then; losing it too would help nobody."""
+    monkeypatch.setattr(security_logger, "_MAIN_PROCESS_STDOUT", "/dev/full")
+
+    result = _create_token(seeded_db)
+
+    assert result.exit_code == 0
+    assert len(result.stdout.split()) == 1
+
+
+def test_events_go_back_to_where_they_went_before(app_log) -> None:
+    before = security_logger._handler.stream
+
+    with security_logger.events_to_app_log():
+        assert security_logger._handler.stream is not before
+
+    assert security_logger._handler.stream is before
 
 
 # ── AC2 — Token stored with created_by_id = NULL ──────────────────────────────
