@@ -52,7 +52,7 @@ export type PasskeyRequestOptions = {
 // impossible. Browsers report these as a DOMException on navigator.credentials.create;
 // this table maps the ones worth explaining to a message that tells the user what to do
 // about it. Anything not listed (including a bare cancel with no name we recognise) falls
-// back to a generic message, except SecurityError: see describePasskeyCreationError.
+// back to a generic message, except a fault of the site's: see isAboutTheSite.
 //
 // NotAllowedError deliberately stays neutral: it fires both when the user cancels and
 // when verification fails, and per #239/#255/#267 the passkey flows must never let an
@@ -76,12 +76,16 @@ const PASSKEY_CREATION_ERROR_MESSAGES: Partial<Record<string, string>> = {
     "This device can't add another passkey for this sign-in. Try a different security key or device.",
 }
 
+// The site's address does not match WEBAUTHN_RP_ID, or Chrome does not trust its
+// certificate, which it reports as a NotAllowedError that only the text tells
+// from a cancel. The browser's own message names the cause, which is what an
+// operator needs on a fresh install, and says nothing of any account.
+const isAboutTheSite = (err: DOMException): boolean =>
+  (err.name === "SecurityError" && err.message !== "") || /certificate/i.test(err.message)
+
 const describePasskeyCreationError = (err: unknown): string => {
   if (err instanceof DOMException) {
-    // The browser names the cause (the site's address does not match
-    // WEBAUTHN_RP_ID), which is what an operator needs on a fresh install. It
-    // is about the site, so it says nothing of any account.
-    if (err.name === "SecurityError" && err.message !== "") return err.message
+    if (isAboutTheSite(err)) return err.message
     const known = PASSKEY_CREATION_ERROR_MESSAGES[err.name]
     if (known !== undefined) return known
   }
@@ -145,8 +149,9 @@ export const createPasskey = async (
 }
 
 /**
- * Sign in with a passkey, from a "begin" endpoint's options. What the browser
- * throws is left as it is, for the login page to word.
+ * Have a passkey sign a "begin" endpoint's challenge, as the JSON body its
+ * "complete" endpoint expects. Unlike createPasskey, what the browser throws
+ * is passed on as it is.
  *
  * `authenticatorAttachment` is null when the browser does not report how the
  * authenticator was attached.

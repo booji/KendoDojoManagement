@@ -85,9 +85,19 @@ describe("performSetupPasskeyRegistration", () => {
     })
   })
 
-  it("shows the browser's own message when the site's address does not match WEBAUTHN_RP_ID", async () => {
-    const message = "The relying party ID is not a registrable domain suffix of the current domain."
-    create.mockRejectedValue(new DOMException(message, "SecurityError"))
+  it.each([
+    [
+      "the site's address does not match WEBAUTHN_RP_ID",
+      "SecurityError",
+      "The relying party ID is not a registrable domain suffix of the current domain.",
+    ],
+    [
+      "the site's certificate is not trusted",
+      "NotAllowedError",
+      "WebAuthn is not supported on sites with TLS certificate errors.",
+    ],
+  ])("shows the browser's own message when %s", async (_, name, message) => {
+    create.mockRejectedValue(new DOMException(message, name))
 
     await expect(claim()).rejects.toMatchObject({ message })
   })
