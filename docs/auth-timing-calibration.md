@@ -23,6 +23,17 @@ Two heavier endpoints have floors of their own, calibrated in
 `LOGIN_COMPLETE_MIN_DURATION_MS` for `POST /auth/login/passkey/complete` and
 `RECOVERY_REDEEM_MIN_DURATION_MS` for `POST /auth/recovery/redeem`.
 
+The floor counts the server's work only
+([#733](https://github.com/booji/KendoDojoManagement/issues/733)). It starts when
+the request body has arrived, so a caller who sends it slowly gains nothing, and
+the response is held until the app has finished, database teardown included. A
+request refused before its body is read is timed from its beginning.
+
+The measurements below predate that. They send each body at once, so the start is
+the same, but they stop when the response begins, and the warning now also counts
+closing the database session. That was not measured again: it is small beside
+the margin each floor has. The warning no longer fires for a slow connection.
+
 **The masking only works while the real path finishes under the floor.** Once a
 real request overruns it there is nothing left to pad, and the delta is
 observable again. So the floor has to sit above the real path's p99 — which is
