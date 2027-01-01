@@ -227,24 +227,6 @@ async def test_add_federation_membership_max_100_chars_accepted(
     assert response.status_code == 201
 
 
-async def test_add_federation_membership_member_not_found_returns_404(
-    member_repo, fed_repo, mf_repo
-) -> None:
-    app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
-    fake_id = str(uuid.uuid4())
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.post(
-            f"/members/{fake_id}/federations",
-            json={
-                "federation_id": _FED_ID,
-                "member_number": "123",
-            },
-        )
-    assert response.status_code == 404
-
-
 @pytest.mark.parametrize(
     ("path", "override"),
     [
@@ -291,43 +273,6 @@ async def test_add_federation_membership_inactive_federation_returns_422(
     assert response.status_code == 422
     assert response.json()["detail"] == "Federation is inactive"
     assert mf_repo._store == {}
-
-
-async def test_add_federation_membership_unauthenticated_returns_401(
-    member_repo, fed_repo, mf_repo
-) -> None:
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.post(
-            f"/members/{_MEMBER_A_ID}/federations",
-            json={
-                "federation_id": _FED_ID,
-                "member_number": "123",
-            },
-        )
-    assert response.status_code == 401
-
-
-async def test_member_cannot_add_to_other_member_via_admin_endpoint(
-    member_repo, fed_repo, mf_repo
-) -> None:
-    """AC10: Member cannot add to another member's federations via /members/{id}/federations."""
-    from tests.auth_support import sign_in
-
-    token = sign_in(_MEMBER_A)
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.post(
-            "/members/bbbbbbbb-0000-0000-0000-00000000000b/federations",
-            json={
-                "federation_id": _FED_ID,
-                "member_number": "123",
-            },
-            cookies={"access_token": token},
-        )
-    assert response.status_code == 403
 
 
 # ---------------------------------------------------------------------------
@@ -611,25 +556,6 @@ async def test_remove_federation_membership_not_found_returns_404(
     assert response.status_code == 404
 
 
-async def test_remove_federation_membership_unauthenticated_returns_401(
-    member_repo, fed_repo, mf_repo
-) -> None:
-    membership = await mf_repo.add(
-        {
-            "member_id": _MEMBER_A_ID,
-            "federation_id": _FED_ID,
-            "member_number": "UNAUTH",
-        }
-    )
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.delete(
-            f"/members/{_MEMBER_A_ID}/federations/{membership.id}"
-        )
-    assert response.status_code == 401
-
-
 # ---------------------------------------------------------------------------
 # AC9 — GET /members/{id}/federations (admin)
 # ---------------------------------------------------------------------------
@@ -661,18 +587,6 @@ async def test_admin_can_list_member_federations(
         response = await c.get(f"/members/{_MEMBER_A_ID}/federations")
     assert response.status_code == 200
     assert len(response.json()) == 2
-
-
-async def test_get_member_federations_not_found_returns_404(
-    member_repo, fed_repo, mf_repo
-) -> None:
-    app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
-    fake_id = str(uuid.uuid4())
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.get(f"/members/{fake_id}/federations")
-    assert response.status_code == 404
 
 
 # ---------------------------------------------------------------------------
@@ -834,14 +748,26 @@ async def test_member_cannot_delete_other_members_federation_via_me_endpoint(
     assert response.status_code == 404
 
 
-async def test_me_federations_unauthenticated_returns_401(
-    member_repo, fed_repo, mf_repo
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+async def test_an_admin_reaches_a_membership_only_through_its_own_member(
+    member_repo, fed_repo, mf_repo, method
 ) -> None:
+    """Member A's membership, asked for under Member B's path, is not there."""
+    app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
+    membership = await mf_repo.add(
+        {"member_id": _MEMBER_A_ID, "federation_id": _FED_ID, "member_number": "A-1"}
+    )
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.get("/accounts/me/federations")
-    assert response.status_code == 401
+        response = await c.request(
+            method,
+            f"/members/{_MEMBER_B_RECORD['id']}/federations/{membership.id}",
+            json={"member_number": "MOVED"},
+        )
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Membership not found"}
+    assert await mf_repo.get(membership.id) == membership
 
 
 # ---------------------------------------------------------------------------

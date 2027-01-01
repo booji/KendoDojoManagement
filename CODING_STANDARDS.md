@@ -166,6 +166,26 @@ cannot sign in; it serves only an allowlist of fields). A new unguarded route
 needs a stated reason. `GET /session-types` is unguarded with none, pending
 #620.
 
+A route about one Member takes them, already resolved and checked, from
+`app.members.access` (#713), and that dependency is then its guard:
+
+| The route is about | Depends on |
+|---|---|
+| The Member in the path, for an Admin or that Member | `member_for_admin_or_self` |
+| The Member in the path, for an Admin only | `member_for_admin` |
+| The caller's own Member, with none in the path | `own_member` |
+
+Never load the path's Member or compare them with the caller in the route
+body. A Member gets the same 403 for an unknown id as for someone else's. A
+route that refuses in its own words, or admits other callers, builds a
+dependency in its router on `own_member_in_path`, as proposing a Grade does.
+A route that needs the caller's claims as well, for an actor id, still names
+its `_Admin` or `_Member` alias. Updating and erasing a Member take
+`REQUIRE_ADMIN` and get their 404 from `MemberLifecycle`. Approving and deleting
+a Grade entry look it up by Member id and answer for the entry. Add a new
+`/members/{member_id}` or `/accounts/me` route to the table in
+`backend/tests/test_member_access.py`, which fails until it is there.
+
 ### Field Visibility
 A field one audience must not see is kept out by that audience's response
 model, never by blanking or deleting a key before returning a dict. The route

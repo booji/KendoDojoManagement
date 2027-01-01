@@ -106,28 +106,6 @@ async def test_get_my_member_returns_own_record(member_repo) -> None:
     assert "id" in body
 
 
-async def test_get_my_member_returns_404_when_no_linked_record(member_repo) -> None:
-    """Member exists in auth but has no Member record yet."""
-    app.dependency_overrides[REQUIRE_MEMBER] = _member_override
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.get("/accounts/me/member")
-
-    assert response.status_code == 404
-
-
-async def test_get_my_member_unauthenticated_returns_401(member_repo) -> None:
-    """No credentials → 401."""
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.get("/accounts/me/member")
-
-    assert response.status_code == 401
-
-
 async def test_get_my_member_response_schema(member_repo) -> None:
     """Response includes all expected MemberResponse fields for issue #158."""
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
@@ -318,19 +296,6 @@ async def test_put_my_member_update_persists(member_repo) -> None:
 
     assert get_response.status_code == 200
     assert get_response.json()["first_name"] == "Persisted"
-
-
-async def test_put_my_member_unauthenticated_returns_401(member_repo) -> None:
-    """No credentials → 401."""
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.put(
-            "/accounts/me/member",
-            json={"first_name": "Hacker"},
-        )
-
-    assert response.status_code == 401
 
 
 # ---------------------------------------------------------------------------

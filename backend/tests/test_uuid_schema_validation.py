@@ -363,6 +363,9 @@ async def test_malformed_id_returns_422(
 ) -> None:
     app.dependency_overrides[REQUIRE_ADMIN] = lambda: _ADMIN
     app.dependency_overrides[REQUIRE_MEMBER] = lambda: _ADMIN
+    # The Member exists: an unknown one is a 404 before the rest is read (#713).
+    members = InMemoryMemberRepository([{"id": _SOME_UUID, "user_id": _ADMIN.sub}])
+    app.dependency_overrides[get_member_repo] = lambda: members
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"

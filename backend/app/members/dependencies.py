@@ -66,10 +66,10 @@ async def get_current_member_id(
     """The Member id of the caller, or None if their Account has no member record.
 
     Attendance is keyed by Member id (#340) while an access token carries an
-    Account id, so every attendance path -- writing a self check-in, reading
-    "am I checked in", reading a member's own history -- needs this mapping.
-    Resolving it once here is what keeps the repositories speaking a single
-    kind of identifier.
+    Account id, so writing a self check-in and reading "am I checked in" need
+    this mapping. A route about a Member takes one of ``app.members.access``'s
+    dependencies instead. Resolving it once here is what keeps the repositories
+    speaking a single kind of identifier.
 
     None rather than a 403: an admin with no member record may legitimately
     read a session list (they are simply never checked in). Routes that must

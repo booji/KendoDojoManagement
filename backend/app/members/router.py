@@ -5,13 +5,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
+from app.auth.guards import REQUIRE_ADMIN
 from app.auth.schemas import AccountClaims
 from app.core.security_logger import log_admin_event
 from app.db.unit_of_work import AbstractUnitOfWork
 from app.dependencies import get_uow
 from app.grades.dependencies import get_grade_repo
 from app.grades.repository import AbstractGradeRepository
+from app.members.access import member_for_admin_or_self
 from app.members.dependencies import get_member_lifecycle, get_member_repo
 from app.members.lifecycle import (
     ErasureRefused,
@@ -36,7 +37,7 @@ router = APIRouter(tags=["members"])
 _Repo = Annotated[AbstractMemberRepository, Depends(get_member_repo)]
 _UoW = Annotated[AbstractUnitOfWork, Depends(get_uow)]
 _Admin = Annotated[AccountClaims, Depends(REQUIRE_ADMIN)]
-_Member = Annotated[AccountClaims, Depends(REQUIRE_MEMBER)]
+_AdminOrSelf = Annotated[MemberRecord, Depends(member_for_admin_or_self)]
 _Lifecycle = Annotated[MemberLifecycle, Depends(get_member_lifecycle)]
 _GradeRepo = Annotated[AbstractGradeRepository, Depends(get_grade_repo)]
 
@@ -120,25 +121,8 @@ async def list_members(
 
 
 @router.get("/members/{member_id}")
-async def get_member(
-    member_id: uuid.UUID,
-    claims: _Member,
-    repo: _Repo,
-) -> MemberResponse:
-    record = await repo.get(str(member_id))
-    if record is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
-        )
-    # Admins may see any member; non-admins may only see their own profile
-    if claims.role != "admin":
-        user_id = record.user_id
-        if user_id != claims.sub:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied",
-            )
-    return _to_response(record)
+async def get_member(member: _AdminOrSelf) -> MemberResponse:
+    return _to_response(member)
 
 
 # ---------------------------------------------------------------------------

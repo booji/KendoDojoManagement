@@ -318,44 +318,6 @@ async def test_member_can_get_own_profile(member_repo) -> None:
     assert response.json()["id"] == member_id
 
 
-async def test_member_cannot_get_other_member_profile(member_repo) -> None:
-    # Seed another member with a different user_id
-    other_record = await member_repo.add(
-        {
-            **_valid_member_payload(email="other@dojo.test"),
-            "user_id": "some-other-user-uuid",
-        }
-    )
-    other_id = other_record.id
-    app.dependency_overrides[REQUIRE_MEMBER] = _member_override
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.get(f"/members/{other_id}")
-    assert response.status_code == 403
-
-
-async def test_get_member_not_found_returns_404(member_repo) -> None:
-    app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
-    app.dependency_overrides[REQUIRE_MEMBER] = _admin_override
-    fake_id = str(uuid.uuid4())
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.get(f"/members/{fake_id}")
-    assert response.status_code == 404
-
-
-async def test_get_member_unauthenticated_returns_401(member_repo) -> None:
-    fake_id = str(uuid.uuid4())
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.get(f"/members/{fake_id}")
-    assert response.status_code == 401
-
-
 # ---------------------------------------------------------------------------
 # AC5 — PUT /members/{id} (admin only)
 # ---------------------------------------------------------------------------

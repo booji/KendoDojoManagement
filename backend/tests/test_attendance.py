@@ -27,7 +27,7 @@ from app.attendance.repository import AttendanceFiguresRecord
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
 from app.main import app
-from app.members.dependencies import get_current_member_id
+from app.members.dependencies import get_current_member_id, get_member_repo
 from app.sessions.dependencies import get_session_instance_repo
 from app.sessions.envelope import envelope_bounds
 from app.sessions.repository import SessionInstanceRecord
@@ -36,6 +36,7 @@ from tests.auth_support import sign_in
 from tests.fake_repositories import (
     InMemoryAttendanceRepository,
     InMemoryDojoSettingsRepository,
+    InMemoryMemberRepository,
     InMemorySessionInstanceRepository,
 )
 
@@ -48,9 +49,6 @@ _MEMBER = AccountClaims(
     sub="00000000-0000-0000-0000-000000000002",
     email="member@dojo.test",
     role="member",
-)
-_OTHER_MEMBER = AccountClaims(
-    sub="other-member-uuid", email="other@dojo.test", role="member"
 )
 
 # The Member record id belonging to _MEMBER's user. attendance.member_id holds
@@ -69,10 +67,6 @@ def _admin_override():
 
 def _member_override():
     return _MEMBER
-
-
-def _other_member_override():
-    return _OTHER_MEMBER
 
 
 def _member_token() -> str:
@@ -147,9 +141,16 @@ def settings_repo() -> InMemoryDojoSettingsRepository:
     return repo
 
 
+@pytest.fixture()
+def member_repo() -> InMemoryMemberRepository:
+    repo = InMemoryMemberRepository([{"id": _MEMBER_RECORD_ID, "user_id": _MEMBER.sub}])
+    app.dependency_overrides[get_member_repo] = lambda: repo
+    return repo
+
+
 @pytest.fixture(autouse=True)
 def current_member_id() -> str:
-    """Every attendance path resolves the caller to a Member id (#340), so the
+    """Every check-in resolves the caller to a Member id (#340), so the
     mapping is wired for every test in this module, not just the ones that
     name it. Tests needing a different caller override it again."""
     app.dependency_overrides[get_current_member_id] = lambda: _MEMBER_RECORD_ID
@@ -639,50 +640,52 @@ async def test_attendance_record_has_visitor_name_field(
 
 # ---------------------------------------------------------------------------
 # Issue #10 AC5 — GET /members/{id}/attendance (member's history)
+#
+# Who may read whose is test_member_access.py's (#713).
 # ---------------------------------------------------------------------------
 
 
 async def test_admin_can_get_any_member_attendance_history(
     attendance_repo: InMemoryAttendanceRepository,
+    member_repo: InMemoryMemberRepository,
 ) -> None:
     app.dependency_overrides[REQUIRE_MEMBER] = (
         _admin_override  # admin satisfies REQUIRE_MEMBER
     )
-    # Admin bypasses the caller→member mapping entirely
-    app.dependency_overrides[get_current_member_id] = lambda: None
 
     # Seed attendance records for a member, one per session (#431)
     for _ in range(2):
         await attendance_repo.admin_mark_attended(
-            str(uuid.uuid4()), _MEMBER.sub, "admin-uuid"
+            str(uuid.uuid4()), _MEMBER_RECORD_ID, "admin-uuid"
         )
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.get(f"/members/{_MEMBER.sub}/attendance")
+        response = await c.get(f"/members/{_MEMBER_RECORD_ID}/attendance")
 
     assert response.status_code == 200
     body = response.json()
     assert isinstance(body, list)
     assert len(body) == 2
-    assert all(r["member_id"] == _MEMBER.sub for r in body)
+    assert all(r["member_id"] == _MEMBER_RECORD_ID for r in body)
 
 
 async def test_member_can_get_own_attendance_history(
     attendance_repo: InMemoryAttendanceRepository,
+    member_repo: InMemoryMemberRepository,
 ) -> None:
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
-    # The caller's member record is the one named in the URL
-    app.dependency_overrides[get_current_member_id] = lambda: _MEMBER.sub
 
     session_id = str(uuid.uuid4())
-    await attendance_repo.admin_mark_attended(session_id, _MEMBER.sub, "admin-uuid")
+    await attendance_repo.admin_mark_attended(
+        session_id, _MEMBER_RECORD_ID, "admin-uuid"
+    )
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test/api"
     ) as c:
-        response = await c.get(f"/members/{_MEMBER.sub}/attendance")
+        response = await c.get(f"/members/{_MEMBER_RECORD_ID}/attendance")
 
     assert response.status_code == 200
     body = response.json()
@@ -690,21 +693,19 @@ async def test_member_can_get_own_attendance_history(
     assert len(body) == 1
 
 
-# ---------------------------------------------------------------------------
-# Issue #10 AC6 — Member cannot access another member's attendance history
-# ---------------------------------------------------------------------------
-
-
 async def test_own_history_includes_a_self_checkin(
     session_repo: _AttendanceSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
     settings_repo: InMemoryDojoSettingsRepository,
+    member_repo: InMemoryMemberRepository,
 ) -> None:
     """Checking yourself in must show up in your own attendance history (#340).
 
     It did not while self check-in wrote the Account id and the history query
-    read by Member id.
+    read by Member id. So both routes find the caller's Member for themselves
+    here, rather than through this module's override.
     """
+    del app.dependency_overrides[get_current_member_id]
     session = session_repo.seed(cancelled=False)
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
 
@@ -716,30 +717,6 @@ async def test_own_history_includes_a_self_checkin(
 
     assert response.status_code == 200, response.text
     assert [r["session_id"] for r in response.json()] == [session.id]
-
-
-async def test_member_cannot_get_other_member_attendance_history(
-    attendance_repo: InMemoryAttendanceRepository,
-) -> None:
-    app.dependency_overrides[REQUIRE_MEMBER] = _other_member_override
-    # _OTHER_MEMBER's caller maps to a different member id, not _MEMBER.sub
-    app.dependency_overrides[get_current_member_id] = lambda: _OTHER_MEMBER.sub
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.get(f"/members/{_MEMBER.sub}/attendance")
-
-    assert response.status_code == 403
-
-
-async def test_unauthenticated_cannot_get_member_attendance_history() -> None:
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.get(f"/members/{_MEMBER.sub}/attendance")
-
-    assert response.status_code == 401
 
 
 # ---------------------------------------------------------------------------
