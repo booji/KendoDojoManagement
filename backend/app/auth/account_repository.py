@@ -1,6 +1,7 @@
-"""The Accounts the passkey ceremonies run for (#647).
+"""The Accounts the passkey ceremonies and account recovery run for (#647,
+#712).
 
-Narrow on purpose: only what enrolment, sign-in and erasure (#711) need.
+Narrow on purpose: only what those and erasure (#711) need.
 ``accounts.py`` holds the queries the rest of auth uses.
 """
 

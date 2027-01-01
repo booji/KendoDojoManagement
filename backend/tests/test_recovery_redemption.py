@@ -9,6 +9,9 @@ Uses a mix of:
   404 until route exists)
 - Stub-based tests for route guard behaviour
 
+What each redemption comes to, without HTTP or PostgreSQL, is covered in
+test_account_recovery.py (#712).
+
 Acceptance criteria exercised:
   AC1. recovery_attempts table fields
   AC2. POST /auth/recovery/redeem returns restricted JWT
@@ -21,6 +24,8 @@ Acceptance criteria exercised:
 
 from __future__ import annotations
 
+import json
+import logging
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -561,6 +566,45 @@ async def test_failed_redemption_logs_attempt(db_client) -> None:
     assert attempts[0].success is False
 
 
+@pytest.mark.parametrize("case", ["wrong code", "unknown", "barred", "locked out"])
+async def test_only_a_recorded_failure_is_logged(
+    db_client, caplog: pytest.LogCaptureFixture, case: str
+) -> None:
+    """All four answer alike (#588); only the wrong code is an attempt on an
+    Account, with a row and a security event."""
+    user_id = str(uuid.uuid4())
+    await _seed_user(
+        db_client,
+        _TEST_EMAIL,
+        user_id,
+        membership_status="archived" if case == "barred" else "active",
+    )
+    seeded = 5 if case == "locked out" else 0
+    await _seed_failed_attempt(db_client, user_id, count=seeded)
+
+    with caplog.at_level(logging.INFO, logger="security_events"):
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test/api"
+        ) as c:
+            email = "nobody@dojo.test" if case == "unknown" else _TEST_EMAIL
+            response = await c.post(
+                "/auth/recovery/redeem",
+                json={"email": email, "code": "wrong-code-yyyy"},
+            )
+
+    assert response.status_code == 401
+    events = [
+        json.loads(r.getMessage())
+        for r in caplog.records
+        if r.name == "security_events"
+    ]
+    recorded = case == "wrong code"
+    assert [(e["event_type"], e["result"], e["user_id"]) for e in events] == (
+        [("recovery_redeem", "failure", user_id)] if recorded else []
+    )
+    assert len(await _attempts_for(db_client, user_id)) == seeded + recorded
+
+
 # ── AC9 — Unit behaviour ───────────────────────────────────────────────────────
 
 
@@ -1041,7 +1085,7 @@ async def test_two_redemptions_at_once_have_one_winner(
     it can settle which one gets the recovery session."""
     import asyncio
 
-    import app.auth.router as auth_router
+    from app.auth import account_recovery
 
     secret = "ABCD-EFGH-IJKL"
     secret_hash = bcrypt.hashpw(secret.encode(), bcrypt.gensalt(4)).decode()
@@ -1065,14 +1109,14 @@ async def test_two_redemptions_at_once_have_one_winner(
         await session.commit()
 
     both_matched = asyncio.Barrier(2)
-    match_secret = auth_router.match_secret
+    match_secret = account_recovery.match_secret
 
     async def match_then_wait(*args):
         match = await match_secret(*args)
         await asyncio.wait_for(both_matched.wait(), 10)
         return match
 
-    monkeypatch.setattr(auth_router, "match_secret", match_then_wait)
+    monkeypatch.setattr(account_recovery, "match_secret", match_then_wait)
     responses = await asyncio.gather(_redeem(secret), _redeem(secret))
 
     assert sorted(r.status_code for r in responses) == [200, 401]
@@ -1088,7 +1132,7 @@ async def test_an_admin_token_replaced_while_it_was_checked_is_refused(
 ) -> None:
     """Checking the hash is slow enough for an Admin to issue a new token
     meanwhile, which retires this one."""
-    import app.auth.router as auth_router
+    from app.auth import account_recovery
     from app.auth.recovery_repository import SqlAdminTokenRepository
 
     secret = "ABCD-EFGH-IJKL"
@@ -1104,13 +1148,13 @@ async def test_an_admin_token_replaced_while_it_was_checked_is_refused(
             await session.commit()
 
     await issue(bcrypt.hashpw(secret.encode(), bcrypt.gensalt(4)).decode())
-    match_secret = auth_router.match_secret
+    match_secret = account_recovery.match_secret
 
     async def match_while_replaced(*args):
         match = await match_secret(*args)
         await issue("replacement")
         return match
 
-    monkeypatch.setattr(auth_router, "match_secret", match_while_replaced)
+    monkeypatch.setattr(account_recovery, "match_secret", match_while_replaced)
 
     assert (await _redeem(secret)).status_code == 401

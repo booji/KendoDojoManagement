@@ -14,14 +14,19 @@ from fastapi import (
 from pydantic import BaseModel, Field, field_validator
 
 from app import config
+from app.auth.account_recovery import (
+    AccountRecovery,
+    CodesAlreadyIssued,
+    MemberBarred,
+    NoAccount,
+    RedemptionFailed,
+    RedemptionRefused,
+)
 from app.auth.account_repository import AbstractAccountRepository, AccountRecord
 from app.auth.accounts import (
     account_for_email,
-    account_for_member,
-    may_sign_in,
     sign_in_email,
 )
-from app.auth.attempt_repository import AbstractAttemptRepository
 from app.auth.auth_session_repository import (
     AbstractAuthSessionRepository,
 )
@@ -32,9 +37,8 @@ from app.auth.auth_sessions import (
 )
 from app.auth.db_models import Account
 from app.auth.dependencies import (
+    get_account_recovery,
     get_account_repo,
-    get_admin_token_repo,
-    get_attempt_repo,
     get_auth_session_repo,
     get_invite_repo,
     get_passkey_ceremony,
@@ -64,22 +68,8 @@ from app.auth.rate_limiter import (
     PER_IP_LIMIT,
     limiter,
 )
-from app.auth.recovery_repository import (
-    AbstractAdminTokenRepository,
-    AbstractRecoveryRepository,
-    AdminTokenRecord,
-    RecoveryCodeRecord,
-)
-from app.auth.recovery_service import (
-    MAX_SECRET_BYTES,
-    admin_token_expiry,
-    generate_admin_token_plaintext,
-    generate_recovery_codes,
-    hash_admin_token,
-    hash_codes,
-    is_admin_token_valid,
-    match_secret,
-)
+from app.auth.recovery_repository import AbstractRecoveryRepository
+from app.auth.recovery_service import MAX_SECRET_BYTES
 from app.auth.schemas import (
     AccountClaims,
     AdminTokenRead,
@@ -116,6 +106,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 _Accounts = Annotated[AbstractAccountRepository, Depends(get_account_repo)]
 _Ceremony = Annotated[PasskeyCeremony, Depends(get_passkey_ceremony)]
+_Recovery = Annotated[AccountRecovery, Depends(get_account_recovery)]
 
 
 @router.post("/logout", status_code=200)
@@ -373,18 +364,16 @@ async def delete_passkey(
 @router.post("/recovery/codes/generate", status_code=200)
 async def generate_codes(
     claims: Annotated[AccountClaims, Depends(REQUIRE_MEMBER)],
-    recovery_repo: Annotated[AbstractRecoveryRepository, Depends(get_recovery_repo)],
+    recovery: _Recovery,
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
 ) -> RecoveryCodesRead:
-    if await recovery_repo.has_active_set(claims.sub):
+    try:
+        codes = await recovery.issue_codes(claims.sub)
+    except CodesAlreadyIssued as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Recovery codes already exist. Use regenerate to replace them.",
-        )
-    codes = generate_recovery_codes()
-    hashes = await hash_codes(codes)
-    set_id = str(uuid.uuid4())
-    await recovery_repo.create_codes(claims.sub, hashes, set_id)
+        ) from exc
     await uow.commit()
     return RecoveryCodesRead(codes=codes)
 
@@ -392,14 +381,10 @@ async def generate_codes(
 @router.post("/recovery/codes/regenerate", status_code=200)
 async def regenerate_codes(
     claims: Annotated[AccountClaims, Depends(REQUIRE_MEMBER)],
-    recovery_repo: Annotated[AbstractRecoveryRepository, Depends(get_recovery_repo)],
+    recovery: _Recovery,
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
 ) -> RecoveryCodesRead:
-    await recovery_repo.invalidate_all(claims.sub)
-    codes = generate_recovery_codes()
-    hashes = await hash_codes(codes)
-    set_id = str(uuid.uuid4())
-    await recovery_repo.create_codes(claims.sub, hashes, set_id)
+    codes = await recovery.replace_codes(claims.sub)
     await uow.commit()
     return RecoveryCodesRead(codes=codes)
 
@@ -431,56 +416,23 @@ class _RedeemRequest(BaseModel):
 async def redeem_recovery_code(
     request: Request,
     payload: _RedeemRequest,
+    recovery: _Recovery,
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
-    recovery_repo: Annotated[AbstractRecoveryRepository, Depends(get_recovery_repo)],
-    attempt_repo: Annotated[AbstractAttemptRepository, Depends(get_attempt_repo)],
-    admin_token_repo: Annotated[
-        AbstractAdminTokenRepository, Depends(get_admin_token_repo)
-    ],
-    auth_sessions: Annotated[
-        AbstractAuthSessionRepository, Depends(get_auth_session_repo)
-    ],
 ) -> RecoveryRedeemRead:
-    ip = client_ip(request)
-
-    user = await account_for_email(uow.session, payload.email)
-    if user is not None and not await may_sign_in(uow.session, user.id):
-        user = None
-    # An unknown or barred email has nothing to check, and a locked-out
-    # Account only its live admin tokens -- too long to guess, so nothing a
-    # lockout guards (#580) -- but each checks the code all the same: it
-    # costs and answers as a bad code does, so none of them says the email
-    # has an Account (#588).
-    locked = user is not None and await attempt_repo.is_locked_out(user.id)
-    codes: list[RecoveryCodeRecord] = []
-    admin_tokens: list[AdminTokenRecord] = []
-    if user is not None:
-        admin_tokens = await admin_token_repo.get_live_admin_tokens_for_account(user.id)
-    if user is not None and not locked:
-        codes = await recovery_repo.get_unused_codes_with_hash(user.id)
-    match = await match_secret(payload.code, codes, admin_tokens)
-
-    if user is None or (locked and match is None):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
-
-    # No match falls through to the failure branch. So does a match another
-    # request used up first: by now it is a used code, and answers as one.
-    redeemed = False
-    if isinstance(match, RecoveryCodeRecord):
-        redeemed = await recovery_repo.mark_used(match.id)
-    elif match is not None and is_admin_token_valid(match):
-        redeemed = await admin_token_repo.mark_admin_token_used(match.id)
-    if not redeemed:
-        await attempt_repo.log_attempt(user.id, ip, success=False)
+    try:
+        redeemed = await recovery.redeem(
+            payload.email, payload.code, client_ip(request)
+        )
+    except RedemptionRefused as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED) from exc
+    except RedemptionFailed as exc:
+        # Raising rolls back, which would leave the failure uncounted.
         await uow.commit()
-        log_security_event("recovery_redeem", "failure", user_id=user.id)
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
-
-    await attempt_repo.log_attempt(user.id, ip, success=True)
-    token = await start_auth_session(auth_sessions, user.id, kind="recovery")
+        log_security_event("recovery_redeem", "failure", user_id=exc.account_id)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED) from exc
     await uow.commit()
-    log_security_event("recovery_redeem", "success", user_id=user.id)
-    return RecoveryRedeemRead(access_token=token, token_type="bearer")
+    log_security_event("recovery_redeem", "success", user_id=redeemed.account_id)
+    return RecoveryRedeemRead(access_token=redeemed.token, token_type="bearer")
 
 
 class _AdminTokenRequest(BaseModel):
@@ -493,51 +445,39 @@ class _AdminTokenRequest(BaseModel):
 async def generate_admin_token(
     payload: _AdminTokenRequest,
     claims: Annotated[AccountClaims, Depends(REQUIRE_ADMIN)],
+    accounts: _Accounts,
+    recovery: _Recovery,
     uow: Annotated[AbstractUnitOfWork, Depends(get_uow)],
-    admin_token_repo: Annotated[
-        AbstractAdminTokenRepository, Depends(get_admin_token_repo)
-    ],
 ) -> AdminTokenRead:
-    # A Member who never registered has no Account, and nothing to recover;
-    # redemption refuses an archived or suspended one (#484), so a token for
-    # it would be a dud.
-    user = await account_for_member(uow.session, str(payload.member_id))
-    if user is None or not await may_sign_in(uow.session, user.id):
+    account = await accounts.find_by_member(str(payload.member_id))
+    account_id = account.id if account else None
+    try:
+        plaintext = await recovery.issue_admin_token(account_id, claims.sub)
+    except (NoAccount, MemberBarred) as exc:
         log_security_event(
             "admin_token_generated",
             "failure",
             user_id=claims.sub,
             detail={"target_member_id": str(payload.member_id)},
         )
-        if user is None:
+        if isinstance(exc, NoAccount):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="There is no account to recover for this member",
-            )
+            ) from exc
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
                 "This member is archived or suspended and cannot sign in, "
                 "so a recovery token could not be used"
             ),
-        )
-
-    plaintext = generate_admin_token_plaintext()
-    token_hash = await hash_admin_token(plaintext)
-    expires_at = admin_token_expiry()
-
-    await admin_token_repo.create_admin_token(
-        user_id=user.id,
-        created_by_id=claims.sub,
-        token_hash=token_hash,
-        expires_at=expires_at,
-    )
+        ) from exc
     await uow.commit()
     log_security_event(
         "admin_token_generated",
         "success",
         user_id=claims.sub,
-        detail={"target_user_id": user.id},
+        detail={"target_user_id": account_id},
     )
     return AdminTokenRead(token=plaintext)
 

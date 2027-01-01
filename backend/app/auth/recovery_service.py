@@ -1,5 +1,6 @@
 """Recovery code and admin token generation, hashing and checking.
 
+What a secret is, not who may have or use one: that is ``account_recovery``.
 No database I/O. Every bcrypt call runs off the event loop, which its second
 or two would otherwise stall: hash_codes, hash_admin_token and match_secret
 are async for that reason alone.
@@ -9,7 +10,6 @@ from __future__ import annotations
 
 import secrets
 import string
-from datetime import UTC, datetime, timedelta
 from functools import cache
 
 import anyio
@@ -22,7 +22,6 @@ _SEGMENT_LEN = 4
 _SEGMENTS = 3
 _CODE_COUNT = 8
 _ADMIN_TOKEN_BYTES = 32
-_ADMIN_TOKEN_EXPIRY_MINUTES = 60
 # bcrypt cost of every recovery code and admin token hash: the default.
 BCRYPT_ROUNDS = 12
 # bcrypt reads at most this many bytes of a secret, and raises past them (#588).
@@ -60,11 +59,6 @@ async def hash_admin_token(plaintext: str) -> str:
     return await anyio.to_thread.run_sync(_hash, plaintext)
 
 
-def admin_token_expiry() -> datetime:
-    """Return the expiry datetime for a newly generated admin token."""
-    return datetime.now(UTC) + timedelta(minutes=_ADMIN_TOKEN_EXPIRY_MINUTES)
-
-
 @cache
 def _dummy_hash(rounds: int) -> str:
     return bcrypt.hashpw(secrets.token_bytes(32), bcrypt.gensalt(rounds)).decode()
@@ -97,13 +91,3 @@ async def match_secret(
     if index < len(codes):
         return codes[index]
     return admin_tokens[index - len(codes)]
-
-
-def is_admin_token_valid(token: AdminTokenRecord) -> bool:
-    """Return True if the token is unused and not expired."""
-    if token.used_at is not None:
-        return False
-    expires_at = token.expires_at
-    if expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=UTC)
-    return datetime.now(UTC) < expires_at

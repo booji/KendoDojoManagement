@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import Depends
 
+from app.auth.account_recovery import AccountRecovery
 from app.auth.account_repository import (
     AbstractAccountRepository,
     SqlAccountRepository,
@@ -72,3 +73,17 @@ def get_passkey_ceremony(
     passkeys: Annotated[AbstractPasskeyRepository, Depends(get_passkey_repo)],
 ) -> PasskeyCeremony:
     return PasskeyCeremony(accounts, passkeys, PyWebAuthnVerifier())
+
+
+def get_account_recovery(
+    accounts: Annotated[AbstractAccountRepository, Depends(get_account_repo)],
+    codes: Annotated[AbstractRecoveryRepository, Depends(get_recovery_repo)],
+    admin_tokens: Annotated[
+        AbstractAdminTokenRepository, Depends(get_admin_token_repo)
+    ],
+    attempts: Annotated[AbstractAttemptRepository, Depends(get_attempt_repo)],
+    auth_sessions: Annotated[
+        AbstractAuthSessionRepository, Depends(get_auth_session_repo)
+    ],
+) -> AccountRecovery:
+    return AccountRecovery(accounts, codes, admin_tokens, attempts, auth_sessions)
