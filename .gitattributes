@@ -2,3 +2,7 @@
 # Windows included. The containers run the shell scripts straight from the
 # checkout, and a CRLF breaks them.
 * text=auto eol=lf
+
+# Name the function in diff headings, not only its class, and let
+# `git log -L :function:file` find methods.
+*.py diff=python
