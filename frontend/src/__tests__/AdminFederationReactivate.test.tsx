@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event"
 import { AdminFederationCatalogue } from "@/pages/AdminFederationsPage"
 
 const jsonResponse = (body: unknown): Response =>
-  ({ ok: true, status: 200, json: () => Promise.resolve(body) }) as unknown as Response
+  new Response(JSON.stringify(body), { status: 200 })
 
 afterEach(() => {
   vi.unstubAllGlobals()
