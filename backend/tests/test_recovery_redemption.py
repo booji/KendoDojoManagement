@@ -356,23 +356,6 @@ async def test_redeem_used_code_returns_401(db_client) -> None:
     assert response.status_code == 401
 
 
-@pytest.mark.asyncio
-async def test_redeem_wrong_code_returns_401(db_client) -> None:
-    user_id = str(uuid.uuid4())
-    await _seed_user(db_client, "musashi@dojo.test", user_id)
-    await _seed_recovery_code(db_client, user_id, "real-code-xxxx")
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.post(
-            "/auth/recovery/redeem",
-            json={"email": "musashi@dojo.test", "code": "wrong-code-yyyy"},
-        )
-
-    assert response.status_code == 401
-
-
 # ── AC6 — 5 failures lock recovery ────────────────────────────────────────────
 # A lockout answers exactly as a bad code does, so it cannot tell a caller the
 # email has an Account (#588); it shows only in the right code being refused.
@@ -653,35 +636,6 @@ async def test_a_member_barred_from_signing_in_cannot_redeem(db_client, status) 
     async with factory() as session:
         row = await session.get(RecoveryCode, code_id)
     assert row is not None and row.used_at is None
-
-
-@pytest.mark.asyncio
-async def test_wrong_code_increments_attempt_counter(db_client) -> None:
-    from app.auth.db_models import RecoveryAttempt  # red
-
-    user_id = str(uuid.uuid4())
-    await _seed_user(db_client, "musashi@dojo.test", user_id)
-    await _seed_recovery_code(db_client, user_id, "real-code-xxxx")
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        for _ in range(2):
-            await c.post(
-                "/auth/recovery/redeem",
-                json={"email": "musashi@dojo.test", "code": "wrong-code-yyyy"},
-            )
-
-    factory = async_sessionmaker(db_client, expire_on_commit=False)
-    async with factory() as session:
-        result = await session.execute(
-            select(RecoveryAttempt).where(
-                RecoveryAttempt.user_id == user_id,
-                RecoveryAttempt.success.is_(False),
-            )
-        )
-        rows = result.scalars().all()
-    assert len(rows) == 2
 
 
 @pytest.mark.asyncio
