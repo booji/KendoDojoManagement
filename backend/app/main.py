@@ -137,7 +137,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
 # For every route without a limit of its own (#730). It leaves room for Session
 # notes, the longest text anyone types, and counts bytes as they arrive, so an
-# oversized request is refused without being read.
+# oversized request is refused without being read in full.
 _MAX_BODY_BYTES = 1024 * 1024  # 1 MB
 
 app = FastAPI(

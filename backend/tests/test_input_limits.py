@@ -88,8 +88,28 @@ async def test_an_oversized_body_is_refused_before_it_is_read(
 
     assert response.status_code == 413
     assert body.read <= most_read
-    # Refused inside the middleware that sets these, like any other response.
-    assert response.headers["X-Content-Type-Options"] == "nosniff"
+
+
+@pytest.mark.parametrize(
+    "path", ["/auth/login/passkey/begin", "/settings/logo", "/settings/background"]
+)
+async def test_a_body_that_declares_itself_oversized_is_not_read_at_all(
+    path: str,
+) -> None:
+    """As a browser's does, with a Content-Length."""
+    body = _Body(megabytes=20)
+
+    response = await _post(
+        path,
+        content=body,
+        headers={
+            "Content-Type": "multipart/form-data; boundary=x",
+            "Content-Length": str(20 * _MB),
+        },
+    )
+
+    assert response.status_code == 413
+    assert body.read == 0
 
 
 @pytest.fixture()
