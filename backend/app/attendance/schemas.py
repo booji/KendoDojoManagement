@@ -25,4 +25,4 @@ class MarkAttendedRequest(BaseModel):
 
 
 class AddVisitorRequest(BaseModel):
-    visitor_name: str = Field(..., max_length=100)
+    visitor_name: str = Field(max_length=100)
