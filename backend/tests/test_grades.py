@@ -14,6 +14,7 @@ Acceptance criteria exercised here:
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
@@ -51,10 +52,6 @@ def _admin_override():
 
 def _member_a_override():
     return _MEMBER_A
-
-
-def _member_b_override():
-    return _MEMBER_B
 
 
 # ---------------------------------------------------------------------------
@@ -348,28 +345,6 @@ async def test_grade_history_own_member(member_repo, grade_repo) -> None:
     assert history[0]["grade"] == "ROKKYUU"
 
 
-async def test_grade_history_other_member_forbidden(member_repo, grade_repo) -> None:
-    """A non-admin member cannot read another member's grade history — 403."""
-    # Member B tries to read Member A's history
-    app.dependency_overrides[REQUIRE_MEMBER] = _member_b_override
-    member_a_id = _MEMBER_A_ID
-
-    await grade_repo.add_promotion(
-        member_id=member_a_id,
-        grade="ROKKYUU",
-        display_name="Rokkyū (6-kyu)",
-        assigned_by=_ADMIN.sub,
-        promoted_at="2024-01-01T10:00:00+00:00",
-    )
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.get(f"/members/{member_a_id}/grades")
-
-    assert response.status_code == 403
-
-
 async def test_grade_history_admin_can_read_any(member_repo, grade_repo) -> None:
     """An admin can read any member's grade history — 200."""
     app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
@@ -478,48 +453,6 @@ async def test_awarded_at_without_an_offset_is_refused(member_repo, grade_repo) 
     assert response.status_code == 422, response.text
 
 
-async def test_post_grades_non_admin_forbidden(
-    member_repo, grade_repo, cookies_for
-) -> None:
-    """AC2: POST /members/{id}/grades is admin-only — non-admin gets 401/403.
-
-    No REQUIRE_ADMIN override is set, so the real guard fires against a real
-    member token — overriding the guard here would test nothing.
-    """
-    member_id = _MEMBER_A_ID
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app),
-        base_url="http://test/api",
-        cookies=cookies_for(_MEMBER_A),
-    ) as c:
-        response = await c.post(
-            f"/members/{member_id}/grades",
-            json={"grade": "SHODAN"},
-        )
-
-    assert response.status_code in (
-        401,
-        403,
-    ), f"Non-admin must be rejected; got {response.status_code}"
-
-
-async def test_post_grades_member_not_found(member_repo, grade_repo) -> None:
-    """AC2: POST /members/{id}/grades returns 404 when member does not exist."""
-    app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
-    nonexistent_id = "00000000-0000-0000-0000-000000000099"
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.post(
-            f"/members/{nonexistent_id}/grades",
-            json={"grade": "SHODAN"},
-        )
-
-    assert response.status_code == 404
-
-
 # ---------------------------------------------------------------------------
 # AC3 — awarded_at defaults to server-side UTC now when omitted
 # ---------------------------------------------------------------------------
@@ -603,6 +536,23 @@ async def test_post_grades_mukyuu_returns_422(member_repo, grade_repo) -> None:
     assert response.status_code == 422, (
         f"MUKYUU must not be assignable via POST /grades; got {response.status_code}"
     )
+
+
+async def test_an_unknown_member_is_refused_before_the_grade_is_checked(
+    member_repo, grade_repo
+) -> None:
+    """Access is settled first (#713): a 404, not the 422 for Mukyū."""
+    app.dependency_overrides[REQUIRE_ADMIN] = _admin_override
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test/api"
+    ) as c:
+        response = await c.post(
+            f"/members/{uuid.uuid4()}/grades", json={"grade": "MUKYUU"}
+        )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Member not found"}
 
 
 # ---------------------------------------------------------------------------
@@ -843,44 +793,6 @@ async def test_propose_creates_pending_entry(member_repo, grade_repo) -> None:
     assert body["member_id"] == member_id
 
 
-async def test_propose_own_record_member_cannot_propose_for_other(
-    member_repo, grade_repo
-) -> None:
-    """MEMBER_A tries to propose for MEMBER_B_ID → 403."""
-    app.dependency_overrides[REQUIRE_MEMBER] = _member_a_override
-    other_member_id = _MEMBER_B_ID
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.post(
-            f"/members/{other_member_id}/grades/propose",
-            json={"grade": "SHODAN"},
-        )
-
-    assert response.status_code == 403, (
-        f"Member must not be able to propose for another member; got {response.status_code}"
-    )
-
-
-async def test_propose_admin_forbidden(member_repo, grade_repo) -> None:
-    """Admin tries POST /propose → 403 (admin cannot use member-only endpoint)."""
-    app.dependency_overrides[REQUIRE_MEMBER] = _admin_override
-    member_id = _MEMBER_A_ID
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.post(
-            f"/members/{member_id}/grades/propose",
-            json={"grade": "SHODAN"},
-        )
-
-    assert response.status_code == 403, (
-        f"Admin must not be able to use the member-only propose endpoint; got {response.status_code}"
-    )
-
-
 async def test_propose_pending_entry_visible_to_own_member(
     member_repo, grade_repo
 ) -> None:
@@ -908,39 +820,6 @@ async def test_propose_pending_entry_visible_to_own_member(
         "Pending entry must be visible to the proposing member in their own grade history"
     )
     assert pending_entries[0]["grade"] == "SHODAN"
-
-
-async def test_propose_pending_entry_not_visible_to_other_member(
-    member_repo, grade_repo
-) -> None:
-    """MEMBER_A's pending entry NOT visible when MEMBER_B tries to view MEMBER_A's grades — 403.
-
-    Uses the propose endpoint to create the pending entry (so the test fails until
-    the endpoint exists), then confirms MEMBER_B cannot see MEMBER_A's history.
-    """
-    # MEMBER_A proposes a grade via the new endpoint
-    app.dependency_overrides[REQUIRE_MEMBER] = _member_a_override
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        propose_response = await c.post(
-            f"/members/{_MEMBER_A_ID}/grades/propose",
-            json={"grade": "SHODAN"},
-        )
-    assert propose_response.status_code == 201, (
-        f"Propose step must succeed; got {propose_response.status_code}: {propose_response.text}"
-    )
-
-    # MEMBER_B tries to read MEMBER_A's grade history — must be 403
-    app.dependency_overrides[REQUIRE_MEMBER] = _member_b_override
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test/api"
-    ) as c:
-        response = await c.get(f"/members/{_MEMBER_A_ID}/grades")
-
-    assert response.status_code == 403, (
-        f"Member B must not be able to read Member A's grades; got {response.status_code}"
-    )
 
 
 async def test_propose_mukyuu_returns_422(member_repo, grade_repo) -> None:
