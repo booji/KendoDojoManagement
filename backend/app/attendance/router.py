@@ -6,6 +6,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 
+from app.attendance.check_in import (
+    AlreadyCheckedIn,
+    CheckInClosed,
+    CheckInNotOpen,
+    SessionCancelled,
+    ensure_check_in_allowed,
+)
 from app.attendance.dependencies import get_attendance_repo
 from app.attendance.repository import (
     AbstractAttendanceRepository,
@@ -26,13 +33,8 @@ from app.dependencies import get_uow
 from app.members.access import member_for_admin_or_self
 from app.members.dependencies import get_current_member_id
 from app.members.repository import MemberRecord
-from app.sessions.checkin_window import CheckinWindowStatus, classify_checkin_window
 from app.sessions.dependencies import get_session_instance_repo
-from app.sessions.envelope import envelope_bounds
-from app.sessions.repository import (
-    AbstractSessionInstanceRepository,
-    SessionInstanceRecord,
-)
+from app.sessions.repository import AbstractSessionInstanceRepository
 from app.settings.dependencies import get_dojo_settings_repo
 from app.settings.repository import AbstractDojoSettingsRepository
 
@@ -94,14 +96,6 @@ def _to_history_response(record: MemberAttendanceRecord) -> MemberAttendanceRead
     )
 
 
-def _session_envelope_datetimes(
-    session: SessionInstanceRecord,
-) -> tuple[datetime, datetime]:
-    # end_time may be "24:00" or beyond when a segment runs to/past midnight;
-    # envelope_bounds rolls those hours into the next day rather than crashing.
-    return envelope_bounds(session.date, session.start_time, session.end_time)
-
-
 @router.post("/sessions/{session_id}/checkin")
 async def checkin_to_session(
     session_id: uuid.UUID,
@@ -118,53 +112,33 @@ async def checkin_to_session(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
         )
-    if session.cancelled:
+    existing = await attendance_repo.get_by_session_member(str(session_id), member_id)
+    try:
+        ensure_check_in_allowed(
+            session,
+            await settings_repo.get(),
+            already_checked_in=existing is not None,
+            now=datetime.now(),
+        )
+    except SessionCancelled as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Session is cancelled"
-        )
-    existing = await attendance_repo.get_by_session_member(str(session_id), member_id)
-    if existing is not None:
+        ) from exc
+    except AlreadyCheckedIn as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Already checked in"
-        )
-    session_start, session_end = _session_envelope_datetimes(session)
-    settings = await settings_repo.get()
-    override_before = session.checkin_window_before_minutes
-    override_after = session.checkin_window_after_minutes
-    effective_before = (
-        override_before
-        if override_before is not None
-        else settings.checkin_window_before_minutes
-    )
-    effective_after = (
-        override_after
-        if override_after is not None
-        else settings.checkin_window_after_minutes
-    )
-    window = classify_checkin_window(
-        session_start=session_start,
-        session_end=session_end,
-        before_minutes=effective_before,
-        after_minutes=effective_after,
-        now=datetime.now(),
-    )
-    if window.status == CheckinWindowStatus.TOO_EARLY:
+        ) from exc
+    except CheckInNotOpen as exc:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "reason": "too_early",
-                "opens_at": window.opens_at.isoformat(),
-            },
-        )
-    if window.status == CheckinWindowStatus.CLOSED:
+            detail={"reason": "too_early", "opens_at": exc.opens_at.isoformat()},
+        ) from exc
+    except CheckInClosed as exc:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "reason": "closed",
-                "closes_at": window.closes_at.isoformat(),
-            },
-        )
-    # A concurrent check-in can pass the guard above too; the unique constraint
+            detail={"reason": "closed", "closes_at": exc.closes_at.isoformat()},
+        ) from exc
+    # A concurrent check-in can pass the check above too; the unique constraint
     # then refuses this insert, and main's IntegrityError handler answers 409.
     record = await attendance_repo.check_in(
         str(session_id), member_id, current_user.sub

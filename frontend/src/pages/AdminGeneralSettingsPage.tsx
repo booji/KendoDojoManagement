@@ -488,7 +488,7 @@ const CheckinWindowSection = () => {
           <ErrorText>{beforeError}</ErrorText>
         </div>
         <div className="space-y-2">
-          <Label htmlFor="checkin-window-after">Closes after session starts (minutes)</Label>
+          <Label htmlFor="checkin-window-after">Closes after session ends (minutes)</Label>
           <Input
             id="checkin-window-after"
             type="number"
@@ -496,7 +496,7 @@ const CheckinWindowSection = () => {
             max={MAX_WINDOW_MINUTES}
             value={afterMinutes}
             onChange={(e) => setAfterMinutes(e.target.value)}
-            aria-label="Check-in window closes after session starts, in minutes"
+            aria-label="Check-in window closes after session ends, in minutes"
           />
           <ErrorText>{afterError}</ErrorText>
         </div>

@@ -1,30 +1,11 @@
-"""
-Unit / integration tests for issue #192 — check-in window enforcement on
-POST /sessions/{id}/checkin using dojo-wide default minutes.
+"""POST /sessions/{id}/checkin: what each outcome of the check-in rule answers.
 
-Scope: DOJO-WIDE DEFAULTS ONLY (checkin_window_before_minutes /
-checkin_window_after_minutes on DojoSettings). Per-session override columns
-are a separate, later slice and are out of scope here.
+The rule itself is in test_check_in.py (#715). Here: the status and body of
+each refusal, that the route hands the rule this Session, the live Dojo
+Settings and the local time, and that an Admin Override (POST
+/sessions/{id}/attendance) is exempt from the window.
 
-Uses StubRepository pattern — NO real DB — mirroring test_attendance.py.
-
-Acceptance criteria exercised here:
-  4. POST /sessions/{id}/checkin enforces the window using dojo defaults:
-     200 inside; 403 with structured detail too_early/closed plus the
-     relevant boundary time when outside.
-  5. "Now" is evaluated against server-local time (we drive this by seeding
-     sessions relative to datetime.now(), not by mocking the clock).
-  6. Admin mark-attended (POST /sessions/{id}/attendance) remains
-     UNCONSTRAINED by the window. The admin one-off token endpoint that also
-     bypassed it (POST /checkin/{token}) has since been retired — the one
-     check-in link a session has now routes through the window like any
-     other member check-in.
-  Preserves existing 404 / 409 already-checked-in / 409 cancelled behaviour.
-
-The session dict handed back by the (stubbed) session repo now needs to
-expose a start/end envelope so the endpoint can evaluate the window. We
-seed `date` (YYYY-MM-DD) plus `start_time`/`end_time` ("HH:MM") — the same
-shape `session_time_envelope()` already produces elsewhere in the codebase.
+In-memory repositories, no database, and a frozen clock.
 """
 
 from __future__ import annotations
@@ -49,13 +30,6 @@ from tests.fake_repositories import (
     InMemoryDojoSettingsRepository,
     InMemorySessionInstanceRepository,
 )
-
-# ---------------------------------------------------------------------------
-# Defaults under test (issue #192 AC2)
-# ---------------------------------------------------------------------------
-
-_DEFAULT_BEFORE_MINUTES = 60
-_DEFAULT_AFTER_MINUTES = 120
 
 _ADMIN = AccountClaims(sub="admin-uuid", email="admin@dojo.test", role="admin")
 _MEMBER = AccountClaims(
@@ -130,7 +104,11 @@ def frozen_clock():
     local midnight — the endpoint and the stub both read the same frozen now, so
     the window maths stays deterministic regardless of when the tests run (#208).
     """
-    with freeze_time("2026-07-15 12:00:00"):
+    # FastAPI builds the routes on first use, and cannot while freezegun has
+    # replaced `date`. Without this the file passes only after another has.
+    app.openapi()
+    # Local midday, an hour ahead of UTC: a route that read UTC would fail.
+    with freeze_time("2026-07-15 11:00:00", tz_offset=1):
         yield
 
 
@@ -196,35 +174,11 @@ async def test_checkin_inside_window_returns_200(
 # ---------------------------------------------------------------------------
 
 
-async def test_checkin_before_window_returns_403_too_early(
+async def test_checkin_too_early_returns_403_with_when_it_opens(
     session_repo: _WindowSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
     settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
-    """A session starting well beyond the before-minutes default (60) is
-    too early to check in to."""
-    now = datetime.now()
-    start = now + timedelta(minutes=_DEFAULT_BEFORE_MINUTES + 30)
-    session = session_repo.seed(
-        cancelled=False, start=start, end=start + timedelta(minutes=60)
-    )
-    app.dependency_overrides[REQUIRE_MEMBER] = _member_override
-
-    response = await _post_checkin(session.id)
-
-    assert response.status_code == 403
-    detail = response.json()["detail"]
-    assert isinstance(detail, dict)
-    assert detail["reason"] == "too_early"
-    assert "opens_at" in detail
-
-
-async def test_checkin_too_early_detail_reports_correct_open_boundary(
-    session_repo: _WindowSessionRepo,
-    attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: InMemoryDojoSettingsRepository,
-) -> None:
-    """The reported opens_at boundary equals session_start - before_minutes."""
     now = datetime.now()
     start = now + timedelta(minutes=90)  # beyond the 60-minute default
     session = session_repo.seed(
@@ -235,13 +189,9 @@ async def test_checkin_too_early_detail_reports_correct_open_boundary(
     response = await _post_checkin(session.id)
 
     assert response.status_code == 403
-    # The seeded session only carries minute-granularity start_time/end_time
-    # (see _WindowSessionRepo.seed / _split_date_time), so the boundary
-    # the endpoint reports is necessarily truncated to the minute too.
-    truncated_start = start.replace(second=0, microsecond=0)
-    expected_open = truncated_start - timedelta(minutes=_DEFAULT_BEFORE_MINUTES)
-    reported_open = datetime.fromisoformat(response.json()["detail"]["opens_at"])
-    assert reported_open == expected_open
+    assert response.json() == {
+        "detail": {"reason": "too_early", "opens_at": "2026-07-15T12:30:00"}
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -249,34 +199,11 @@ async def test_checkin_too_early_detail_reports_correct_open_boundary(
 # ---------------------------------------------------------------------------
 
 
-async def test_checkin_after_window_returns_403_closed(
+async def test_checkin_closed_returns_403_with_when_it_closed(
     session_repo: _WindowSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
     settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
-    """A session that ended well beyond the after-minutes default (120) is
-    closed for check-in."""
-    now = datetime.now()
-    end = now - timedelta(minutes=_DEFAULT_AFTER_MINUTES + 30)
-    start = end - timedelta(minutes=60)
-    session = session_repo.seed(cancelled=False, start=start, end=end)
-    app.dependency_overrides[REQUIRE_MEMBER] = _member_override
-
-    response = await _post_checkin(session.id)
-
-    assert response.status_code == 403
-    detail = response.json()["detail"]
-    assert isinstance(detail, dict)
-    assert detail["reason"] == "closed"
-    assert "closes_at" in detail
-
-
-async def test_checkin_closed_detail_reports_correct_close_boundary(
-    session_repo: _WindowSessionRepo,
-    attendance_repo: InMemoryAttendanceRepository,
-    settings_repo: InMemoryDojoSettingsRepository,
-) -> None:
-    """The reported closes_at boundary equals session_end + after_minutes."""
     now = datetime.now()
     end = now - timedelta(minutes=150)  # beyond the 120-minute default
     start = end - timedelta(minutes=60)
@@ -286,13 +213,9 @@ async def test_checkin_closed_detail_reports_correct_close_boundary(
     response = await _post_checkin(session.id)
 
     assert response.status_code == 403
-    # The seeded session only carries minute-granularity start_time/end_time
-    # (see _WindowSessionRepo.seed / _split_date_time), so the boundary
-    # the endpoint reports is necessarily truncated to the minute too.
-    truncated_end = end.replace(second=0, microsecond=0)
-    expected_close = truncated_end + timedelta(minutes=_DEFAULT_AFTER_MINUTES)
-    reported_close = datetime.fromisoformat(response.json()["detail"]["closes_at"])
-    assert reported_close == expected_close
+    assert response.json() == {
+        "detail": {"reason": "closed", "closes_at": "2026-07-15T11:30:00"}
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -365,6 +288,7 @@ async def test_checkin_nonexistent_session_still_returns_404(
     response = await _post_checkin(fake_id)
 
     assert response.status_code == 404
+    assert response.json() == {"detail": "Session not found"}
 
 
 async def test_checkin_cancelled_session_still_returns_409_even_inside_window(
@@ -381,6 +305,7 @@ async def test_checkin_cancelled_session_still_returns_409_even_inside_window(
     response = await _post_checkin(session.id)
 
     assert response.status_code == 409
+    assert response.json() == {"detail": "Session is cancelled"}
 
 
 async def test_checkin_already_checked_in_still_returns_409_inside_window(
@@ -399,3 +324,54 @@ async def test_checkin_already_checked_in_still_returns_409_inside_window(
 
     second = await _post_checkin(session.id)
     assert second.status_code == 409
+    assert second.json() == {"detail": "Already checked in"}
+
+
+async def test_a_member_already_checked_in_is_told_so_after_the_window_closes(
+    session_repo: _WindowSessionRepo,
+    attendance_repo: InMemoryAttendanceRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
+) -> None:
+    """Inside the window the unique constraint gives the same answer, so only
+    here does it show that the route tells the rule about the Attendance."""
+    now = datetime.now()
+    session = session_repo.seed(start=now, end=now + timedelta(minutes=30))
+    app.dependency_overrides[REQUIRE_MEMBER] = _member_override
+    assert (await _post_checkin(session.id)).status_code == 200
+    await settings_repo.update({"checkin_window_after_minutes": 0})
+
+    with freeze_time("2026-07-15 15:00:00", tz_offset=1):
+        response = await _post_checkin(session.id)
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Already checked in"}
+
+
+# ---------------------------------------------------------------------------
+# The live Dojo Settings reach the rule
+# ---------------------------------------------------------------------------
+
+
+async def test_changing_dojo_default_affects_session_without_override(
+    session_repo: _WindowSessionRepo,
+    attendance_repo: InMemoryAttendanceRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
+) -> None:
+    """A session with no override is TOO_EARLY under the original 60-minute
+    default. Raising the dojo default to 120 (without touching the
+    session) must immediately let the same session check in."""
+    now = datetime.now()
+    start = now + timedelta(minutes=90)
+    session = session_repo.seed(
+        cancelled=False, start=start, end=start + timedelta(minutes=60)
+    )
+    app.dependency_overrides[REQUIRE_MEMBER] = _member_override
+
+    first = await _post_checkin(session.id)
+    assert first.status_code == 403
+    assert first.json()["detail"]["reason"] == "too_early"
+
+    await settings_repo.update({"checkin_window_before_minutes": 120})
+
+    second = await _post_checkin(session.id)
+    assert second.status_code == 200

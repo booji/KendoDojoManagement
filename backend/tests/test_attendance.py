@@ -283,6 +283,7 @@ async def test_checkin_nonexistent_session_returns_404(
 async def test_member_cannot_checkin_to_cancelled_session(
     session_repo: _AttendanceSessionRepo,
     attendance_repo: InMemoryAttendanceRepository,
+    settings_repo: InMemoryDojoSettingsRepository,
 ) -> None:
     session = session_repo.seed(cancelled=True)
     app.dependency_overrides[REQUIRE_MEMBER] = _member_override
