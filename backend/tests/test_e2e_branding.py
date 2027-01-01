@@ -204,9 +204,13 @@ def test_admin_settings_has_login_screen_subsection(page: Page) -> None:
     page.goto(f"{BASE_URL}/admin/settings/general")
 
     expect(page.get_by_role("heading", name="Login Screen")).to_be_visible()
-    expect(page.locator("#login-show-background")).to_be_visible()
-    expect(page.locator("#login-show-logo")).to_be_visible()
-    expect(page.locator("#login-show-name")).to_be_visible()
+    # By role: the ids are on Base UI's hidden inputs, not the visible switches.
+    for name in (
+        "Show background image on login screen",
+        "Show logo on login screen",
+        "Show dojo name on login screen",
+    ):
+        expect(page.get_by_role("switch", name=name)).to_be_visible()
 
 
 # ── Login Screen toggles auto-save and persist ─────────────────────────────
