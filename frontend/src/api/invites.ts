@@ -1,6 +1,8 @@
-import type { ApiError, PasskeyCreationOptions, RegisterResponse } from "@/api/auth"
 import { apiFetch, request, throwApiError } from "@/api/client"
-import { runPasskeyCreationCeremony } from "@/api/auth"
+import { createPasskey } from "@/lib/passkeyCeremony"
+
+import type { ApiError, RegisterResponse } from "@/api/auth"
+import type { PasskeyCreationOptions } from "@/lib/passkeyCeremony"
 
 export type InviteStatus = "pending" | "redeemed" | "expired" | "revoked"
 
@@ -94,7 +96,7 @@ export const performInviteRedemption = async (token: string): Promise<RegisterRe
 
   let credentialData: object
   try {
-    credentialData = await runPasskeyCreationCeremony(options)
+    credentialData = await createPasskey(options)
   } catch {
     throw GENERIC_INVITE_FAILURE
   }
