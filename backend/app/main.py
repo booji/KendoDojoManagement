@@ -47,6 +47,7 @@ from app.routers.health import router as health_router
 from app.routers.setup import router as setup_router
 from app.sessions.router import router as sessions_router
 from app.sessions.seed import seed_session_types
+from app.settings.image_store import BACKGROUNDS, LOGOS
 from app.settings.router import router as settings_router
 
 _log = logging.getLogger(__name__)
@@ -179,20 +180,9 @@ app.include_router(reports_router, prefix=API_PREFIX)
 app.include_router(settings_router, prefix=API_PREFIX)
 app.include_router(federations_router, prefix=API_PREFIX)
 
-_STATIC_DIR = os.environ.get("STATIC_DIR", "/tmp/static/logos")
-os.makedirs(_STATIC_DIR, exist_ok=True)
-app.mount("/static/logos", StaticFiles(directory=_STATIC_DIR), name="logos")
-
-_STATIC_BACKGROUNDS_DIR = os.environ.get(
-    "STATIC_BACKGROUNDS_DIR",
-    os.path.join(os.path.dirname(_STATIC_DIR.rstrip("/")), "backgrounds"),
-)
-os.makedirs(_STATIC_BACKGROUNDS_DIR, exist_ok=True)
-app.mount(
-    "/static/backgrounds",
-    StaticFiles(directory=_STATIC_BACKGROUNDS_DIR),
-    name="backgrounds",
-)
+for _store in (LOGOS, BACKGROUNDS):
+    _store.directory.mkdir(parents=True, exist_ok=True)
+    app.mount(_store.url_path, StaticFiles(directory=_store.directory))
 
 
 class _SpaFiles(StaticFiles):

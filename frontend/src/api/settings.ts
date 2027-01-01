@@ -54,7 +54,7 @@ export const updateDojoSettings = async (
   return request<DojoSettings>("/api/settings/dojo", { method: "PUT", body: data, errorMessage: "Failed to update dojo settings" })
 }
 
-// As in the backend (app/settings/router.py), which has the last word. Checked
+// As in the backend (app/settings/image_store.py), which has the last word. Checked
 // here too because it stops reading an oversized request, and a browser may
 // report that only as a dropped connection (#730).
 const MAX_LOGO_MB = 2

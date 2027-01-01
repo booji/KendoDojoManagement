@@ -7,6 +7,7 @@ what the limit is there to save.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from dataclasses import replace
 
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
@@ -16,8 +17,12 @@ from app.auth import schemas
 from app.auth.guards import REQUIRE_ADMIN
 from app.auth.schemas import AccountClaims, LenientEmail
 from app.main import app
-from app.settings import router as settings_router
-from app.settings.dependencies import get_dojo_settings_repo
+from app.settings.dependencies import (
+    get_background_store,
+    get_dojo_settings_repo,
+    get_logo_store,
+)
+from app.settings.image_store import BACKGROUNDS, LOGOS
 from tests.fake_repositories import InMemoryDojoSettingsRepository
 
 _MB = 1024 * 1024
@@ -113,14 +118,18 @@ async def test_a_body_that_declares_itself_oversized_is_not_read_at_all(
 
 
 @pytest.fixture()
-def admin(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+def admin(tmp_path) -> None:
     repo = InMemoryDojoSettingsRepository()
     app.dependency_overrides[get_dojo_settings_repo] = lambda: repo
     app.dependency_overrides[REQUIRE_ADMIN] = lambda: AccountClaims(
         sub="admin-uuid", email="admin@dojo.test", role="admin"
     )
-    monkeypatch.setattr(settings_router, "_STATIC_DIR", str(tmp_path))
-    monkeypatch.setattr(settings_router, "_STATIC_BACKGROUNDS_DIR", str(tmp_path))
+    for get_store, store in (
+        (get_logo_store, LOGOS),
+        (get_background_store, BACKGROUNDS),
+    ):
+        temporary = replace(store, directory=tmp_path)
+        app.dependency_overrides[get_store] = lambda temporary=temporary: temporary
 
 
 @pytest.mark.parametrize(

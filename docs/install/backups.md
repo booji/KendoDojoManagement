@@ -57,8 +57,8 @@ Destructive — stops writes, drops and recreates the database:
 
 ```bash
 systemctl --user stop kendo-app
-# Second argument is optional; pass the uploads tarball with the same timestamp
-# to restore logos and backgrounds alongside the database.
+# Pass the uploads tarball with the same timestamp too. A replaced logo or
+# background is deleted, so an older database alone can name one that is gone.
 ~/.local/bin/kendo-restore.sh \
   ~/backups/kendo-YYYYmmdd-HHMMSS.dump.age \
   ~/backups/kendo-uploads-YYYYmmdd-HHMMSS.tar.age
