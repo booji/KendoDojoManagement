@@ -1,4 +1,4 @@
-import { apiFetch, throwApiError } from "@/api/client"
+import { isApiError, request } from "@/api/client"
 
 export type PendingGradeEntry = {
   id: string
@@ -62,110 +62,46 @@ export const setMemberGrade = async (
   memberId: string,
   body: SetGradeRequest
 ): Promise<SetGradeResponse> => {
-  const res = await apiFetch(`/api/members/${memberId}/grades`, { method: "POST", body: body })
-
-  if (res.status === 401 || res.status === 403) {
-    await throwApiError(res, "Not authorized")
-  }
-  if (res.status === 404) {
-    await throwApiError(res, "Member not found")
-  }
-  if (res.status === 422) {
-    await throwApiError(res, "Invalid grade")
-  }
-  if (!res.ok) {
-    await throwApiError(res, "Failed to set grade")
-  }
-
-  return res.json() as Promise<SetGradeResponse>
+  return request<SetGradeResponse>(`/api/members/${memberId}/grades`, { method: "POST", body, errorMessage: "Failed to set grade" })
 }
 
 export const proposeGrade = async (
   memberId: string,
   body: SetGradeRequest
 ): Promise<SetGradeResponse> => {
-  const res = await apiFetch(`/api/members/${memberId}/grades/propose`, { method: "POST", body: body })
-
-  if (res.status === 401 || res.status === 403) {
-    await throwApiError(res, "Not authorized")
-  }
-  if (res.status === 404) {
-    await throwApiError(res, "Member not found")
-  }
-  if (res.status === 422) {
-    await throwApiError(res, "Invalid grade")
-  }
-  if (!res.ok) {
-    await throwApiError(res, "Failed to propose grade")
-  }
-
-  return res.json() as Promise<SetGradeResponse>
+  return request<SetGradeResponse>(`/api/members/${memberId}/grades/propose`, { method: "POST", body, errorMessage: "Failed to propose grade" })
 }
 
+/** Null when the backend answers 404: no confirmed Promotion, or no such Member. */
 export const getCurrentGrade = async (
   memberId: string
 ): Promise<CurrentGradeResponse | null> => {
-  const res = await apiFetch(`/api/members/${memberId}/grades/current`)
-
-  if (res.status === 404) {
-    return null
+  try {
+    return await request<CurrentGradeResponse>(`/api/members/${memberId}/grades/current`, { errorMessage: "Failed to load current grade" })
+  } catch (err) {
+    if (isApiError(err) && err.status === 404) return null
+    throw err
   }
-  if (res.status === 401 || res.status === 403) {
-    await throwApiError(res, "Not authorized")
-  }
-  if (!res.ok) {
-    await throwApiError(res, "Failed to load current grade")
-  }
-
-  return res.json() as Promise<CurrentGradeResponse>
 }
 
 export const approveGrade = async (
   memberId: string,
   entryId: string
 ): Promise<GradeHistoryEntry> => {
-  const res = await apiFetch(`/api/members/${memberId}/grades/${entryId}/approve`, { method: "POST" })
-  if (res.status === 403) await throwApiError(res, "Not authorized")
-  if (res.status === 404) await throwApiError(res, "Grade entry not found")
-  if (res.status === 409) await throwApiError(res, "Entry is not pending")
-  if (!res.ok) await throwApiError(res, "Failed to approve grade")
-  return res.json() as Promise<GradeHistoryEntry>
+  return request<GradeHistoryEntry>(`/api/members/${memberId}/grades/${entryId}/approve`, { method: "POST", errorMessage: "Failed to approve grade" })
 }
 
 export const rejectGrade = async (
   memberId: string,
   entryId: string
 ): Promise<void> => {
-  const res = await apiFetch(`/api/members/${memberId}/grades/${entryId}`, { method: "DELETE" })
-  if (res.status === 403) await throwApiError(res, "Not authorized")
-  if (res.status === 404) await throwApiError(res, "Grade entry not found")
-  if (res.status === 409) await throwApiError(res, "Only pending entries may be rejected")
-  if (!res.ok) await throwApiError(res, "Failed to reject grade")
+  return request<void>(`/api/members/${memberId}/grades/${entryId}`, { method: "DELETE", errorMessage: "Failed to reject grade" })
 }
 
 export const listPendingGrades = async (): Promise<PendingGradeEntry[]> => {
-  const res = await apiFetch("/api/grades/pending")
-  if (res.status === 401 || res.status === 403) {
-    await throwApiError(res, "Not authorized")
-  }
-  if (!res.ok) {
-    await throwApiError(res, "Failed to load pending grades")
-  }
-  return res.json() as Promise<PendingGradeEntry[]>
+  return request<PendingGradeEntry[]>("/api/grades/pending", { errorMessage: "Failed to load pending grades" })
 }
 
 export const getGradeHistory = async (memberId: string): Promise<GradeHistoryEntry[]> => {
-  const res = await apiFetch(`/api/members/${memberId}/grades`)
-
-  if (res.status === 401 || res.status === 403) {
-    await throwApiError(res, "Not authorized")
-  }
-  if (res.status === 404) {
-    await throwApiError(res, "Member not found")
-  }
-  if (!res.ok) {
-    await throwApiError(res, "Failed to load grade history")
-  }
-
-  return res.json() as Promise<GradeHistoryEntry[]>
+  return request<GradeHistoryEntry[]>(`/api/members/${memberId}/grades`, { errorMessage: "Failed to load grade history" })
 }

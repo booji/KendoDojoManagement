@@ -8,7 +8,7 @@ import { describe, it, expect, vi } from "vitest"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 
-import { putMyMember } from "@/api/accounts"
+import { updateMyMember } from "@/api/accounts"
 import OnboardingPage from "@/pages/OnboardingPage"
 
 vi.mock("@/api/accounts", () => ({
@@ -26,7 +26,7 @@ vi.mock("@/api/accounts", () => ({
     emergency_contact_name: "Hanako Sato",
     emergency_contact_phone: "+447700900000",
   }),
-  putMyMember: vi.fn(),
+  updateMyMember: vi.fn(),
 }))
 
 describe("OnboardingPage", () => {
@@ -55,7 +55,7 @@ describe("OnboardingPage", () => {
   })
 
   it("shows the backend's own message when saving fails (#675)", async () => {
-    vi.mocked(putMyMember).mockRejectedValueOnce({
+    vi.mocked(updateMyMember).mockRejectedValueOnce({
       status: 422,
       message: "Date of birth is in the future",
     })

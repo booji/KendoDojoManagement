@@ -150,11 +150,11 @@ const redirectToLogin = (path: string): void => {
  * Send a request the way every api module should, and hand back the raw
  * `Response` without inspecting it.
  *
- * `request` covers the common case. This exists for the handful of calls that
- * must read the failed response themselves — the check-in window's structured
- * 403 detail, a 404 that means "not found" rather than "error" — and would
- * otherwise reach for `fetch` directly and lose the credentials and encoding
- * rules along with it.
+ * `request` covers the common case, including a 404 that means "none": catch
+ * its `ApiError`, as `getCurrentGrade` does. This exists for the handful of
+ * calls that must read or replace the failed response themselves, such as the
+ * check-in window's structured 403 detail, and would otherwise reach for
+ * `fetch` directly and lose the credentials and encoding rules along with it.
  *
  * A 401 that is not one of the pre-auth cases sends the user to /login, so an
  * expired session reads as a sign-out rather than as a broken app (#387).

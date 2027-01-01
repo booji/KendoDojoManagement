@@ -1,7 +1,8 @@
-import type { MemberResponse } from "@/api/members"
-import { apiFetch, request, throwApiError } from "@/api/client"
+import { isApiError, request } from "@/api/client"
 
-export type SelfUpdateMemberRequest = {
+import type { MemberResponse } from "@/api/members"
+
+export type MyMemberUpdateRequest = {
   first_name?: string
   surname?: string
   display_name?: string | null
@@ -10,13 +11,17 @@ export type SelfUpdateMemberRequest = {
   emergency_contact_phone?: string | null
 }
 
+/** The caller's own Member. Every Account should have one; null if this one
+ * does not, which sends them to onboarding. */
 export const getMyMember = async (): Promise<MemberResponse | null> => {
-  const res = await apiFetch("/api/accounts/me/member")
-  if (res.status === 404) return null
-  if (!res.ok) await throwApiError(res, "Failed to fetch member profile")
-  return res.json() as Promise<MemberResponse>
+  try {
+    return await request<MemberResponse>("/api/accounts/me/member", { errorMessage: "Failed to load your member details" })
+  } catch (err) {
+    if (isApiError(err) && err.status === 404) return null
+    throw err
+  }
 }
 
-export const putMyMember = async (data: SelfUpdateMemberRequest): Promise<MemberResponse> => {
-  return request<MemberResponse>("/api/accounts/me/member", { method: "PUT", body: data, errorMessage: "Failed to save profile" })
+export const updateMyMember = async (data: MyMemberUpdateRequest): Promise<MemberResponse> => {
+  return request<MemberResponse>("/api/accounts/me/member", { method: "PUT", body: data, errorMessage: "Failed to save your details" })
 }

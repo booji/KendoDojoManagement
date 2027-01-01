@@ -1,4 +1,4 @@
-import { apiFetch, throwApiError } from "@/api/client"
+import { request } from "@/api/client"
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -69,10 +69,7 @@ const fetchFederations = async (
   if (filters.type) qs.set("type", filters.type)
   if (filters.continental_grouping) qs.set("continental_grouping", filters.continental_grouping)
   const query = qs.toString()
-  const res = await apiFetch(query ? `${path}?${query}` : path)
-  if (res.status === 401 || res.status === 403) await throwApiError(res, "Not authorized")
-  if (!res.ok) await throwApiError(res, "Failed to load federations")
-  return res.json() as Promise<FederationResponse[]>
+  return request<FederationResponse[]>(query ? `${path}?${query}` : path, { errorMessage: "Failed to load federations" })
 }
 
 /** The active federations: the ones a new membership can be with. */
@@ -87,67 +84,41 @@ export const listFederationCatalogue = (
 export const createFederation = async (
   body: FederationCreateRequest
 ): Promise<FederationResponse> => {
-  const res = await apiFetch(`/api/federations`, { method: "POST", body: body })
-  if (res.status === 401 || res.status === 403) await throwApiError(res, "Not authorized")
-  if (res.status === 409) await throwApiError(res, "A federation with this name already exists")
-  if (!res.ok) await throwApiError(res, "Failed to create federation")
-  return res.json() as Promise<FederationResponse>
+  return request<FederationResponse>(`/api/federations`, { method: "POST", body, errorMessage: "Failed to create federation" })
 }
 
 export const updateFederation = async (
   id: string,
   body: FederationUpdateRequest
 ): Promise<FederationResponse> => {
-  const res = await apiFetch(`/api/federations/${id}`, { method: "PUT", body: body })
-  if (res.status === 401 || res.status === 403) await throwApiError(res, "Not authorized")
-  if (res.status === 404) await throwApiError(res, "Federation not found")
-  if (!res.ok) await throwApiError(res, "Failed to update federation")
-  return res.json() as Promise<FederationResponse>
+  return request<FederationResponse>(`/api/federations/${id}`, { method: "PUT", body, errorMessage: "Failed to update federation" })
 }
 
 export const deactivateFederation = async (id: string): Promise<FederationResponse> => {
-  const res = await apiFetch(`/api/federations/${id}`, { method: "DELETE" })
-  if (res.status === 401 || res.status === 403) await throwApiError(res, "Not authorized")
-  if (res.status === 404) await throwApiError(res, "Federation not found")
-  if (!res.ok) await throwApiError(res, "Failed to deactivate federation")
-  return res.json() as Promise<FederationResponse>
+  return request<FederationResponse>(`/api/federations/${id}`, { method: "DELETE", errorMessage: "Failed to deactivate federation" })
 }
 
 // ── Self-service (member's own profile) ───────────────────────────────────────
 
 export const getMyFederations = async (): Promise<MemberFederationResponse[]> => {
-  const res = await apiFetch(`/api/accounts/me/federations`)
-  if (res.status === 401 || res.status === 403) await throwApiError(res, "Not authorized")
-  if (!res.ok) await throwApiError(res, "Failed to load federation memberships")
-  return res.json() as Promise<MemberFederationResponse[]>
+  return request<MemberFederationResponse[]>(`/api/accounts/me/federations`, { errorMessage: "Failed to load federation memberships" })
 }
 
 export const addMyFederation = async (
   body: MemberFederationCreateRequest
 ): Promise<MemberFederationResponse> => {
-  const res = await apiFetch(`/api/accounts/me/federations`, { method: "POST", body: body })
-  if (res.status === 401 || res.status === 403) await throwApiError(res, "Not authorized")
-  if (res.status === 409) await throwApiError(res, "Already a member of this federation")
-  if (!res.ok) await throwApiError(res, "Failed to add federation membership")
-  return res.json() as Promise<MemberFederationResponse>
+  return request<MemberFederationResponse>(`/api/accounts/me/federations`, { method: "POST", body, errorMessage: "Failed to add federation membership" })
 }
 
 export const updateMyFederation = async (
   mfId: string,
   body: MemberFederationUpdateRequest
 ): Promise<MemberFederationResponse> => {
-  const res = await apiFetch(`/api/accounts/me/federations/${mfId}`, { method: "PUT", body: body })
-  if (res.status === 401 || res.status === 403) await throwApiError(res, "Not authorized")
-  if (res.status === 404) await throwApiError(res, "Federation membership not found")
-  if (!res.ok) await throwApiError(res, "Failed to update federation membership")
-  return res.json() as Promise<MemberFederationResponse>
+  return request<MemberFederationResponse>(`/api/accounts/me/federations/${mfId}`, { method: "PUT", body, errorMessage: "Failed to update federation membership" })
 }
 
 export const deleteMyFederation = async (mfId: string): Promise<void> => {
-  const res = await apiFetch(`/api/accounts/me/federations/${mfId}`, { method: "DELETE" })
-  if (res.status === 401 || res.status === 403) await throwApiError(res, "Not authorized")
-  if (res.status === 404) await throwApiError(res, "Federation membership not found")
-  if (!res.ok) await throwApiError(res, "Failed to remove federation membership")
+  return request<void>(`/api/accounts/me/federations/${mfId}`, { method: "DELETE", errorMessage: "Failed to remove federation membership" })
 }
 
 // ── Admin (managing any member) ───────────────────────────────────────────────
@@ -155,23 +126,14 @@ export const deleteMyFederation = async (mfId: string): Promise<void> => {
 export const getMemberFederations = async (
   memberId: string
 ): Promise<MemberFederationResponse[]> => {
-  const res = await apiFetch(`/api/members/${memberId}/federations`)
-  if (res.status === 401 || res.status === 403) await throwApiError(res, "Not authorized")
-  if (res.status === 404) await throwApiError(res, "Member not found")
-  if (!res.ok) await throwApiError(res, "Failed to load federation memberships")
-  return res.json() as Promise<MemberFederationResponse[]>
+  return request<MemberFederationResponse[]>(`/api/members/${memberId}/federations`, { errorMessage: "Failed to load federation memberships" })
 }
 
 export const addMemberFederation = async (
   memberId: string,
   body: MemberFederationCreateRequest
 ): Promise<MemberFederationResponse> => {
-  const res = await apiFetch(`/api/members/${memberId}/federations`, { method: "POST", body: body })
-  if (res.status === 401 || res.status === 403) await throwApiError(res, "Not authorized")
-  if (res.status === 404) await throwApiError(res, "Member not found")
-  if (res.status === 409) await throwApiError(res, "Already a member of this federation")
-  if (!res.ok) await throwApiError(res, "Failed to add federation membership")
-  return res.json() as Promise<MemberFederationResponse>
+  return request<MemberFederationResponse>(`/api/members/${memberId}/federations`, { method: "POST", body, errorMessage: "Failed to add federation membership" })
 }
 
 export const updateMemberFederation = async (
@@ -179,18 +141,11 @@ export const updateMemberFederation = async (
   mfId: string,
   body: MemberFederationUpdateRequest
 ): Promise<MemberFederationResponse> => {
-  const res = await apiFetch(`/api/members/${memberId}/federations/${mfId}`, { method: "PUT", body: body })
-  if (res.status === 401 || res.status === 403) await throwApiError(res, "Not authorized")
-  if (res.status === 404) await throwApiError(res, "Federation membership not found")
-  if (!res.ok) await throwApiError(res, "Failed to update federation membership")
-  return res.json() as Promise<MemberFederationResponse>
+  return request<MemberFederationResponse>(`/api/members/${memberId}/federations/${mfId}`, { method: "PUT", body, errorMessage: "Failed to update federation membership" })
 }
 
 export const deleteMemberFederation = async (memberId: string, mfId: string): Promise<void> => {
-  const res = await apiFetch(`/api/members/${memberId}/federations/${mfId}`, { method: "DELETE" })
-  if (res.status === 401 || res.status === 403) await throwApiError(res, "Not authorized")
-  if (res.status === 404) await throwApiError(res, "Federation membership not found")
-  if (!res.ok) await throwApiError(res, "Failed to remove federation membership")
+  return request<void>(`/api/members/${memberId}/federations/${mfId}`, { method: "DELETE", errorMessage: "Failed to remove federation membership" })
 }
 
 // ── Federation Membership store ───────────────────────────────────────────────

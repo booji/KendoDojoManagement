@@ -1,4 +1,4 @@
-import { apiFetch, throwApiError } from "@/api/client"
+import { request } from "@/api/client"
 
 export type RecoveryStatus = {
   unused_count: number
@@ -10,25 +10,15 @@ export type RecoveryCodes = {
 }
 
 export const getRecoveryStatus = async (): Promise<RecoveryStatus> => {
-  const res = await apiFetch("/api/auth/recovery/codes/status")
-  if (res.status === 401) await throwApiError(res, "Not authenticated")
-  if (!res.ok) await throwApiError(res, "Failed to load recovery code status")
-  return res.json() as Promise<RecoveryStatus>
+  return request<RecoveryStatus>("/api/auth/recovery/codes/status", { errorMessage: "Failed to load recovery code status" })
 }
 
 export const generateRecoveryCodes = async (): Promise<RecoveryCodes> => {
-  const res = await apiFetch("/api/auth/recovery/codes/generate", { method: "POST" })
-  if (res.status === 401) await throwApiError(res, "Not authenticated")
-  if (res.status === 409) await throwApiError(res, "Recovery codes already exist — use regenerate instead")
-  if (!res.ok) await throwApiError(res, "Failed to generate recovery codes")
-  return res.json() as Promise<RecoveryCodes>
+  return request<RecoveryCodes>("/api/auth/recovery/codes/generate", { method: "POST", errorMessage: "Failed to generate recovery codes" })
 }
 
 export const regenerateRecoveryCodes = async (): Promise<RecoveryCodes> => {
-  const res = await apiFetch("/api/auth/recovery/codes/regenerate", { method: "POST" })
-  if (res.status === 401) await throwApiError(res, "Not authenticated")
-  if (!res.ok) await throwApiError(res, "Failed to regenerate recovery codes")
-  return res.json() as Promise<RecoveryCodes>
+  return request<RecoveryCodes>("/api/auth/recovery/codes/regenerate", { method: "POST", errorMessage: "Failed to regenerate recovery codes" })
 }
 
 export type AdminRecoveryTokenResponse = {
@@ -38,9 +28,5 @@ export type AdminRecoveryTokenResponse = {
 export const generateAdminRecoveryToken = async (
   memberId: string
 ): Promise<AdminRecoveryTokenResponse> => {
-  const res = await apiFetch("/api/auth/recovery/admin-token", { method: "POST", body: { member_id: memberId } })
-  if (res.status === 401) await throwApiError(res, "Not authenticated")
-  if (res.status === 403) await throwApiError(res, "Admin access required")
-  if (!res.ok) await throwApiError(res, "Failed to generate recovery token")
-  return res.json() as Promise<AdminRecoveryTokenResponse>
+  return request<AdminRecoveryTokenResponse>("/api/auth/recovery/admin-token", { method: "POST", body: { member_id: memberId }, errorMessage: "Failed to generate recovery token" })
 }
