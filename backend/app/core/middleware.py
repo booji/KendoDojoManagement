@@ -6,7 +6,7 @@ from collections.abc import Callable
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app import config
 from app.core.request_ip import client_ip
@@ -72,7 +72,7 @@ async def _sleep_until(deadline: float) -> None:
         await asyncio.sleep(0)
 
 
-class ConstantTimeAuthMiddleware(BaseHTTPMiddleware):
+class ConstantTimeAuthMiddleware:
     """Hold the passkey login and invite begin endpoints, login complete and
     recovery redeem to a fixed minimum response time.
 
@@ -86,6 +86,13 @@ class ConstantTimeAuthMiddleware(BaseHTTPMiddleware):
     layer is the only way to cover everything the client can observe, and it
     additionally covers request validation and rate-limit rejections.
 
+    Pure ASGI, because both ends of the padded region are messages (#733):
+
+    - It starts when the body arrives, not when the request does. Otherwise the
+      time a caller takes to send the body comes off the floor.
+    - It ends when the app has finished, teardown included, and only then is
+      the response sent. These responses are small enough to hold.
+
     `config.AUTH_BEGIN_MIN_DURATION_MS` is read per request, not bound at
     import, so it can be tuned or overridden in tests. It must stay above the
     real path's p99: once the real path overruns the floor there is nothing
@@ -95,39 +102,71 @@ class ConstantTimeAuthMiddleware(BaseHTTPMiddleware):
     raise the floor.
     """
 
-    async def dispatch(self, request: Request, call_next: Callable) -> Response:
-        padded = _CONSTANT_TIME_FLOORS.get(request.url.path)
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        padded = (
+            _CONSTANT_TIME_FLOORS.get(scope["path"])
+            if scope["type"] == "http"
+            else None
+        )
         if padded is None:
-            return await call_next(request)
+            await self.app(scope, receive, send)
+            return
         setting, read_floor = padded
 
         start = time.perf_counter()
+        held: list[Message] = []
+
+        async def receive_body() -> Message:
+            nonlocal start
+            # Every part restarts the clock, not only the last: a body can be
+            # refused part-way, by the size limit that raises here. Never
+            # a cancellation: middleware inside cancels its wait for a
+            # disconnect once the work is done, and that work must count.
+            try:
+                message = await receive()
+            except Exception:
+                start = time.perf_counter()
+                raise
+            if message["type"] == "http.request":
+                start = time.perf_counter()
+            return message
+
+        async def hold(message: Message) -> None:
+            held.append(message)
+
         try:
-            return await call_next(request)
+            await self.app(scope, receive_body, hold)
         finally:
-            floor_ms = read_floor()
-            floor = floor_ms / 1000
-            elapsed = time.perf_counter() - start
-            remaining = floor - elapsed
-            if remaining > 0:
-                await _sleep_until(start + floor)
-            else:
-                # The request already outran the floor, so there is nothing
-                # left to pad and the real-vs-decoy delta is observable again.
-                # This is the one condition that silently voids the fix, so it
-                # has to be visible to an operator rather than inferred from a
-                # breach. No email or user id is logged: the whole point is
-                # that this path must not record who was being probed.
-                _log.warning(
-                    "Constant-time floor exceeded on %s: %.1fms elapsed vs "
-                    "%dms floor. Timing side channel is no longer masked; "
-                    "raise %s above the real path's p99 or investigate the "
-                    "slowdown.",
-                    request.url.path,
-                    elapsed * 1000,
-                    floor_ms,
-                    setting,
-                )
+            await _pad(scope["path"], setting, start, read_floor())
+            for message in held:
+                await send(message)
+
+
+async def _pad(path: str, setting: str, start: float, floor_ms: int) -> None:
+    """Return `floor_ms` after `start`, or at once, with a warning, if that has
+    passed."""
+    elapsed_ms = (time.perf_counter() - start) * 1000
+    if elapsed_ms < floor_ms:
+        await _sleep_until(start + floor_ms / 1000)
+        return
+    # The request already outran the floor, so there is nothing left to pad and
+    # the real-vs-decoy delta is observable again. This is the one condition
+    # that silently voids the fix, so it has to be visible to an operator rather
+    # than inferred from a breach. No email or user id is logged: the whole
+    # point is that this path must not record who was being probed.
+    _log.warning(
+        "Constant-time floor exceeded on %s: %.1fms elapsed vs "
+        "%dms floor. Timing side channel is no longer masked; "
+        "raise %s above the real path's p99 or investigate the "
+        "slowdown.",
+        path,
+        elapsed_ms,
+        floor_ms,
+        setting,
+    )
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
