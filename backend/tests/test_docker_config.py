@@ -832,6 +832,13 @@ def test_bundle_ships_the_deployment_files_without_the_dev_only_ones():
     assert "deploy/traefik/dev" in ignored, ignored
 
 
+def test_release_image_leaves_out_the_coding_agents_skills():
+    """The `prod` stage copies backend/ whole, and the skills in it are links
+    into a .venv the image does not have."""
+    assert "COPY backend/ ./" in _prod_stage()
+    assert "backend/.claude" in (ROOT / ".dockerignore").read_text().splitlines()
+
+
 def test_bundle_carries_the_tag_it_was_extracted_from():
     """setup.sh writes the image pin into .env rather than prompting for it, so
     the bundle has to know which tag it came out of (#411, ADR-0004). The build

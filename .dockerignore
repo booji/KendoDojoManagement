@@ -4,3 +4,7 @@
 # extractable from the pushed image.
 deploy/certs
 deploy/traefik/dev
+
+# Links into backend/.venv for coding agents. The `prod` stage copies backend/
+# whole, where they would point at nothing.
+backend/.claude
