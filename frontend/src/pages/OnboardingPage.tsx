@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { getMyMember, putMyMember } from "@/api/accounts"
+import { getMyMember, updateMyMember } from "@/api/accounts"
 import { errorMessage } from "@/api/client"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -66,7 +66,7 @@ const OnboardingPage = () => {
     setError(null)
     setSaving(true)
     try {
-      await putMyMember({
+      await updateMyMember({
         first_name: form.first_name,
         surname: form.surname,
         dob: form.dob,
