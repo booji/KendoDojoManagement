@@ -139,14 +139,14 @@ async def sign_out_everywhere(
     return DetailRead(detail="signed out everywhere")
 
 
-@router.get("/me", response_model=AccountClaims)
+@router.get("/me")
 async def me(
     claims: Annotated[AccountClaims, Depends(REQUIRE_MEMBER)],
 ) -> AccountClaims:
     return claims
 
 
-@router.get("/admin-only", response_model=AccountClaims)
+@router.get("/admin-only")
 async def admin_only(
     claims: Annotated[AccountClaims, Depends(REQUIRE_ADMIN)],
 ) -> AccountClaims:
@@ -296,7 +296,7 @@ async def passkey_login_complete(
 
 
 class _LabelUpdate(BaseModel):
-    label: str = Field(..., min_length=1, max_length=255)
+    label: str = Field(min_length=1, max_length=255)
 
 
 def _to_passkey_response(record: PasskeyRecord) -> PasskeyRead:
@@ -401,7 +401,7 @@ async def recovery_codes_status(
 
 class _RedeemRequest(BaseModel):
     email: LenientEmail
-    code: str = Field(..., min_length=1)
+    code: str = Field(min_length=1)
 
     @field_validator("code")
     @classmethod
@@ -487,7 +487,7 @@ async def generate_admin_token(
 # ---------------------------------------------------------------------------
 
 
-@router.post("/admin/invites", status_code=201, response_model=InviteMintResponse)
+@router.post("/admin/invites", status_code=201)
 async def mint_invite_route(
     payload: InviteCreateRequest,
     claims: Annotated[AccountClaims, Depends(REQUIRE_ADMIN)],
@@ -501,7 +501,7 @@ async def mint_invite_route(
     return minted
 
 
-@router.get("/admin/invites", response_model=list[InviteListItem])
+@router.get("/admin/invites")
 async def list_invites_route(
     claims: Annotated[AccountClaims, Depends(REQUIRE_ADMIN)],
     repo: Annotated[AbstractInviteRepository, Depends(get_invite_repo)],

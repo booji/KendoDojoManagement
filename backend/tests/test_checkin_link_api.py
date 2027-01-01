@@ -188,7 +188,9 @@ async def test_session_read_no_longer_carries_checkin_url(instance_repo) -> None
 def test_token_routes_are_gone() -> None:
     """The single-use token endpoints are removed, not merely unreachable: a
     404 alone would also be what an unknown token produced."""
-    paths = {getattr(route, "path", "") for route in app.routes}
+    # Not `app.routes`, which does not list the routes of included routers.
+    paths = app.openapi()["paths"]
 
-    assert "/sessions/{session_id}/checkin-token" not in paths
-    assert "/checkin/{token}" not in paths
+    assert "/api/sessions/{session_id}/checkin" in paths
+    assert "/api/sessions/{session_id}/checkin-token" not in paths
+    assert "/api/checkin/{token}" not in paths

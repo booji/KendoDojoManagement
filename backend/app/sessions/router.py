@@ -407,8 +407,8 @@ async def list_upcoming_sessions(
     _claims: _Member,
     caller: _Caller,
     reader: _Reader,
-    from_date: date | None = Query(None, alias="from"),
-    to_date: date | None = Query(None, alias="to"),
+    from_date: Annotated[date | None, Query(alias="from")] = None,
+    to_date: Annotated[date | None, Query(alias="to")] = None,
 ) -> JSONResponse:
     if from_date is not None and to_date is not None:
         sessions = await reader.in_window(caller, from_date, to_date)
