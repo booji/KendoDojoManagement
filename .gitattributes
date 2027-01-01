@@ -1,0 +1,4 @@
+# Linux line endings everywhere: in the repository and in every checkout,
+# Windows included. The containers run the shell scripts straight from the
+# checkout, and a CRLF breaks them.
+* text=auto eol=lf
