@@ -89,7 +89,11 @@ def create_recovery_token(email: str) -> None:
                 typer.echo(f"Error: no account found with email '{email}'", err=True)
                 raise typer.Exit(code=1) from None
             except MemberBarred:
-                barred = await SqlMemberDirectory(session).barred_status(email)
+                # None if they were reinstated since the refusal.
+                barred = (
+                    await SqlMemberDirectory(session).barred_status(email)
+                    or "archived or suspended"
+                )
                 typer.echo(
                     f"Error: Member is {barred}; reinstate first "
                     "(set membership_status to 'active').",

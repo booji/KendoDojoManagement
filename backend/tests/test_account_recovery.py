@@ -239,6 +239,38 @@ async def test_a_secret_another_request_used_first_is_a_recorded_failure(
     assert [a.success for a in attempts.all_for_account(account.id)] == [False]
 
 
+class _AdminTokensOnASlowClock(InMemoryAdminTokenRepository):
+    """A database whose clock runs behind the app's: it still takes a token the
+    app's clock says has expired."""
+
+    async def get_live_admin_tokens_for_account(self, user_id):
+        return self.all_for_account(user_id)
+
+    async def mark_admin_token_used(self, token_id):
+        return True
+
+
+async def test_an_admin_token_expired_by_the_apps_clock_is_a_recorded_failure(
+    accounts, codes, auth_sessions
+) -> None:
+    admin_tokens = _AdminTokensOnASlowClock()
+    attempts = InMemoryAttemptRepository(admin_tokens)
+    recovery = AccountRecovery(accounts, codes, admin_tokens, attempts, auth_sessions)
+    account = accounts.seed(_EMAIL)
+    now = datetime.now(UTC)
+    admin_tokens.seed(
+        user_id=account.id,
+        token_hash=_hashed(_SECRET),
+        created_at=now - timedelta(hours=1),
+        expires_at=now - timedelta(seconds=1),
+    )
+
+    with pytest.raises(RedemptionFailed):
+        await recovery.redeem(_EMAIL, _SECRET, _IP)
+
+    assert [a.success for a in attempts.all_for_account(account.id)] == [False]
+
+
 @pytest.mark.parametrize("case", ["unknown", "barred", "locked out"])
 async def test_a_secret_that_may_not_be_tried_is_refused_and_not_recorded(
     recovery, accounts, codes, attempts, case
