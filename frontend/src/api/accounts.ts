@@ -11,10 +11,11 @@ export type MyMemberUpdateRequest = {
   emergency_contact_phone?: string | null
 }
 
-/** The caller's own Member, or null if their Account has none. */
+/** The caller's own Member. Every Account should have one; null if this one
+ * does not, which sends them to onboarding. */
 export const getMyMember = async (): Promise<MemberResponse | null> => {
   try {
-    return await request<MemberResponse>("/api/accounts/me/member", { errorMessage: "Failed to load your details" })
+    return await request<MemberResponse>("/api/accounts/me/member", { errorMessage: "Failed to load your member details" })
   } catch (err) {
     if (isApiError(err) && err.status === 404) return null
     throw err

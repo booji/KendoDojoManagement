@@ -72,7 +72,7 @@ export const proposeGrade = async (
   return request<SetGradeResponse>(`/api/members/${memberId}/grades/propose`, { method: "POST", body, errorMessage: "Failed to propose grade" })
 }
 
-/** Null for a Member with no confirmed Promotion, which the backend answers with a 404. */
+/** Null when the backend answers 404: no confirmed Promotion, or no such Member. */
 export const getCurrentGrade = async (
   memberId: string
 ): Promise<CurrentGradeResponse | null> => {
