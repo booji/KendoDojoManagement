@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from itertools import takewhile
 from typing import Protocol, runtime_checkable
@@ -23,6 +24,16 @@ LOCKOUT_THRESHOLD = 5
 LOCKOUT_PERIOD = timedelta(minutes=15)
 MAX_DOUBLINGS = 6
 FAILURE_WINDOW = timedelta(hours=24)
+
+
+def locks_recovery(attempts: Iterable[tuple[datetime, bool]], now: datetime) -> bool:
+    """Whether an Account is locked out after these attempts, each when it was
+    made and whether it succeeded, newest first."""
+    failures = [at for at, _ in takewhile(lambda attempt: not attempt[1], attempts)]
+    excess = len(failures) - LOCKOUT_THRESHOLD
+    if excess < 0:
+        return False
+    return now < failures[0] + LOCKOUT_PERIOD * 2 ** min(excess, MAX_DOUBLINGS)
 
 
 @runtime_checkable
@@ -57,12 +68,7 @@ class SqlAttemptRepository:
             )
             .order_by(RecoveryAttempt.attempted_at.desc())
         )
-        failures = list(takewhile(lambda row: not row.success, result.all()))
-        excess = len(failures) - LOCKOUT_THRESHOLD
-        if excess < 0:
-            return False
-        lockout = LOCKOUT_PERIOD * 2 ** min(excess, MAX_DOUBLINGS)
-        return now < failures[0].attempted_at + lockout
+        return locks_recovery(result.tuples(), now)
 
     async def clear_expired_ip_addresses(self) -> None:
         """NULL the IP of every Account's attempt row older than IP_RETENTION.

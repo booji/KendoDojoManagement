@@ -1,6 +1,6 @@
 """In-memory fakes for the session, attendance, member, Admin directory, Account,
-passkey, Auth Session, Invite, recovery code, grade, Federation Membership and
-report repository interfaces.
+passkey, Auth Session, Invite, recovery code, admin recovery token,
+recovery attempt, grade, Federation Membership and report repository interfaces.
 
 These are *fakes*, not stubs: a working implementation of the whole interface,
 not canned answers for the two methods one test happens to call. That
@@ -39,8 +39,8 @@ from __future__ import annotations
 import builtins
 import uuid
 from dataclasses import replace
-from datetime import UTC, date, datetime
-from typing import Any
+from datetime import UTC, date, datetime, timedelta
+from typing import Any, NamedTuple
 
 # Private imports on purpose: the fake must project a record the same way the
 # SQL implementation does, and importing the derivation is the only way to
@@ -54,10 +54,11 @@ from app.attendance.repository import (
     NamedAttendanceRecord,
 )
 from app.auth.account_repository import AccountRecord
+from app.auth.attempt_repository import FAILURE_WINDOW, locks_recovery
 from app.auth.auth_session_repository import AuthSessionRecord, NewAuthSession
 from app.auth.invite_repository import InviteRecord
 from app.auth.passkey_repository import PasskeyRecord
-from app.auth.recovery_repository import RecoveryCodeRecord
+from app.auth.recovery_repository import AdminTokenRecord, RecoveryCodeRecord
 from app.auth.schemas import AuthSessionKind
 from app.federations.repository import FederationRecord
 from app.grades.repository import (
@@ -941,6 +942,136 @@ class InMemoryRecoveryRepository:
             return False
         self._store[code_id] = code.model_copy(update={"used_at": datetime.now(UTC)})
         return True
+
+
+class InMemoryAdminTokenRepository:
+    """In-memory implementation of ``AbstractAdminTokenRepository``."""
+
+    _DEFAULTS: dict[str, Any] = {
+        "id": None,
+        "user_id": None,
+        "created_by_id": None,
+        "token_hash": "bcrypt-hash",
+        "expires_at": None,
+        "used_at": None,
+        "created_at": None,
+    }
+
+    def __init__(self) -> None:
+        self._store: dict[str, AdminTokenRecord] = {}
+
+    # -- seeding ------------------------------------------------------------
+
+    def seed(self, **overrides: Any) -> AdminTokenRecord:
+        return self._insert(overrides)
+
+    def _insert(self, data: dict[str, Any]) -> AdminTokenRecord:
+        row = _row(self._DEFAULTS, data)
+        row["id"] = row["id"] or str(uuid.uuid4())
+        row["created_at"] = row["created_at"] or datetime.now(UTC)
+        row["expires_at"] = row["expires_at"] or row["created_at"] + timedelta(hours=1)
+        self._store[row["id"]] = AdminTokenRecord(**row)
+        return self._store[row["id"]]
+
+    def all_for_account(self, user_id: str) -> list[AdminTokenRecord]:
+        """Every token of the Account, live or not, for a test to read back."""
+        return [t for t in self._store.values() if t.user_id == user_id]
+
+    @staticmethod
+    def _is_live(token: AdminTokenRecord) -> bool:
+        return token.used_at is None and token.expires_at > datetime.now(UTC)
+
+    # -- interface ----------------------------------------------------------
+
+    async def create_admin_token(
+        self,
+        user_id: str,
+        created_by_id: str | None,
+        token_hash: str,
+        expires_at: datetime,
+    ) -> AdminTokenRecord:
+        for token in await self.get_live_admin_tokens_for_account(user_id):
+            self._store[token.id] = token.model_copy(
+                update={"expires_at": datetime.now(UTC)}
+            )
+        return self._insert(
+            {
+                "user_id": user_id,
+                "created_by_id": created_by_id,
+                "token_hash": token_hash,
+                "expires_at": expires_at,
+            }
+        )
+
+    async def get_live_admin_tokens_for_account(
+        self, user_id: str
+    ) -> list[AdminTokenRecord]:
+        return [t for t in self.all_for_account(user_id) if self._is_live(t)]
+
+    async def mark_admin_token_used(self, token_id: str) -> bool:
+        token = self._store.get(token_id)
+        if token is None or not self._is_live(token):
+            return False
+        self._store[token_id] = token.model_copy(update={"used_at": datetime.now(UTC)})
+        return True
+
+
+class RecoveryAttemptRow(NamedTuple):
+    user_id: str
+    attempted_at: datetime
+    ip_address: str
+    success: bool
+
+
+class InMemoryAttemptRepository:
+    """In-memory implementation of ``AbstractAttemptRepository``.
+
+    Takes the admin token fake because issuing a token clears the Account's
+    failures, which the SQL implementation reads from that table.
+    """
+
+    def __init__(self, admin_tokens: InMemoryAdminTokenRepository) -> None:
+        self._admin_tokens = admin_tokens
+        self._store: list[RecoveryAttemptRow] = []
+
+    # -- seeding ------------------------------------------------------------
+
+    def seed_failures(
+        self, user_id: str, count: int, *, attempted_at: datetime | None = None
+    ) -> None:
+        at = attempted_at or datetime.now(UTC)
+        self._store += [RecoveryAttemptRow(user_id, at, "127.0.0.1", False)] * count
+
+    def all_for_account(self, user_id: str) -> list[RecoveryAttemptRow]:
+        """The Account's attempts, oldest first, for a test to read back."""
+        return [a for a in self._store if a.user_id == user_id]
+
+    # -- interface ----------------------------------------------------------
+
+    async def is_locked_out(self, user_id: str) -> bool:
+        now = datetime.now(UTC)
+        since = max(
+            [now - FAILURE_WINDOW]
+            + [t.created_at for t in self._admin_tokens.all_for_account(user_id)]
+        )
+        counted = sorted(
+            (
+                (a.attempted_at, a.success)
+                for a in self.all_for_account(user_id)
+                if a.attempted_at > since
+            ),
+            reverse=True,
+        )
+        return locks_recovery(counted, now)
+
+    async def log_attempt(
+        self, user_id: str, ip_address: str, *, success: bool
+    ) -> None:
+        if success:
+            self._store = [a for a in self._store if a.user_id != user_id]
+        self._store.append(
+            RecoveryAttemptRow(user_id, datetime.now(UTC), ip_address, success)
+        )
 
 
 class InMemoryAccountRepository:
