@@ -12,6 +12,7 @@ Acceptance criteria exercised:
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -28,6 +29,7 @@ from app.auth.db_models import Account, AdminRecoveryToken, RecoveryAttempt
 
 # CLI app import — will fail (ImportError) since app/cli.py does not exist yet.
 from app.cli import app as cli_app  # noqa: E402  # red — cli.py doesn't exist
+from app.core import security_logger
 from app.db.unit_of_work import SQLAlchemyUnitOfWork
 from app.dependencies import get_uow
 from app.main import app
@@ -88,7 +90,7 @@ async def seeded_db(database_url: str):
             await seed_account(session, email, user_id=user_id, role="admin")
             await session.commit()
 
-        yield {"url": database_url, "email": email}
+        yield {"url": database_url, "email": email, "id": user_id}
 
         async with AsyncSession(engine) as session:
             await session.execute(
@@ -176,6 +178,74 @@ def test_cli_ignores_the_case_of_the_email(seeded_db) -> None:
         env={"DATABASE_URL": seeded_db["url"]},
     )
     assert result.exit_code == 0, result.stderr
+
+
+# ── The security event goes to the app's log, never to stdout (#724) ─────────
+
+
+@pytest.fixture
+def app_log(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    """Stands in for the container's main process's stdout."""
+    log = tmp_path / "pid1-stdout"
+    log.touch()
+    monkeypatch.setattr(security_logger, "_MAIN_PROCESS_STDOUT", str(log))
+    return log
+
+
+def _create_token(seeded_db, email: str | None = None):
+    return runner.invoke(
+        cli_app,
+        ["create-recovery-token", email or seeded_db["email"]],
+        env={"DATABASE_URL": seeded_db["url"]},
+    )
+
+
+def test_cli_logs_the_token_it_issued_to_the_apps_log(seeded_db, app_log) -> None:
+    result = _create_token(seeded_db)
+
+    [event] = [json.loads(line) for line in app_log.read_text().splitlines()]
+    assert (event["event_type"], event["result"]) == (
+        "admin_token_generated",
+        "success",
+    )
+    assert event["detail"] == {"source": "cli", "target_user_id": seeded_db["id"]}
+    assert "user_id" not in event  # no Admin: the operator has no Account here
+    # Only the token on the terminal, and only there.
+    [token] = result.stdout.split()
+    assert token not in app_log.read_text()
+    assert seeded_db["email"] not in app_log.read_text()
+    assert result.stderr == ""
+
+
+def test_cli_logs_a_refusal_without_the_email(seeded_db, app_log) -> None:
+    result = _create_token(seeded_db, "nobody@dojo.test")
+
+    assert result.exit_code == 1
+    [event] = [json.loads(line) for line in app_log.read_text().splitlines()]
+    assert (event["event_type"], event["result"]) == (
+        "admin_token_generated",
+        "failure",
+    )
+    assert event["detail"] == {"source": "cli"}
+    assert "nobody" not in app_log.read_text()
+
+
+@pytest.mark.parametrize("why", ["no such log", "the CLI is the main process"])
+def test_cli_logs_to_stderr_when_there_is_no_app_log(
+    seeded_db, app_log, monkeypatch: pytest.MonkeyPatch, why: str
+) -> None:
+    """In a container of its own, the main process's stdout is where the token
+    goes."""
+    if why == "no such log":
+        monkeypatch.setattr(security_logger, "_MAIN_PROCESS_STDOUT", "/nowhere/stdout")
+    else:
+        monkeypatch.setattr(security_logger.os, "getpid", lambda: 1)
+
+    result = _create_token(seeded_db)
+
+    assert json.loads(result.stderr)["event_type"] == "admin_token_generated"
+    assert len(result.stdout.split()) == 1
+    assert app_log.read_text() == ""
 
 
 # ── AC2 — Token stored with created_by_id = NULL ──────────────────────────────

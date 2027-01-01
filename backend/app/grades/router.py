@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
+from app.core.security_logger import log_admin_event
 from app.db.unit_of_work import AbstractUnitOfWork
 from app.dependencies import get_uow
 from app.grades.dependencies import get_grade_repo
@@ -146,6 +147,9 @@ async def set_member_grade(
         status="confirmed",
     )
     await uow.commit()
+    log_admin_event(
+        "grade_assigned", claims.sub, member_id=member.id, grade_entry_id=record.id
+    )
     return _to_set_grade_response(record)
 
 
@@ -244,6 +248,12 @@ async def approve_grade_entry(
             status_code=status.HTTP_409_CONFLICT, detail="Entry is not pending"
         )
     await uow.commit()
+    log_admin_event(
+        "grade_approved",
+        claims.sub,
+        member_id=str(member_id),
+        grade_entry_id=str(entry_id),
+    )
     return _to_history_response(record, include_assigned_by=True)
 
 
@@ -276,3 +286,9 @@ async def delete_grade_entry(
             detail="Only pending entries may be deleted",
         )
     await uow.commit()
+    log_admin_event(
+        "grade_rejected",
+        claims.sub,
+        member_id=str(member_id),
+        grade_entry_id=str(entry_id),
+    )

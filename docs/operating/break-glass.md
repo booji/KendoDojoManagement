@@ -18,4 +18,6 @@ The command refuses a Member whose Membership Status is `archived` or
 Security notes:
 - Run this command on the server only — never over an untrusted network.
 - The token is stored as a bcrypt hash; the plaintext is never persisted.
+- Each use is recorded in the app's log as `admin_token_generated` with `"source":"cli"`
+  ([Security events](../deployment.md#security-events)). The token and the email are not.
 - Delete the token from your terminal history after use.

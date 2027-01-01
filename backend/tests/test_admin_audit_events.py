@@ -9,22 +9,37 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from dataclasses import dataclass
 from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from app.auth.guards import REQUIRE_ADMIN
+from app.attendance.dependencies import get_attendance_repo
+from app.auth.dependencies import get_recovery_repo
+from app.auth.guards import REQUIRE_ADMIN, REQUIRE_MEMBER
 from app.auth.schemas import AccountClaims
+from app.dependencies import get_uow
+from app.federations.dependencies import get_federation_repo
+from app.grades.dependencies import get_grade_repo
 from app.main import app
+from app.member_federations.dependencies import get_member_federation_repo
 from app.members.dependencies import get_member_repo
 from app.reports.dependencies import get_report_repo
+from app.sessions.dependencies import get_session_instance_repo
 from app.settings.dependencies import get_dojo_settings_repo
 from tests.dojo_settings_support import default_dojo_settings
 from tests.fake_repositories import (
+    InMemoryAttendanceRepository,
     InMemoryDojoSettingsRepository,
+    InMemoryFederationRepository,
+    InMemoryGradeRepository,
+    InMemoryMemberFederationRepository,
     InMemoryMemberRepository,
+    InMemoryRecoveryRepository,
     InMemoryReportRepository,
+    InMemorySessionInstanceRepository,
+    RecordingUnitOfWork,
 )
 
 _ADMIN = AccountClaims(sub="admin-uuid", email="admin@dojo.test", role="admin")
@@ -265,3 +280,208 @@ async def test_member_edit_of_a_member_gone_mid_request_is_404_and_not_logged(
 
     assert response.status_code == 404
     assert _events(caplog, "member_updated") == []
+
+
+# --- A Member's Grades, Federation Memberships and Attendance (#724) ---------
+
+
+@dataclass
+class _Dojo:
+    """One Member, one Session and one federation, in memory."""
+
+    member: str
+    session: str
+    federation: str
+    grades: InMemoryGradeRepository
+    memberships: InMemoryMemberFederationRepository
+    uow: RecordingUnitOfWork
+
+
+@pytest.fixture()
+def dojo(member_repo) -> _Dojo:
+    sessions = InMemorySessionInstanceRepository()
+    attendance = InMemoryAttendanceRepository()
+    federations = InMemoryFederationRepository()
+    built = _Dojo(
+        member=member_repo.seed(**_member_payload()).id,
+        session=sessions.seed().id,
+        federation=federations._insert({"name": "Kendo Federation"}).id,
+        grades=InMemoryGradeRepository(),
+        memberships=InMemoryMemberFederationRepository(),
+        uow=RecordingUnitOfWork(),
+    )
+    app.dependency_overrides |= {
+        get_grade_repo: lambda: built.grades,
+        get_member_federation_repo: lambda: built.memberships,
+        get_federation_repo: lambda: federations,
+        get_session_instance_repo: lambda: sessions,
+        get_attendance_repo: lambda: attendance,
+        get_uow: lambda: built.uow,
+    }
+    return built
+
+
+def _logged(caplog: pytest.LogCaptureFixture) -> list[tuple[str, dict[str, Any]]]:
+    events = [
+        json.loads(r.getMessage())
+        for r in caplog.records
+        if r.name == "security_events"
+    ]
+    for event in events:
+        assert event["result"] == "success"
+        assert event["user_id"] == "admin-uuid"
+        assert event["ip_address"] == _IP
+    return [(e["event_type"], e["detail"]) for e in events]
+
+
+_GRADE = {"grade": "SHODAN", "awarded_at": "2026-01-01T00:00:00Z"}
+
+
+async def test_grade_writes_are_logged(dojo: _Dojo, caplog) -> None:
+    grades = f"/members/{dojo.member}/grades"
+    proposed = [
+        await dojo.grades.add_promotion(
+            member_id=dojo.member,
+            grade="IKKYUU",
+            display_name="Ikkyū",
+            assigned_by=None,
+            promoted_at="2025-01-01T00:00:00+00:00",
+            status="pending",
+        )
+        for _ in range(2)
+    ]
+    with caplog.at_level(logging.INFO, logger="security_events"):
+        async with _client() as c:
+            assigned = await c.post(grades, json=_GRADE)
+            await c.post(f"{grades}/{proposed[0].id}/approve")
+            await c.delete(f"{grades}/{proposed[1].id}")
+
+    assert _logged(caplog) == [
+        (event, {"member_id": dojo.member, "grade_entry_id": entry})
+        for event, entry in (
+            ("grade_assigned", assigned.json()["id"]),
+            ("grade_approved", proposed[0].id),
+            ("grade_rejected", proposed[1].id),
+        )
+    ]
+    assert "SHODAN" not in caplog.text and "IKKYUU" not in caplog.text
+
+
+async def test_federation_membership_writes_are_logged(dojo: _Dojo, caplog) -> None:
+    path = f"/members/{dojo.member}/federations"
+    with caplog.at_level(logging.INFO, logger="security_events"):
+        async with _client() as c:
+            added = await c.post(
+                path, json={"federation_id": dojo.federation, "member_number": "JP-77"}
+            )
+            membership = added.json()["id"]
+            # The number is sent back unchanged; only the date is an edit.
+            await c.put(
+                f"{path}/{membership}",
+                json={"member_number": "JP-77", "renewal_date": "2027-04-01"},
+            )
+            await c.delete(f"{path}/{membership}")
+
+    ids = {"member_id": dojo.member, "membership_id": membership}
+    assert _logged(caplog) == [
+        ("federation_membership_added", ids),
+        ("federation_membership_updated", ids | {"changed_fields": ["renewal_date"]}),
+        ("federation_membership_removed", ids),
+    ]
+    assert "JP-77" not in caplog.text and "2027-04-01" not in caplog.text
+
+
+async def test_an_admin_override_is_logged(dojo: _Dojo, caplog) -> None:
+    path = f"/sessions/{dojo.session}"
+    with caplog.at_level(logging.INFO, logger="security_events"):
+        async with _client() as c:
+            await c.post(f"{path}/attendance", json={"member_id": dojo.member})
+            await c.delete(f"{path}/attendance/{dojo.member}")
+            visitor = await c.post(f"{path}/visitors", json={"visitor_name": "Jiro"})
+
+    ids = {"session_id": dojo.session, "member_id": dojo.member}
+    assert _logged(caplog) == [
+        ("attendance_added", ids),
+        ("attendance_removed", ids),
+        (
+            "visitor_added",
+            {"session_id": dojo.session, "attendance_id": visitor.json()["id"]},
+        ),
+    ]
+    assert "Jiro" not in caplog.text
+
+
+_NOBODY = str(uuid.uuid4())
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("POST", "/members/{nobody}/grades", _GRADE),
+        ("POST", "/members/{member}/grades/{nobody}/approve", None),
+        ("DELETE", "/members/{member}/grades/{nobody}", None),
+        ("PUT", "/members/{member}/federations/{nobody}", {"member_number": "1"}),
+        ("DELETE", "/members/{member}/federations/{nobody}", None),
+        ("DELETE", "/sessions/{session}/attendance/{nobody}", None),
+        ("POST", "/sessions/{nobody}/visitors", {"visitor_name": "Jiro"}),
+    ],
+)
+async def test_a_refused_write_is_not_logged(
+    dojo: _Dojo, caplog, method: str, path: str, body: dict | None
+) -> None:
+    with caplog.at_level(logging.INFO, logger="security_events"):
+        async with _client() as c:
+            response = await c.request(
+                method,
+                path.format(member=dojo.member, session=dojo.session, nobody=_NOBODY),
+                json=body,
+            )
+
+    assert response.status_code == 404
+    assert _logged(caplog) == []
+
+
+async def test_a_write_that_does_not_commit_is_not_logged(dojo: _Dojo, caplog) -> None:
+    async def lost() -> None:
+        raise RuntimeError("the database went away")
+
+    dojo.uow.commit = lost  # type: ignore[method-assign]
+    requests = [
+        (f"/members/{dojo.member}/grades", _GRADE),
+        (
+            f"/members/{dojo.member}/federations",
+            {"federation_id": dojo.federation, "member_number": "1"},
+        ),
+        (f"/sessions/{dojo.session}/attendance", {"member_id": dojo.member}),
+        (f"/sessions/{dojo.session}/visitors", {"visitor_name": "Jiro"}),
+    ]
+    with caplog.at_level(logging.INFO, logger="security_events"):
+        async with _client() as c:
+            for path, body in requests:
+                with pytest.raises(RuntimeError, match="went away"):
+                    await c.post(path, json=body)
+
+    assert _logged(caplog) == []
+
+
+async def test_issuing_recovery_codes_is_logged(caplog) -> None:
+    """A Member's own act, logged because new codes are a way to keep access."""
+    codes = InMemoryRecoveryRepository()
+    app.dependency_overrides |= {
+        REQUIRE_MEMBER: lambda: _ADMIN,
+        get_recovery_repo: lambda: codes,
+        get_uow: RecordingUnitOfWork,
+    }
+    with caplog.at_level(logging.INFO, logger="security_events"):
+        async with _client() as c:
+            first = await c.post("/auth/recovery/codes/generate")
+            refused = await c.post("/auth/recovery/codes/generate")
+            second = await c.post("/auth/recovery/codes/regenerate")
+
+    assert refused.status_code == 409
+    assert _logged(caplog) == [
+        ("recovery_codes_issued", {"replaced": False}),
+        ("recovery_codes_issued", {"replaced": True}),
+    ]
+    for code in first.json()["codes"] + second.json()["codes"]:
+        assert code not in caplog.text

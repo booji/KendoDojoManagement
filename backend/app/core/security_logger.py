@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Generator, Iterable, Mapping
+from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
 
@@ -20,6 +22,7 @@ _VALID_EVENT_TYPES = frozenset(
         "invite_revoked",
         "invite_redeemed",
         "setup_claim",
+        "recovery_codes_issued",
         "sign_out_everywhere",
         # Admin writes and exports (#460)
         "member_created",
@@ -27,6 +30,16 @@ _VALID_EVENT_TYPES = frozenset(
         "member_erased",
         "dojo_settings_updated",
         "report_exported",
+        # A Member's Grades, Federation Memberships and Attendance (#724)
+        "grade_assigned",
+        "grade_approved",
+        "grade_rejected",
+        "federation_membership_added",
+        "federation_membership_updated",
+        "federation_membership_removed",
+        "attendance_added",
+        "attendance_removed",
+        "visitor_added",
     }
 )
 
@@ -45,6 +58,33 @@ _handler = logging.StreamHandler(sys.stdout)
 _handler.setFormatter(logging.Formatter("%(message)s"))
 _logger.addHandler(_handler)
 _logger.propagate = False
+
+_MAIN_PROCESS_STDOUT = "/proc/1/fd/1"
+
+
+@contextmanager
+def events_to_app_log() -> Generator[None]:
+    """Send events to the running app's log, for a command run beside it (#724).
+
+    `podman exec` shows a command's output to the operator, and none of it
+    reaches the container's log. The main process's stdout does, and belongs to
+    the same user. Where there is no such process to borrow it from, events go
+    to stderr. Never to stdout: that is where the command prints its token, and
+    it is the main process's own when the command has a container to itself.
+    """
+    stream = sys.stderr
+    if os.getpid() != 1:
+        try:
+            stream = open(_MAIN_PROCESS_STDOUT, "a")
+        except OSError:
+            pass
+    previous = _handler.setStream(stream)
+    try:
+        yield
+    finally:
+        _handler.setStream(previous or sys.stdout)
+        if stream is not sys.stderr:
+            stream.close()
 
 
 def log_security_event(
