@@ -63,7 +63,7 @@ from app.auth.guards import REQUIRE_ADMIN
 from app.auth.schemas import AccountClaims
 from app.main import app
 from app.members.db_models import Member
-from tests.account_support import seed_account, seed_member
+from tests.account_support import seed_account, seed_invite, seed_member
 from tests.fake_repositories import InMemoryInviteRepository, RecordingUnitOfWork
 
 _ADMIN = AccountClaims(sub=str(uuid.uuid4()), email="admin@dojo.test", role="admin")
@@ -508,39 +508,10 @@ async def _seed_admin_user(session, email: str = "existing-admin@dojo.test") -> 
     return user_id
 
 
-async def _seed_invite(
-    session,
-    email: str,
-    plaintext: str,
-    *,
-    first_name: str = "Test",
-    surname: str = "Invitee",
-    issued_by: str | None = None,
-    expires_at: datetime | None = None,
-    redeemed_at: datetime | None = None,
-    revoked_at: datetime | None = None,
-) -> str:
-    from app.auth.db_models import Invite  # red — model doesn't exist yet
-
-    invite_id = str(uuid.uuid4())
-    if expires_at is None:
-        expires_at = datetime.now(UTC) + timedelta(hours=24)
-    await session.execute(
-        insert(Invite).values(
-            id=invite_id,
-            email=email,
-            first_name=first_name,
-            surname=surname,
-            token_hash=_hash_token(plaintext),
-            expires_at=expires_at,
-            issued_by=issued_by,
-            redeemed_at=redeemed_at,
-            revoked_at=revoked_at,
-            created_at=datetime.now(UTC),
-        )
+async def _seed_invite(session, email: str, plaintext: str, **values: Any) -> str:
+    return await seed_invite(
+        session, email, token_hash=_hash_token(plaintext), **values
     )
-    await session.flush()
-    return invite_id
 
 
 async def _seed_member(session, email: str) -> str:

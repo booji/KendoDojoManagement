@@ -40,7 +40,7 @@ from app.member_federations.db_models import MemberFederation
 from app.members.db_models import Member
 from app.members.repository import MemberRecord
 from app.sessions.db_models import SessionInstance
-from tests.account_support import seed_account, seed_member
+from tests.account_support import seed_account, seed_invite, seed_member
 from tests.fake_repositories import InMemoryMemberRepository, RecordingUnitOfWork
 from tests.test_passkey_ceremony import StubVerifier
 
@@ -179,7 +179,6 @@ async def test_erase_of_a_member_gone_before_the_scrub_returns_404() -> None:
 
 # ===========================================================================
 # Integration test — real Postgres (Tier 2)
-#
 # ===========================================================================
 
 
@@ -454,25 +453,6 @@ async def test_erase_succeeds_when_the_members_account_issued_an_admin_recovery_
     assert token["created_by_id"] is None
 
 
-async def _seed_invite(
-    session: AsyncSession, email: str, *, redeemed: bool = False, **values: Any
-) -> str:
-    invite_id = str(uuid.uuid4())
-    await session.execute(
-        insert(Invite).values(
-            id=invite_id,
-            email=email,
-            first_name="Taro",
-            surname="Yamada",
-            token_hash=uuid.uuid4().hex,
-            expires_at=datetime.now(UTC) + timedelta(days=1),
-            redeemed_at=datetime.now(UTC) if redeemed else None,
-            **values,
-        )
-    )
-    return invite_id
-
-
 async def _member_of(session: AsyncSession, account_id: str) -> str:
     return (
         await session.execute(select(Account.member_id).where(Account.id == account_id))
@@ -499,7 +479,7 @@ async def test_erase_deletes_the_invite_the_member_redeemed(
     """An Invite holds the Member's name and email (#711)."""
     email = f"taro-{uuid.uuid4()}@dojo.test"
     account_id = await seed_account(db_client, email, membership_status="archived")
-    invite_id = await _seed_invite(db_client, email, redeemed=True)
+    invite_id = await seed_invite(db_client, email, redeemed_at=datetime.now(UTC))
 
     remaining = await _erase_and_list_invites(await _member_of(db_client, account_id))
 
@@ -562,8 +542,8 @@ async def test_erase_deletes_unredeemed_invites_to_the_members_current_email(
 ) -> None:
     email = f"taro-{uuid.uuid4()}@dojo.test"
     member_id = await seed_member(db_client, email, membership_status="archived")
-    pending = await _seed_invite(db_client, email)
-    revoked = await _seed_invite(db_client, email, revoked_at=datetime.now(UTC))
+    pending = await seed_invite(db_client, email)
+    revoked = await seed_invite(db_client, email, revoked_at=datetime.now(UTC))
 
     assert not {pending, revoked} & await _erase_and_list_invites(member_id)
 
@@ -576,10 +556,10 @@ async def test_erase_keeps_other_peoples_invites(db_client: AsyncSession) -> Non
     )
     other_email = f"hana-{uuid.uuid4()}@dojo.test"
     other_id = await seed_member(db_client, other_email)
-    redeemed = await _seed_invite(
-        db_client, other_email, redeemed=True, member_id=other_id
+    redeemed = await seed_invite(
+        db_client, other_email, redeemed_at=datetime.now(UTC), member_id=other_id
     )
-    issued = await _seed_invite(
+    issued = await seed_invite(
         db_client, f"ken-{uuid.uuid4()}@dojo.test", issued_by=account_id
     )
 
