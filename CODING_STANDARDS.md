@@ -95,7 +95,7 @@ Each feature is a package under `backend/app/<feature>/`, split by layer:
 
 `schemas.py` follows the common FastAPI convention, where `models` would read as
 database tables. Extra modules (`service.py`,
-`lifecycle.py`, `checkin_window.py`) are fine when they hide real logic; do not
+`lifecycle.py`, `check_in.py`) are fine when they hide real logic; do not
 add one only to forward calls.
 
 ### Repositories

@@ -172,7 +172,7 @@ def test_admin_settings_shows_checkin_window_card_with_two_inputs(page: Page) ->
 
     before_input = page.get_by_label("Check-in window opens before session, in minutes")
     after_input = page.get_by_label(
-        "Check-in window closes after session starts, in minutes"
+        "Check-in window closes after session ends, in minutes"
     )
     expect(before_input).to_be_visible()
     expect(after_input).to_be_visible()
